@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, el, formatDate, reportHref, safeAddress, startAudit, table, urlDetailHref } from './core.js';
 
 const field = (title, input) => el('div', { class: 'field' }, el('label', { class: 'label', for: input.id }, title), input);
@@ -7,7 +8,7 @@ const post = (body, path = '/api/search-console') => api(path, {
 });
 
 function inspection(property) {
-  const crawl = el('select', { id: 'google-crawl', required: true }, new Option('Select a saved crawl', ''));
+  const crawl = el('select', { id: 'google-crawl', required: true }, new Option(t('Select a saved crawl'), ''));
   const suggestions = el('datalist', { id: 'google-urls' });
   const url = el('input', { id: 'google-url', type: 'url', list: suggestions.id, placeholder: 'https://example.com/page', required: true });
   const status = el('p', { role: 'status' });
@@ -22,7 +23,7 @@ function inspection(property) {
       }
       offset += rows.length;
       more.hidden = rows.length < 50;
-      status.textContent = crawl.length === 1 ? 'Choose a report with a saved crawl inventory.' : '';
+      status.textContent = crawl.length === 1 ? t('Choose a report with a saved crawl inventory.') : '';
     } catch (error) { status.textContent = error.message; }
     finally { more.disabled = false; }
   }
@@ -38,7 +39,7 @@ function inspection(property) {
       if (crawl.value === id) status.textContent = 'Suggestions unavailable. Paste an exact URL from this crawl.';
     }
   };
-  const inspect = button('Inspect URL', async () => {
+  const inspect = button(t('Inspect URL'), async () => {
     if (![property, crawl, url].every(input => input.reportValidity())) return;
     const href = reportHref(crawl.value);
     inspect.disabled = crawl.disabled = url.disabled = property.disabled = true;
@@ -51,25 +52,25 @@ function inspection(property) {
   });
   return el('details', { ontoggle: event => {
     if (event.target.open && !offset && !more.disabled) load();
-  } }, el('summary', {}, 'Inspect a URL from a saved crawl'),
+  } }, el('summary', {}, t('Inspect a URL from a saved crawl')),
   el('div', { class: 'stack' },
-    el('p', { class: 'muted' }, 'Check Google’s recorded index status. Google receives the full URL, including query parameters.'),
-    field('Search Console property', property), field('Saved crawl', crawl), el('div', { class: 'row' }, more),
-    field('Exact crawl URL to send to Google', url), suggestions, el('div', { class: 'row' }, inspect, status)));
+    el('p', { class: 'muted' }, t('Check Google’s recorded index status. Google receives the full URL, including query parameters.')),
+    field(t('Search Console property'), property), field(t('Saved crawl'), crawl), el('div', { class: 'row' }, more),
+    field(t('Exact crawl URL to send to Google'), url), suggestions, el('div', { class: 'row' }, inspect, status)));
 }
 
 function connection(settings) {
   const file = el('input', { id: 'google-client', type: 'file', accept: '.json' });
-  const authorize = el('a', { class: 'button primary', target: '_blank', rel: 'noopener noreferrer', hidden: true }, 'Sign in with Google');
+  const authorize = el('a', { class: 'button primary', target: '_blank', rel: 'noopener noreferrer', hidden: true }, t('Sign in with Google'));
   const setup = el('div', { class: 'stack', hidden: true },
-    el('p', {}, 'Choose the JSON file for your Google Cloud Desktop app. Sonjoo requests read-only access for up to one hour. ',
+    el('p', {}, t('Choose the JSON file for your Google Cloud Desktop app. Sonjoo requests read-only access for up to one hour. '),
       el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/#google-search-console',
-        target: '_blank', rel: 'noopener noreferrer' }, 'How to set up Google access')),
-    field('Desktop app JSON', file));
-  const connect = button('Connect to Google', () => { setup.hidden = false; connect.hidden = true; file.focus(); });
+        target: '_blank', rel: 'noopener noreferrer' }, t('How to set up Google access'))),
+    field(t('Desktop app JSON'), file));
+  const connect = button(t('Connect to Google'), () => { setup.hidden = false; connect.hidden = true; file.focus(); });
   connect.classList.add('primary');
-  const refresh = button('Refresh status');
-  const disconnect = button('Disconnect and revoke access', () => run({ action: 'disconnect' }));
+  const refresh = button(t('Refresh status'));
+  const disconnect = button(t('Disconnect and revoke access'), () => run({ action: 'disconnect' }));
   const status = el('p', { role: 'status', class: 'google-status' });
   const feedback = el('p', { role: 'alert' });
   const property = el('select', { id: 'google-property', required: true });
@@ -79,9 +80,9 @@ function connection(settings) {
   start.value = day(30);
   end.value = day(1);
   const tools = el('div', { class: 'stack', hidden: true }, settings ? inspection(property) : [
-    field('Search Console property', property),
-    el('div', { class: 'row' }, field('Start date', start), field('End date', end)),
-    el('p', { class: 'muted' }, 'Google receives the property and dates in Pacific time. Sonjoo matches up to 10,000 top pages locally.'),
+    field(t('Search Console property'), property),
+    el('div', { class: 'row' }, field(t('Start date'), start), field(t('End date'), end)),
+    el('p', { class: 'muted' }, t('Google receives the property and dates in Pacific time. Sonjoo matches up to 10,000 top pages locally.')),
   ]);
   const panel = el('div', { class: 'stack google-connection' },
     status, setup, el('div', { class: 'row' }, connect, authorize, refresh, disconnect), feedback, tools);
@@ -92,20 +93,20 @@ function connection(settings) {
     connect.hidden = data.connected || pending;
     setup.hidden = true;
     disconnect.hidden = !data.connected && !pending;
-    disconnect.textContent = pending ? 'Cancel connection' : 'Disconnect and revoke access';
+    disconnect.textContent = pending ? t('Cancel connection') : t('Disconnect and revoke access');
     refresh.hidden = disconnect.hidden;
-    refresh.textContent = data.connected ? 'Refresh properties' : 'Refresh status';
+    refresh.textContent = data.connected ? t('Refresh properties') : t('Refresh status');
     refresh.onclick = () => run({ action: data.connected ? 'properties' : 'status' });
     if (data.authorizationUrl) authorize.href = data.authorizationUrl;
     if (!pending) authorize.removeAttribute('href');
     authorize.hidden = !authorize.hasAttribute('href');
-    status.textContent = 'Status: ' + (data.connected ? 'Connected' : pending ? 'Waiting for Google' : 'Not connected');
+    status.textContent = t('Status: ') + (data.connected ? t('Connected') : pending ? t('Waiting for Google') : t('Not connected'));
     status.dataset.connected = String(Boolean(data.connected));
     if (pending) status.textContent += '. After signing in, return here and refresh the status.';
     const sites = data.properties ?? [];
     tools.hidden = !sites.length;
     const previous = property.value;
-    property.replaceChildren(new Option('Select a property', ''), ...sites.map(site => new Option(site, site)));
+    property.replaceChildren(new Option(t('Select a property'), ''), ...sites.map(site => new Option(site, site)));
     if (sites.includes(previous)) property.value = previous;
     else if (sites.length === 1) property.value = sites[0];
   }
@@ -122,11 +123,11 @@ function connection(settings) {
         update(data);
       }
       if (data.connected && !data.properties?.length) {
-        feedback.textContent = 'No verified properties available for this account.';
+        feedback.textContent = t('No verified properties available for this account.');
       }
     } catch (error) {
       if (error.status === 401 || body.action === 'disconnect') update({});
-      else if (body.action === 'status') status.textContent = 'Connection status unavailable';
+      else if (body.action === 'status') status.textContent = t('Connection status unavailable');
       feedback.textContent = error.message;
     } finally { panel.inert = false; }
   }
@@ -139,20 +140,20 @@ function connection(settings) {
       const { installed } = JSON.parse(await selected.text());
       if (!installed?.client_id || !installed.client_secret) throw new Error();
       await run({ action: 'connect', installed: { client_id: installed.client_id, client_secret: installed.client_secret } });
-    } catch { feedback.textContent = 'Choose a Desktop app OAuth JSON file up to 16 KiB.'; }
+    } catch { feedback.textContent = t('Choose a Desktop app OAuth JSON file up to 16 KiB.'); }
   };
   window.addEventListener('focus', () => {
     if (pending && panel.getClientRects().length) run({ action: 'status' });
   });
   update({});
-  status.textContent = 'Checking connection…';
+  status.textContent = t('Checking connection…');
   run({ action: 'status' });
   return {
     panel, refresh: () => run({ action: 'status' }),
     input() {
       if (tools.hidden) throw new Error('Connect to Google and select a verified property, or choose another option.');
       if (![property, start, end].every(input => input.reportValidity()) || start.value > end.value) {
-        throw new Error('Select a property and a valid date range.');
+        throw new Error(t('Select a property and a valid date range.'));
       }
       return { method: 'google', property: property.value, start: start.value, end: end.value };
     },
@@ -162,7 +163,7 @@ function connection(settings) {
 export function searchConsoleSettings() {
   return el('section', { class: 'settings-google', 'aria-labelledby': 'google-title' },
     el('div', {}, el('h2', { id: 'google-title' }, 'Google Search Console'),
-      el('p', {}, 'Connect for read-only access to search performance and URL inspection. You can also import Pages.csv when starting an audit.')),
+      el('p', {}, t('Connect for read-only access to search performance and URL inspection. You can also import Pages.csv when starting an audit.'))),
     connection(true).panel);
 }
 
@@ -175,12 +176,12 @@ export function searchConsoleOptions() {
   const google = el('div', { hidden: true });
   let account;
   const choices = el('div', { class: 'google-methods' }, [
-    ['none', 'Without Search Console'], ['csv', 'Import CSV'], ['google', 'Connect Google Search Console'],
+    ['none', t('Without Search Console')], ['csv', t('Import CSV')], ['google', t('Connect Google Search Console')],
   ].map(([value, label]) => el('label', {}, el('input', { type: 'radio', name: 'google-method', value, checked: value === 'none' }), label)));
   const method = () => choices.querySelector(':checked').value;
-  const summary = el('a', { href: '#audit-google' }, 'Off');
+  const summary = el('a', { href: '#audit-google' }, t('Off'));
   choices.onchange = () => {
-    summary.textContent = { none: 'Off', csv: 'CSV file', google: 'Google account' }[method()];
+    summary.textContent = { none: t('Off'), csv: t('CSV file'), google: t('Google account') }[method()];
     csv.hidden = method() !== 'csv';
     google.hidden = method() !== 'google';
     if (!google.hidden) {
@@ -194,7 +195,7 @@ export function searchConsoleOptions() {
   return {
     summary,
     panel: el('fieldset', { id: 'audit-google', tabindex: -1, class: 'run-google stack' }, el('legend', {}, 'Google Search Console'),
-      el('small', { class: 'muted' }, 'Optional. Add clicks and impressions from a Pages.csv file or your Google account.'), choices, csv, google),
+      el('small', { class: 'muted' }, t('Optional. Add clicks and impressions from a Pages.csv file or your Google account.')), choices, csv, google),
     get field() { return method() === 'csv' ? pages : choices.querySelector(':checked'); },
     refresh: () => account?.refresh(),
     async input() {
@@ -222,9 +223,9 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
     const measured = value => value != null && value !== '' && Number.isFinite(Number(value));
     const count = value => measured(value) ? Number(value).toLocaleString() : '—';
     const percent = value => Number(value).toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 });
-    const metrics = [['Matched pages', matched.length], ['Clicks', matched.length ? clicks : null],
-      ['Impressions', matched.length ? impressions : null], ['CTR', impressions ? percent(clicks / impressions) : null]];
-    const search = el('input', { type: 'search', placeholder: 'Filter by URL', 'aria-label': 'Filter by URL' });
+    const metrics = [['Matched pages', matched.length], [t('Clicks'), matched.length ? clicks : null],
+      [t('Impressions'), matched.length ? impressions : null], ['CTR', impressions ? percent(clicks / impressions) : null]];
+    const search = el('input', { type: 'search', placeholder: t('Filter by URL'), 'aria-label': t('Filter by URL') });
     const match = el('select', { 'aria-label': 'Filter by page match' }, new Option('All pages', ''),
       [['matched', 'In both'], ['unmatched', 'Search Console only'], ['missing', 'No Google match'], ['invalid', 'Invalid URL'], ['duplicate', 'Duplicate'], ['ambiguous', 'Ambiguous']]
         .flatMap(([key, label]) => {
@@ -248,35 +249,35 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
       }
     }
     window.addEventListener('hashchange', remember);
-    const labels = ['Page', 'Match', 'Clicks', 'Impressions', 'CTR', 'Avg. position'];
+    const labels = [t('Page'), 'Match', t('Clicks'), t('Impressions'), 'CTR', t('Avg. position')];
     let starting = false;
     function pageCell(status, url, page, httpStatus) {
       const target = url || page;
       if (status === 'invalid' || !safeAddress(target)) return target;
       const inventory = result.extras?.crawlIndex?.available;
       const issues = url && (inventory ? urlDetailHref(url, 'search-console') : !result.run?.crawl && '#fix-queue');
-      const label = inventory && !httpStatus ? 'View details' : 'View issues';
+      const label = inventory && !httpStatus ? t('View details') : t('View issues');
       const message = el('span', { role: 'alert', class: 'google-audit-error' });
-      const audit = button('Audit URL', async () => {
+      const audit = button(t('Audit URL'), async () => {
         if (starting) return;
         starting = true;
         audit.disabled = true;
         message.textContent = '';
-        audit.textContent = 'Starting…';
+        audit.textContent = t('Starting…');
         try {
           const started = await startAudit(JSON.stringify({ url: target, crawl: false, save: !retained }));
           if (started) location.assign('/activity?' + new URLSearchParams({ run: started.runId, open: 'report' }));
           else queueMicrotask(() => audit.focus());
         } catch (error) {
           message.textContent = error.message;
-          if (error.status === 409) message.append(' ', el('a', { href: '/activity' }, 'View activity'));
+          if (error.status === 409) message.append(' ', el('a', { href: '/activity' }, t('View activity')));
         } finally {
           starting = false;
           audit.disabled = false;
-          audit.textContent = 'Audit URL';
+          audit.textContent = t('Audit URL');
         }
       });
-      audit.setAttribute('aria-label', 'Audit URL ' + target);
+      audit.setAttribute('aria-label', t('Audit URL ') + target);
       return el('div', { class: 'google-page' }, el('bdi', {}, target),
         el('div', { class: 'google-actions' },
           issues && el('a', { href: issues, 'aria-label': label + ' for ' + target }, label), audit), message);
@@ -304,15 +305,15 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
           [el('span', { class: 'google-stat-label', 'aria-hidden': 'true' }, labels[i + 2]), value])];
       });
       const results = cells.length ? table(labels, cells, { label: 'Search performance by page' })
-        : el('p', { role: 'status' }, 'No matching pages. Check the URL or choose a different match filter.');
+        : el('p', { role: 'status' }, t('No matching pages. Check the URL or choose a different match filter.'));
       list.replaceChildren(results);
       if (selected.length > 50) {
         const navigate = offset => {
           show(offset);
           list.querySelector('.table-scroll').focus();
         };
-        const previous = button('Previous', () => navigate(start - 50));
-        const next = button('Next', () => navigate(end));
+        const previous = button(t('Previous'), () => navigate(start - 50));
+        const next = button(t('Next'), () => navigate(end));
         previous.disabled = !start;
         next.disabled = end === selected.length;
         list.append(el('div', { class: 'row' }, previous, (start + 1) + '–' + end + ' of ' + selected.length, next));
@@ -335,7 +336,7 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
     const [row] = inspection.rows;
     host.append(el('div', { class: 'stack google-results' }, el('h3', {}, 'Latest URL inspection'),
       el('bdi', {}, row[1]), el('p', { class: 'muted' }, inspection.source),
-      table(['Field', 'Result'], inspection.fields.map((name, i) => [name, row[6 + i]])),
+      table(['Field', t('Result')], inspection.fields.map((name, i) => [name, row[6 + i]])),
       el('p', { class: 'muted' }, inspection.note)));
   }
 }

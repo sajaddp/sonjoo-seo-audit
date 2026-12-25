@@ -1,11 +1,12 @@
-export const classificationLabels = { issue: 'Issue', warning: 'Warning', opportunity: 'Opportunity' };
+import { persian, t } from './locale.js';
+export const classificationLabels = { issue: t('Issue'), warning: t('Warning'), opportunity: t('Opportunity') };
 
 export async function api(path, options) {
   const response = await fetch(path, { cache: 'no-store', ...options });
   if (response.status === 204) return null;
   const data = await response.json();
   if (response.ok) return data;
-  const error = new Error(data.error?.message ?? `Request failed (HTTP ${response.status}).`);
+  const error = new Error(t(data.error?.message) ?? t('Request failed') + ' (HTTP ' + response.status + ').');
   error.status = response.status;
   error.code = data.error?.code;
   error.details = data.error?.details;
@@ -36,16 +37,16 @@ export function el(tag, attributes = {}, ...children) {
 export async function startAudit(body, endpoint = '/api/runs') {
   const { temporaryRunId } = await api('/api/runs/current');
   if (temporaryRunId) {
-    const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel');
+    const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, t('Cancel'));
     const dialog = el('dialog', { class: 'panel deletion-dialog',
       'aria-labelledby': 'replace-title', 'aria-describedby': 'replace-description' },
       el('div', { class: 'stack' },
-        el('h2', { id: 'replace-title' }, 'Replace the unsaved report?'),
-        el('p', { id: 'replace-description' }, 'Starting this audit will replace your temporary report. Save or export it first if you need a copy.'),
+        el('h2', { id: 'replace-title' }, t('Replace the unsaved report?')),
+        el('p', { id: 'replace-description' }, t('Starting this audit will replace your temporary report. Save or export it first if you need a copy.')),
         el('a', { href: reportHref(temporaryRunId, true), target: '_blank', rel: 'noopener', onclick: () => dialog.close() },
-          'Review or export report in a new tab'),
+          t('Review or export report in a new tab')),
         el('div', { class: 'row deletion-dialog-actions' }, cancel,
-          el('button', { type: 'button', class: 'danger', onclick: () => dialog.close('replace') }, 'Replace and run'))));
+          el('button', { type: 'button', class: 'danger', onclick: () => dialog.close('replace') }, t('Replace and run')))));
     document.querySelector('main').append(dialog);
     dialog.showModal();
     cancel.focus();
@@ -59,25 +60,25 @@ export async function startAudit(body, endpoint = '/api/runs') {
 }
 
 export function confirmDeletion(title, description, label, action) {
-  const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel');
+  const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, t('Cancel'));
   const confirm = el('button', { type: 'button', class: 'danger' }, label);
   const error = el('p', { class: 'deletion-error', role: 'alert' });
   const dialog = el('dialog', { class: 'panel deletion-dialog',
     'aria-labelledby': 'delete-title', 'aria-describedby': 'delete-description' },
     el('div', { class: 'stack' }, el('h2', { id: 'delete-title' }, title),
-      el('p', { id: 'delete-description' }, description + ' This cannot be undone.'),
+      el('p', { id: 'delete-description' }, description + t(' This cannot be undone.')),
       error, el('div', { class: 'row deletion-dialog-actions' }, cancel, confirm)));
   dialog.onclose = () => dialog.remove();
   dialog.oncancel = event => { if (confirm.disabled) event.preventDefault(); };
   confirm.onclick = async () => {
     confirm.disabled = cancel.disabled = true;
-    confirm.textContent = 'Deleting…';
+    confirm.textContent = t('Deleting…');
     error.textContent = '';
     try {
       await action();
       dialog.close();
     } catch (failure) {
-      error.textContent = failure.message || 'Could not delete the data. Try again.';
+      error.textContent = failure.message || t('Could not delete the data. Try again.');
       confirm.disabled = cancel.disabled = false;
       confirm.textContent = label;
       cancel.focus();
@@ -170,7 +171,7 @@ export function auditStamp(auditId, value) {
 }
 
 export function scoringModelLabel(version) {
-  return Number.isInteger(version) && version > 0 ? `Scoring model v${version}` : 'Scoring model unrecorded';
+  return Number.isInteger(version) && version > 0 ? t('Scoring model') + ' v' + version : 'Scoring model unrecorded';
 }
 
 export function scoreHeadlineWithheld(report) {
@@ -205,17 +206,17 @@ export function conservativeScoreBounds(report) {
 export function issueAction({ ruleId, status }) {
   if (status !== 'fail' && status !== 'warn') return null;
   switch (ruleId) {
-    case 'core-viewport-present': return 'Add a mobile viewport tag';
-    case 'links-broken-internal': return 'Fix broken internal links';
-    case 'links-internal-present': return 'Add internal links';
-    case 'links-invalid': return 'Fix invalid links';
+    case 'core-viewport-present': return t('Add a mobile viewport tag');
+    case 'links-broken-internal': return t('Fix broken internal links');
+    case 'links-internal-present': return t('Add internal links');
+    case 'links-invalid': return t('Fix invalid links');
     default: return null;
   }
 }
 
 export function issueAdvice({ ruleId, status }, recommendation) {
   if (ruleId === 'core-viewport-present' && status === 'fail') {
-    return 'Set the viewport in the page’s <head>. Add or update a single <meta name="viewport" content="width=device-width, initial-scale=1"> tag.';
+    return t('Set the viewport in the page’s <head>. Add or update a single <meta name="viewport" content="width=device-width, initial-scale=1"> tag.');
   }
   return /^Resolve the condition described in the evidence and rerun the .+ check\.$/.test(recommendation) ? null : recommendation;
 }
@@ -224,29 +225,29 @@ export function repairName(fix) {
   const cause = fix.sharedCause?.kind ?? fix.relationship;
   if (fix.status === 'fail') {
     switch (fix.ruleId) {
-      case 'cwv-fcp': return 'Make the first content appear sooner';
-      case 'cwv-lcp': return 'Reduce the time to display the largest content';
-      case 'core-title-present': return 'Add a missing page title';
-      case 'js-rendered-title': return 'Add a title to the rendered page';
-      case 'core-description-present': return 'Add a meta description';
-      case 'links-localhost': return 'Replace links that point to localhost';
-      case 'security-https-redirect': return 'Redirect HTTP requests to HTTPS';
-      case 'content-duplicate-near': return 'Review near-duplicate content';
-      case 'crawl-isolated-url': return 'Review isolated URLs';
-      case 'security-https': return 'Serve the page over HTTPS';
-      case 'images-alt-present': return 'Add missing image alternatives';
+      case 'cwv-fcp': return t('Make the first content appear sooner');
+      case 'cwv-lcp': return t('Reduce the time to display the largest content');
+      case 'core-title-present': return t('Add a missing page title');
+      case 'js-rendered-title': return t('Add a title to the rendered page');
+      case 'core-description-present': return t('Add a meta description');
+      case 'links-localhost': return t('Replace links that point to localhost');
+      case 'security-https-redirect': return t('Redirect HTTP requests to HTTPS');
+      case 'content-duplicate-near': return t('Review near-duplicate content');
+      case 'crawl-isolated-url': return t('Review isolated URLs');
+      case 'security-https': return t('Serve the page over HTTPS');
+      case 'images-alt-present': return t('Add missing image alternatives');
     }
   }
-  if (cause === 'broken-resource') return 'Restore or replace a missing resource';
-  if (cause === 'redirect-target') return 'Update references to a redirected URL';
-  if (cause === 'broken-link-target') return 'Fix links to a broken page';
-  if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return 'Give pages distinct titles';
-  return issueAction(fix) || fix.ruleName || fix.ruleId;
+  if (cause === 'broken-resource') return t('Restore or replace a missing resource');
+  if (cause === 'redirect-target') return t('Update references to a redirected URL');
+  if (cause === 'broken-link-target') return t('Fix links to a broken page');
+  if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return t('Give pages distinct titles');
+  return issueAction(fix) || t(fix.ruleName) || fix.ruleId;
 }
 
 const countFormat = new Intl.NumberFormat();
 export const counted = (count, label) => Number.isFinite(count)
-  ? `${countFormat.format(count)} ${label}${count === 1 ? '' : 's'}` : 'Count unavailable';
+  ? `${countFormat.format(count)} ${t(label)}${persian || count === 1 ? '' : 's'}` : t('Count unavailable');
 
 export function sharedTarget(fix) {
   const cause = fix?.sharedCause;
@@ -265,9 +266,9 @@ export function affectedReach(fix) {
     return `Site-wide · ${affected} · ${checked}`;
   }
   const destinations = destinationCounts(fix);
-  const pages = counted(fix.affectedUrls, sharedTarget(fix) || destinations ? 'referring page' : 'observed URL');
+  const pages = counted(fix.affectedUrls, sharedTarget(fix) || destinations ? t('referring page') : t('observed URL'));
   if (!destinations) return pages;
-  return counted(destinations.observed, 'broken destination') + (destinations.sampled ? ' in sample' : '') + ' · ' + pages;
+  return counted(destinations.observed, t('broken destination')) + (destinations.sampled ? ' in sample' : '') + ' · ' + pages;
 }
 
 export function sharedDestination(fix) {
@@ -284,21 +285,21 @@ export function sharedDestination(fix) {
 }
 
 export function boundLabel(report, bounds) {
-  if (scoreHeadlineWithheld(report) || bounds.uninformative) return 'Insufficient evidence';
+  if (scoreHeadlineWithheld(report) || bounds.uninformative) return t('Insufficient evidence');
   return provisionalScore(report) ? 'Provisional' : 'Score unavailable';
 }
 
 export function historyScoreNote(report, compact = false) {
   const bounds = conservativeScoreBounds(report);
   const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
-  if (insufficient) return 'Insufficient evidence';
+  if (insufficient) return t('Insufficient evidence');
   if (bounds) {
     if (compact) return provisionalScore(report)
       ? el('span', {}, el('span', {}, `${bounds.lower} / 100`), ' minimum')
       : boundLabel(report, bounds);
     return `${boundLabel(report, bounds)} · Conservative lower bound ${bounds.lower} / 100`;
   }
-  if (provisionalScore(report)) return 'Insufficient evidence';
+  if (provisionalScore(report)) return t('Insufficient evidence');
   return null;
 }
 
@@ -327,7 +328,7 @@ export function safeAddress(value) {
 export const crawlReachability = {
   reachable: 'Observed path from the starting URL',
   'unreachable-linked': 'Linked, but no observed path from the starting URL',
-  'orphan-candidate': 'Orphan candidate',
+  'orphan-candidate': t('Orphan candidate'),
   excluded: 'Excluded from crawl or indexing',
   unknown: 'Unknown from this audit',
 };
@@ -394,18 +395,18 @@ export function savedSegments(key) {
 }
 
 export const indexabilityNames = {
-  indexable: 'Indexable',
+  indexable: t('Indexable'),
   noindex: 'Noindex',
   'robots-blocked': 'Blocked by robots.txt',
   'canonical-elsewhere': 'Canonical elsewhere',
   redirect: 'Redirect',
   'redirect-loop': 'Redirect loop',
-  'http-status': 'HTTP status',
+  'http-status': t('HTTP status'),
   'non-html': 'Non-HTML or empty',
-  'not-fetched': 'Not fetched',
+  'not-fetched': t('Not fetched'),
 };
 
-export const statusClasses = { '1xx': '1xx Informational', '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: 'No page crawl status' };
+export const statusClasses = { '1xx': '1xx Informational', '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: t('No page crawl status') };
 
 export function chartPoints(history) {
   return latestModelHistory(history).filter(point => !historyScoreNote(point)

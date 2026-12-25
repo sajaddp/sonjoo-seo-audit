@@ -338,10 +338,10 @@ dialog::backdrop { background: color-mix(in srgb, #101b2c 46%, transparent); }
   :root { --gutter: 16px; }
   .workbench { display: block; }
   .workarea { min-height: 100dvh; }
-  .sidebar { display: none; position: fixed; z-index: 15; inset: 0 auto 0 0; width: min(278px, calc(100% - 36px)); }
+  .sidebar { display: none; position: fixed; z-index: 15; inset-block: 0; inset-inline-start: 0; width: min(278px, calc(100% - 36px)); }
   body.nav-open { overflow: hidden; }
   body.nav-open .sidebar { display: flex; }
-  .sidebar-close { position: absolute; inset: 6px 8px auto auto; display: inline-grid; }
+  .sidebar-close { position: absolute; inset-block-start: 6px; inset-inline-end: 8px; display: inline-grid; }
   .nav-shade { position: fixed; z-index: 14; inset: 0; background: #142e49a6; }
   .rail-toggle { display: none; }
   .menu-button { display: inline-grid; }
@@ -376,3 +376,13 @@ dialog::backdrop { background: color-mix(in srgb, #101b2c 46%, transparent); }
 .replay-content { padding: 18px; border: 1px solid var(--line); overflow: auto; max-height: 56dvh; }
 .replay-content button + button { margin-inline-start: 4px; }
 .replay-content button { color: var(--accent-strong); text-decoration: underline; }
+
+/* Keep identifiers in reading order within a translated interface. */
+:root:lang(fa) { font-family: Tahoma, system-ui, sans-serif; line-height: 1.7; }
+:lang(fa) :is(h1, h2, h3, .rail-label, .wordmark) { letter-spacing: normal; }
+:root[dir=rtl] :is(code, pre, input[type=url], input[type=number], .report-address, .report-id, .audit-stamp small, [data-copy-address] + code) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+:root[dir=rtl] :is(.path-separator, [data-icon=arrow], [data-icon=panel]) { transform: scaleX(-1); }
+:root[dir=rtl] .source-paths { direction: ltr; }

@@ -13,6 +13,10 @@ Open the date beside the site name in a saved report to switch to a recent audit
 
 Report data is also available through the CLI, HTTP API, and MCP.
 
+## Change the dashboard language
+
+Open **Settings → Dashboard language** and select English or فارسی (Persian). The dashboard reloads and remembers your choice in this browser. In Persian, use **تنظیمات → زبان داشبورد** to switch back. Navigation and finding guidance read right to left. URLs, code, captured text and original technical evidence keep their source values. The choice does not change crawling, scoring or exported report data.
+
 ## Start and monitor a dashboard audit
 
 Open Sonjoo from the desktop launcher or run `sonjoo serve`. Use the form on first launch or select **New audit**. Choose **Single page** to check one URL, **Website crawl** to follow links, **XML sitemap** to check listed pages, or **URL list** to paste URLs or import a CSV.

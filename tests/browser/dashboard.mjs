@@ -428,6 +428,19 @@ try {
   await themeToggle.click();
   await page.locator('.appearance label:has(input[value="system"])').click();
   await anotherTab.waitForFunction(() => document.querySelector('#settings-theme').value === 'system');
+  // The interface preference survives navigation without changing report data.
+  const language = anotherTab.locator('#settings-language');
+  await language.selectOption('fa');
+  await anotherTab.locator('html[lang=fa][dir=rtl] #settings-language').waitFor();
+  await anotherTab.getByRole('heading', { name: 'تنظیمات', exact: true }).waitFor();
+  await anotherTab.goto(base + report);
+  await anotherTab.getByText('خروجی گزارش', { exact: true }).first().waitFor();
+  assert.equal(await anotherTab.locator('html').getAttribute('dir'), 'rtl');
+  assert.equal(await anotherTab.locator('a[href="/settings"]').first().textContent().then(s => s.trim()), 'تنظیمات');
+  await anotherTab.goto(base + '/settings');
+  assert.equal(await language.inputValue(), 'fa');
+  await language.selectOption('en');
+  await anotherTab.locator('html[lang=en] #settings-theme').waitFor();
   await anotherTab.close();
 
   for (const scheme of ['light', 'dark']) {

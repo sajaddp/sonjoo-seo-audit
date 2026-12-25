@@ -1,12 +1,13 @@
+import { t } from './locale.js';
 import { api, safeAddress, savedSegments, crawlReachability, el, icon, recordedCrawlDepth, table, urlDetailHref } from './core.js';
 import { createArchitectureGraph, sunburst, exportMap } from './architecture-graph.js';
 
 const pageSize = 36;
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-const quantity = (value) => Number.isFinite(value) ? number.format(value) : 'Unavailable';
+const quantity = (value) => Number.isFinite(value) ? number.format(value) : t('Unavailable');
 const scopeHash = 'site-architecture';
 const indexabilityNames = {
-  indexable: 'Indexable',
+  indexable: t('Indexable'),
   noindex: 'Noindex',
   'robots-blocked': 'Blocked by robots.txt',
   'canonical-elsewhere': 'Canonical elsewhere',
@@ -14,11 +15,11 @@ const indexabilityNames = {
   'redirect-loop': 'Redirect loop',
   'http-status': 'HTTP error',
   'non-html': 'Non-HTML or empty',
-  'not-fetched': 'Not fetched',
+  'not-fetched': t('Not fetched'),
 };
 const measurementNames = {
   measured: 'Measured',
-  'not-fetched': 'Not fetched',
+  'not-fetched': t('Not fetched'),
   'depth-limit': 'Beyond the crawl depth limit',
   'fetch-failed': 'Fetch failed',
   'redirect-policy-blocked': 'Redirect blocked by crawl policy',
@@ -45,7 +46,7 @@ function select(id, label, options) {
 
 function status(node) {
   const { status, finalStatus } = node;
-  if (!Number.isInteger(status)) return Number.isInteger(finalStatus) ? `HTTP ${finalStatus}` : 'Unavailable';
+  if (!Number.isInteger(status)) return Number.isInteger(finalStatus) ? `HTTP ${finalStatus}` : t('Unavailable');
   return finalStatus && finalStatus !== status ? `HTTP ${status} → ${finalStatus}` : `HTTP ${status}`;
 }
 
@@ -74,7 +75,7 @@ function linkedFixes(context, node) {
 export function renderArchitecture(host, context) {
   const endpoint = context.base + '/crawl';
   const header = el('header', { class: 'report-section-heading architecture-header' },
-    el('h2', { tabindex: '-1' }, 'Site Architecture Explorer'),
+    el('h2', { tabindex: '-1' }, t('Site Architecture Explorer')),
     el('div', { class: 'row' },
       el('a', { href: '#crawl-explorer' }, 'Browse URL inventory'),
       document.fullscreenEnabled && button('Full screen', async event => {
@@ -90,11 +91,11 @@ export function renderArchitecture(host, context) {
   const search = el('input', { id: 'architecture-search', type: 'search', autocomplete: 'off', maxlength: 200,
     'aria-label': 'Search URLs', placeholder: 'URL or page title' });
   const searchBox = el('form', { class: 'architecture-search', role: 'search', 'aria-label': 'Search site architecture' }, search);
-  const [httpClass, httpField] = select('architecture-http', 'HTTP status', [
+  const [httpClass, httpField] = select('architecture-http', t('HTTP status'), [
     ['', 'Any status'], ['2xx', '2xx Success'], ['3xx', '3xx Redirect'], ['4xx', '4xx Client error'],
     ['5xx', '5xx Server error'], ['none', 'No HTTP response'],
   ]);
-  const [indexability, indexField] = select('architecture-indexability', 'Indexability',
+  const [indexability, indexField] = select('architecture-indexability', t('Indexability'),
     [['', 'Any outcome'], ...Object.entries(indexabilityNames)]);
   const [issue, issueField] = select('architecture-issue', 'Finding',
     [['', 'Any finding'], ...Object.entries(issueNames)]);
@@ -113,7 +114,7 @@ export function renderArchitecture(host, context) {
     el('div', { class: 'architecture-filter-fields' }, groupField, depthField, extraDepthField,
       httpField, indexField, issueField, segmentField,
       el('div', { class: 'field' }, el('label', { for: schedulingDepth.id }, 'Scheduling depth'), schedulingDepth),
-      button('Clear filters', () => {
+      button(t('Clear filters'), () => {
         for (const control of Object.values(fields)) control.value = '';
         extraDepth.value = '';
         refreshView();
@@ -126,7 +127,7 @@ export function renderArchitecture(host, context) {
   }
   const modes = el('div', { class: 'architecture-mode', role: 'group', 'aria-label': 'View by' }, [...layouts.values()]);
   const filterCount = el('span');
-  const filterToggle = button([el('span', {}, 'Filters'), filterCount, icon('chevronDown', 15)], () => {
+  const filterToggle = button([el('span', {}, t('Filters')), filterCount, icon('chevronDown', 15)], () => {
     filters.hidden = !filters.hidden;
     filterToggle.setAttribute('aria-expanded', String(!filters.hidden));
     rememberView();
@@ -152,7 +153,7 @@ export function renderArchitecture(host, context) {
     resultsHeading, resultRows, pagination);
   const jump = button('Jump to URL table', () => resultsHeading.focus(), { hidden: true });
   const downloads = el('div', { class: 'architecture-actions', hidden: true },
-    ...['svg', 'html'].map(format => button('Export ' + format.toUpperCase(), () => {
+    ...['svg', 'html'].map(format => button(t('Export ') + format.toUpperCase(), () => {
       const current = branchUrls ? branchUrls.map(url => nodes.get(url)) : data.nodes;
       const caption = [progress.textContent, branchUrls && radial.querySelector('h3').textContent,
         branchUrls && branchUrls.length + ' URLs in branch', previousRequest.split('?')[1]].filter(Boolean).join(' · ');
@@ -283,7 +284,7 @@ export function renderArchitecture(host, context) {
     extraDepthField.firstElementChild.textContent = distance ? 'Enter another distance' : 'Enter another recorded depth';
     issue.querySelector('option[value="deep"]').textContent = distance ? issueNames.deep : 'Recorded depth 4 or more';
     replaceOptions(depth, distance ? 'Any distance' : 'Any recorded depth', distances.map(({ depth, count }) =>
-      [depth ?? 'unknown', `${depth == null ? 'Unknown' : depth} (${quantity(count)})`]));
+      [depth ?? 'unknown', `${depth == null ? t('Unknown') : depth} (${quantity(count)})`]));
     const active = Object.values(fields).filter(control => control.value).length;
     filterCount.textContent = active ? String(active) : '';
     const label = distance ? 'Link distance' : 'Recorded depth';
@@ -298,12 +299,12 @@ export function renderArchitecture(host, context) {
       el('div', {}, levels.map(entry => {
         const key = String(entry.depth ?? 'unknown');
         const total = quantity(entry.count);
-        const value = entry.depth == null ? 'Unknown' : distance
+        const value = entry.depth == null ? t('Unknown') : distance
           ? `${entry.depth} ${entry.depth === 1 ? 'click' : 'clicks'}` : `Depth ${entry.depth}`;
-        const name = `${total} ${entry.count === 1 ? 'URL' : 'URLs'} · ${value}`;
+        const name = `${total} ${entry.count === 1 ? 'URL' : t('URLs')} · ${value}`;
         const bar = el('span', { class: 'bucket-line' });
         bar.style.height = 100 * entry.count / maximum + '%';
-        return button([el('strong', {}, total), el('span', { class: 'sr-only' }, entry.count === 1 ? 'URL' : 'URLs'),
+        return button([el('strong', {}, total), el('span', { class: 'sr-only' }, entry.count === 1 ? 'URL' : t('URLs')),
           el('span', { class: 'bucket-track', 'aria-hidden': 'true' }, bar), el('span', {}, value)], () => {
           depth.value = depth.value === key ? '' : key;
           refreshView();
@@ -359,11 +360,11 @@ export function renderArchitecture(host, context) {
       inspector.replaceChildren(el('h3', {}, 'URL and links'), el('p', {}, 'Select a URL to see its recorded relationships.'));
       return;
     }
-    const measured = measurementNames[node.measurement] ?? 'Unavailable';
-    const count = (value) => data.coverage.graphAvailable ? quantity(value) : 'Unavailable';
-    const score = Number.isFinite(node.linkScore) ? `${quantity(node.linkScore)}/100` : 'Unavailable';
+    const measured = measurementNames[node.measurement] ?? t('Unavailable');
+    const count = (value) => data.coverage.graphAvailable ? quantity(value) : t('Unavailable');
+    const score = Number.isFinite(node.linkScore) ? `${quantity(node.linkScore)}/100` : t('Unavailable');
     const facts = [
-      ['HTTP status', status(node)], ['Indexability', indexabilityNames[node.indexability] ?? 'Unavailable'],
+      [t('HTTP status'), status(node)], [t('Indexability'), indexabilityNames[node.indexability] ?? t('Unavailable')],
       ['Shortest observed link distance', quantity(node.linkDistance)],
       ['Crawl scheduling depth', quantity(recordedCrawlDepth(node))],
       ['Link reachability', crawlReachability[node.reachability] ?? (node.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
@@ -411,11 +412,11 @@ export function renderArchitecture(host, context) {
     next.disabled = offset + pageSize >= data.matches;
     resultRows.replaceChildren(
       ...(lens ? [button('Browse all matching URLs', refreshView)] : []),
-      table(['URL', hierarchy.textContent, 'HTTP status', 'Indexability', 'URLs linking in', 'Link score'], rows.map((node) => [
+      table(['URL', hierarchy.textContent, t('HTTP status'), t('Indexability'), 'URLs linking in', 'Link score'], rows.map((node) => [
         button(address(node), () => selectUrl(node.url, true), {
           class: 'architecture-result-url', 'aria-pressed': String(selected === node), dataset: { architectureUrl: node.url },
-        }), quantity(observedDistances === false ? node.depth : node.linkDistance), status(node), indexabilityNames[node.indexability] ?? 'Unavailable',
-        data.coverage.graphAvailable ? quantity(node.inlinkCount) : 'Unavailable', quantity(node.linkScore),
+        }), quantity(observedDistances === false ? node.depth : node.linkDistance), status(node), indexabilityNames[node.indexability] ?? t('Unavailable'),
+        data.coverage.graphAvailable ? quantity(node.inlinkCount) : t('Unavailable'), quantity(node.linkScore),
       ]), { label: 'Recorded URL evidence' }));
   }
 
@@ -477,7 +478,7 @@ export function renderArchitecture(host, context) {
       const connections = data.links?.truncated ? ' Additional connections are available in URL details.' : '';
       if (!count) progress.textContent = 'No recorded URLs match these filters.';
       else if (lens && !data.coverage.graphAvailable) progress.textContent = 'Showing the selected URL. Link evidence is unavailable.';
-      else if (lens) progress.textContent = `${quantity(count)} ${count === 1 ? 'URL' : 'URLs'} shown in the link network.${connections}`;
+      else if (lens) progress.textContent = `${quantity(count)} ${count === 1 ? 'URL' : t('URLs')} shown in the link network.${connections}`;
       else if (data.matches === 1) progress.textContent = '1 matching URL.' + connections;
       else progress.textContent = `Showing ${quantity(offset + 1)}–${quantity(offset + count)} of ${quantity(data.matches)} matching URLs.${connections}`;
       rememberView();

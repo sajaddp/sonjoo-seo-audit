@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, el, safeAddress } from './core.js';
 
 function field(label, input) {
@@ -11,9 +12,9 @@ function copyButton(getText) {
       const text = getText();
       if (!text) return;
       await navigator.clipboard.writeText(text);
-      status.textContent = 'Copied';
+      status.textContent = t('Copied');
     } catch { status.textContent = 'Clipboard unavailable. Select the text and copy manually.'; }
-  } }, 'Copy'), status);
+  } }, t('Copy')), status);
 }
 
 const tags = ['source', 'medium', 'campaign', 'term', 'content'];
@@ -52,19 +53,19 @@ function builder() {
     existing.firstChild.textContent = result.existing?.join(' · ') || '';
     preview.value = result.url || '';
     copy.hidden = !result.url;
-    status.textContent = destination.value ? result.error || '' : 'Enter a destination, source, medium and campaign name.';
+    status.textContent = destination.value ? result.error || '' : t('Enter a destination, source, medium and campaign name.');
     copy.lastChild.textContent = '';
   }
   existing.append(el('p'), el('label', {}, accept, ' Replace existing campaign fields, including empty optional fields'));
   update();
   return el('section', { class: 'panel tool-panel stack', oninput: update },
-    el('h2', {}, 'UTM link builder'), field('Destination', destination), existing,
-    el('div', { class: 'campaign-fields' }, ['Source', 'Medium', 'Campaign name', 'Term (optional)', 'Content (optional)'].map((label,i) => field(label, inputs[i]))),
-    status, field('Campaign URL', preview), copy);
+    el('h2', {}, t('UTM link builder')), field(t('Destination'), destination), existing,
+    el('div', { class: 'campaign-fields' }, [t('Source'), t('Medium'), t('Campaign name'), t('Term (optional)'), t('Content (optional)')].map((label,i) => field(label, inputs[i]))),
+    status, field(t('Campaign URL'), preview), copy);
 }
 
 export function renderTools(main) {
-  main.replaceChildren(el('div', { class: 'seo-tools stack' }, el('h1', {}, 'SEO tools'), builder(), draftEditor(), gapsEditor()));
+  main.replaceChildren(el('div', { class: 'seo-tools stack' }, el('h1', {}, t('SEO tools')), builder(), draftEditor(), gapsEditor()));
 }
 
 export function snippet(row) {
@@ -115,8 +116,8 @@ function draftEditor() {
     } catch (error) { if (current === revision) result.textContent = error.message; }
   }
   return el('details', { class: 'panel tool-panel', oninput: () => { revision++; result.replaceChildren(); } },
-    el('summary', {}, 'Draft content analysis'), el('div', {class:'stack'}, el('p', {}, 'Processed by your local Sonjoo server. No audit or saved draft.'),
-    field('Language', language), field('Draft text', text), el('button', { onclick: analyze }, 'Analyze draft'), result));
+    el('summary', {}, t('Draft content analysis')), el('div', {class:'stack'}, el('p', {}, 'Processed by your local Sonjoo server. No audit or saved draft.'),
+    field(t('Language'), language), field(t('Draft text'), text), el('button', { onclick: analyze }, t('Analyze draft')), result));
 }
 
 export function matchTarget(value, target) {
@@ -126,7 +127,7 @@ export function matchTarget(value, target) {
   const wanted = tokens(target);
   if (!wanted.length || !words.length) return 'Missing input';
   if (words.some((_, index) => wanted.every((part,i) => words[index+i] === part))) return 'Full phrase';
-  return wanted.some(word => words.includes(word)) ? 'Partial' : 'Absent';
+  return wanted.some(word => words.includes(word)) ? t('Partial') : 'Absent';
 }
 
 function projectNotes(domain, url, status) {
@@ -175,7 +176,7 @@ export function targetEditor(row, context) {
   function show() {
     result.replaceChildren();
     if (!input.value.trim()) return;
-    for (const [label,value] of [['Title',row.title],['Meta description',row.metaDescription],['H1',row.h1],['Path',path]]) {
+    for (const [label,value] of [[t('Title'),row.title],[t('Meta description'),row.metaDescription],['H1',row.h1],['Path',path]]) {
       const match = label === 'Path' && path === '/' ? 'Homepage without a slug' : matchTarget(value,input.value);
       result.append(el('p', {}, el('strong', {}, label + ' · ' + match), ' ', el('bdi', {}, value || '—')));
     }
@@ -184,7 +185,7 @@ export function targetEditor(row, context) {
   const controls = el('fieldset', {class:'stack', disabled:true},
     field('Target for this URL',input), el('div', {class:'row'},
       el('button',{onclick:()=>notes.save(input.value.trim())},'Save target'),
-      el('button',{onclick:()=>{input.value='';show();notes.save('');}},'Remove')));
+      el('button',{onclick:()=>{input.value='';show();notes.save('');}},t('Remove'))));
   const panel = el('details', {class:'investigation-disclosure', oninput: () => { notes.changed(); show(); }},
     el('summary', {}, 'Target phrase'), el('p', {}, 'Editorial guidance only. Exact repetition is optional.'),
     controls,status,result);
@@ -212,7 +213,7 @@ export function progress(items) {
 export function checklist(domain) {
   const panel = el('details', { class:'panel tool-panel' });
   const status = el('p', { role:'status' });
-  const summary = el('summary', {}, 'Manual review');
+  const summary = el('summary', {}, t('Manual review'));
   const body = el('div', { class:'stack' });
   const notes = projectNotes(domain, '', status);
   let items;
@@ -223,7 +224,7 @@ export function checklist(domain) {
     notes.save(items);
   }
   function add(topic, title) {
-    items.push({topic,title,state:'Pending',priority:'Normal',reference:'',notes:''});
+    items.push({topic,title,state:t('Pending'),priority:'Normal',reference:'',notes:''});
   }
   function draw(activeTask, activeField) {
     summary.textContent = 'Manual review · ' + progress(items);
@@ -234,7 +235,7 @@ export function checklist(domain) {
       add('Editorial','Verify authorship and factual claims');
       add('Editorial','Check the main search intent');
       add('Usability','Try the main conversion on mobile');
-      add('Accessibility','Complete the main task using only the keyboard');
+      add(t('Accessibility'),'Complete the main task using only the keyboard');
       save();draw();
     }},'Use starter checklist'));
     for (const topic of new Set(items.map(item=>item.topic))) {
@@ -242,9 +243,9 @@ export function checklist(domain) {
       body.append(el('h3',{},topic+' · '+progress(tasks)));
       for (const task of tasks) {
         const edit = el('details', {class:'stack'},el('summary',{},[task.priority,task.title,task.state].join(' · ')));
-        for (const [name,label,choices] of [['title','Task'],['topic','Topic'],['state','Status',['Pending','Completed','Not applicable']],
-          ['priority','Priority',['High','Normal','Low']],['reference','URL or finding ID'],['notes','Review notes']]) {
-          const control = choices ? el('select',{},choices.map(c=>el('option',{},c))) : el(name==='notes'?'textarea':'input',{maxlength:2000,dir:'auto'});
+        for (const [name,label,choices] of [['title','Task'],['topic','Topic'],['state',t('Status'),['Pending','Completed','Not applicable']],
+          ['priority',t('Priority'),['High','Normal','Low']],['reference','URL or finding ID'],['notes','Review notes']]) {
+          const control = choices ? el('select',{},choices.map(c=>el('option',{value:c},t(c)))) : el(name==='notes'?'textarea':'input',{maxlength:2000,dir:'auto'});
           control.value = task[name];
           if (activeTask === task && activeField === name) {
             edit.open = true;
@@ -385,11 +386,11 @@ function gapsEditor() {
     } catch { if (input===file.files[0]) result.textContent='Select a valid JSON file up to 4 MiB.'; }
   };
   for (const control of [reference,domains,query,only]) control.oninput=()=>result.replaceChildren();
-  return el('details',{class:'panel tool-panel'},el('summary',{},'Competitor keyword gaps'),el('div',{class:'stack'},
+  return el('details',{class:'panel tool-panel'},el('summary',{},t('Competitor keyword gaps')),el('div',{class:'stack'},
     el('p',{},'Local JSON only. A gap requires an explicit complete outside result and a ranked competitor in the same sample. No provider requests or score changes.'),
     el('details',{},el('summary',{},'Example JSON'),el('pre',{},JSON.stringify([sample,{...sample,domain:'example.net',state:'ranked',position:3,url:'https://example.net/seo'}],null,2))),
     field('Reference domain',reference), field('Competitors (comma separated)',domains),field('Ranking observations',file),
-    field('Query contains',query),el('div',{class:'row'},el('label',{},only,' Confirmed gaps only'),el('button',{onclick:show},'Compare')),result));
+    field('Query contains',query),el('div',{class:'row'},el('label',{},only,' Confirmed gaps only'),el('button',{onclick:show},t('Compare'))),result));
 }
 
 const fieldCache=new Map();
@@ -423,9 +424,9 @@ export function crux(address) {
       const result = await fieldObservation(address, device.value, fallback.checked);
       const {scope,device:form,address:measured,period,p75}=result.data;
       const date=d=>[d.year,d.month,d.day].join('-');
-      const metric=(i,unit=' ms')=>p75[i]==null?'Unavailable':p75[i]+unit;
+      const metric=(i,unit=' ms')=>p75[i]==null?t('Unavailable'):p75[i]+unit;
       output.textContent=(scope==='no-data'?'No field data for '+form:
-        [scope==='origin'?'Origin fallback':'Page', measured, form, date(period.firstDate)+' – '+date(period.lastDate),
+        [scope==='origin'?'Origin fallback':t('Page'), measured, form, date(period.firstDate)+' – '+date(period.lastDate),
           'LCP '+metric(0),'INP '+metric(1),'CLS '+metric(2,'')].join(' · '))+' · Retrieved '+new Date(result.time).toLocaleString();
     } catch(error) {output.textContent=error.message;}
     finally {load.disabled=device.disabled=fallback.disabled=false;}

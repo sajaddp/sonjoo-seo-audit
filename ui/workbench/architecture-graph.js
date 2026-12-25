@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { el } from './core.js';
 
 const width = 186;
@@ -45,7 +46,7 @@ function nodeEvidence(node) {
     ? `HTTP ${code}${result !== code ? ` → ${result}` : ''}` : '';
   if (Number.isInteger(result) && result >= 400) return { text: http, tone: 'danger' };
   if (Number.isInteger(node.brokenLinkStatus)) return { text: `Link check ${node.brokenLinkStatus}`, tone: 'danger' };
-  if (orphanCandidate) return { text: 'Orphan candidate', tone: 'warning' };
+  if (orphanCandidate) return { text: t('Orphan candidate'), tone: 'warning' };
   if (brokenOutlinkCount > 0) return { text: 'Links to errors', tone: 'warning' };
   if (measurement && measurement !== 'measured') return { text: 'Unmeasured', tone: 'muted' };
   if (indexability === 'indexable') return { text: `${http ? `${http} · ` : ''}Indexable`, tone: 'ok' };
@@ -109,7 +110,7 @@ export function sunburst(host, data, selectBranch) {
     const crumbs = [];
     for (let part = scope; part; part = part.parent) crumbs.unshift(part);
     const trail = el('nav', { class: 'architecture-actions', 'aria-label': 'Sunburst path' },
-      control('Reset', () => show(root, true)), crumbs.map(part => part === scope
+      control(t('Reset'), () => show(root, true)), crumbs.map(part => part === scope
         ? el('strong', { 'aria-current': 'location' }, part.label)
         : control(part.label, () => show(part, true))));
     const chart = svgNode('svg', { viewBox: '-205 -205 410 410', 'aria-hidden': 'true' });
@@ -150,7 +151,7 @@ export function sunburst(host, data, selectBranch) {
       chart.append(ring);
       list.append(el('p', {}, 'All URLs in this folder are listed in the table.'));
     }
-    chart.append(svgNode('text', { 'text-anchor': 'middle', y: 6, fill: 'currentColor' }, count + (count === 1 ? ' URL' : ' URLs')));
+    chart.append(svgNode('text', { 'text-anchor': 'middle', y: 6, fill: 'currentColor' }, count + (count === 1 ? ' URL' : t(' URLs'))));
     const heading = el('h3', { tabindex: '-1', class: 'sr-only' }, crumbs.map(c => c.label).join(' › '));
     const browse = control('Browse matching URLs', () => selectBranch(scope.urls, true));
     host.replaceChildren(trail, heading,
@@ -678,7 +679,7 @@ export function exportMap(options, format) {
   const links = options.edges.filter(edge => scope.has(edge.sourceUrl) && scope.has(edge.targetUrl));
   const inventory = el('details', {},
     el('summary', {}, `${scope.size} URLs and ${links.length} links in this view`),
-    el('h2', {}, 'URLs'),
+    el('h2', {}, t('URLs')),
     el('ul', {}, options.nodes.map(node => el('li', {}, node.url + ' · ' + nodeEvidence(node).text))),
     el('h2', {}, 'Links within this view'),
     links.length ? el('ul', {}, links.map(edge => el('li', {},

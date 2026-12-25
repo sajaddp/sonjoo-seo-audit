@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { exportButton, sheetDialog } from './sheets.js';
 import { api, confirmDeletion, el, icon, pageHeader } from './core.js';
 
@@ -29,17 +30,17 @@ function logRequest(body, signal) {
   return api('/api/logs', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
-const nameHint = 'Use 1–64 lowercase letters, digits, hyphens or underscores.';
+const nameHint = t('Use 1–64 lowercase letters, digits, hyphens or underscores.');
 
 export function renderLogs(main) {
   const field = (title, control) => el('label', { class: 'field' },
     el('span', { class: 'label', ...(title !== 'Observed at (UTC)' && title.includes('UTC') && control.type === 'datetime-local' ? { 'data-zone-label': title } : {}) }, title), control);
   const project = el('input', { required: true, maxlength: 64, pattern: '[a-z0-9_\\-]+', placeholder: 'example-site' });
   const names = new Set();
-  const picker = el('select', {}, el('option', { value: '' }, 'New project'));
-  const savedProjects = field('Saved projects', picker);
+  const picker = el('select', {}, el('option', { value: '' }, t('New project')));
+  const savedProjects = field(t('Saved projects'), picker);
   savedProjects.hidden = true;
-  const newProject = field('Project', project);
+  const newProject = field(t('Project'), project);
   const hint = el('small', { class: 'muted', id: 'project-hint' }, nameHint);
   project.setAttribute('aria-describedby', hint.id);
   const files = el('textarea', { required: true, rows: 3, placeholder: 'access.log.1.gz\naccess.log', spellcheck: false });
@@ -55,7 +56,7 @@ export function renderLogs(main) {
     ...(typeof value === 'number' ? { type: 'number', min: 1, required: true } : {}) })));
   const format = el('select', { name: 'format' }, ...['auto', 'common', 'w3c', 'elb', 'haproxy', 'json', 'csv', 'tsv'].map(value => el('option', { value }, value)));
   const header = el('input', { type: 'checkbox', name: 'header' });
-  const start = el('button', { type: 'submit', class: 'button primary' }, 'Import logs');
+  const start = el('button', { type: 'submit', class: 'button primary' }, t('Import logs'));
   const sample = el('button', { type: 'button', onclick: () => {
     if ((dirty || evidence.hasDraft() || project.value) && !window.confirm('Replace these entries with a new sample project?')) return;
     resetProject('');
@@ -63,8 +64,8 @@ export function renderLogs(main) {
     for (let i = 2; names.has(name); i++) name = 'sample-logs-' + i;
     project.value = name;
     run('sample', 'URLs');
-  } }, 'Try 100 sample URLs');
-  const status = el('button', { type: 'button', class: 'button', onclick: () => run('status') }, 'Check status');
+  } }, t('Try 100 sample URLs'));
+  const status = el('button', { type: 'button', class: 'button', onclick: () => run('status') }, t('Check status'));
   const stop = el('button', { type: 'button', class: 'button', hidden: true, onclick: () => {
     cancelling = true;
     stop.disabled = true;
@@ -78,16 +79,16 @@ export function renderLogs(main) {
   const form = el('form', { class: 'stack log-import', onsubmit: (event) => {
     event.preventDefault();
     run('import');
-  } }, el('h2', {}, 'Access logs'),
+  } }, el('h2', {}, t('Access logs')),
   el('p', { class: 'muted' }, 'Place files, ZIPs or folders in ', el('code', {}, '~/.sonjoo/log-input'), ' or the log-input folder of your custom Sonjoo home. Enter one name per line, oldest first.'),
-  field('Access log filenames', files),
-  el('details', {}, el('summary', {}, 'Log format and resource limits'),
+  field(t('Access log filenames'), files),
+  el('details', {}, el('summary', {}, t('Log format and resource limits')),
     el('p', { class: 'muted' }, 'If your log omits the site name, enter its domain in Fallback host, for example shop.example.'),
     el('div', { class: 'log-options' }, field('Access log format', format), options.slice(0, 4), field('HAProxy UTC offset', el('input', { name: 'timezone', value: '+00:00' }))),
     el('label', {}, header, ' Skip header with manual CSV or TSV mapping'),
     el('h3', {}, 'Filter incoming requests'), el('div', { class: 'log-options' }, options.slice(4, 8)),
     el('h3', {}, 'Resource limits'), el('div', { class: 'log-options' }, options.slice(8))),
-  el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => form.reportValidity() && run('preview') }, 'Preview files'), start));
+  el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => form.reportValidity() && run('preview') }, t('Preview files')), start));
   const optionsByPage = {
     Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['variant', 'most', 'frequency'],
     'Response Codes': ['status', 'most', 'responses'], 'Crawl Budget': ['url', 'most', 'budget'],
@@ -105,18 +106,18 @@ export function renderLogs(main) {
   }, () => show('Data Import'));
   const views = [...Object.keys(optionsByPage), 'Coverage', 'Data Import'];
   const symbols = ['summary', 'search', 'scope-list', 'code', 'scope-crawl', 'clock', 'activity', 'compare', 'download'];
-  const panels = el('nav', { class: 'context-nav log-tabs', 'data-heading': 'Log analysis', 'aria-label': 'Log analysis' },
-    views.map((label, index) => el('button', { type: 'button', title: label, onclick: () => {
+  const panels = el('nav', { class: 'context-nav log-tabs', 'data-heading': t('Log analysis'), 'aria-label': t('Log analysis') },
+    views.map((label, index) => el('button', { type: 'button', title: t(label), onclick: () => {
       show(label);
       workspace.querySelector('form:not([hidden]) h2').focus();
-    } }, icon(symbols[index], 17), el('span', {}, label))));
-  document.getElementById('section-nav').replaceChildren(el('div', { role: 'group', 'aria-label': 'Log views' }, panels));
-  const switcher = el('select', { 'aria-label': 'Log view', class: 'log-switcher',
-    onchange: () => show(switcher.value) }, views.map(label => el('option', {}, label)));
+    } }, icon(symbols[index], 17), el('span', {}, t(label)))));
+  document.getElementById('section-nav').replaceChildren(el('div', { role: 'group', 'aria-label': t('Log views') }, panels));
+  const switcher = el('select', { 'aria-label': t('Log view'), class: 'log-switcher',
+    onchange: () => show(switcher.value) }, views.map(label => el('option', { value: label }, t(label))));
   const zone = el('input', { value: 'UTC', placeholder: 'Europe/Lisbon', maxlength: 80 });
   const timeLabel = el('span', { class: 'muted' });
   const savePreferences = () => run('preferences', false, { preferences: { ...preferences, zone: zone.value.trim() } });
-  const management = el('details', { class: 'log-manage' }, el('summary', {}, 'Manage project'),
+  const management = el('details', { class: 'log-manage' }, el('summary', {}, t('Manage project')),
     el('div', { class: 'row' }, field('Project time zone (IANA)', zone),
       el('button', { type: 'button', onclick: savePreferences }, 'Save time zone'), remove));
   const archive = el('input', { placeholder: 'shop.sonjoo', maxlength: 255, required: true });
@@ -132,7 +133,7 @@ export function renderLogs(main) {
     el('div', { class: 'row' }, backup, field('Restore as new project', destination),
       el('button', { type: 'button', onclick: () => transfer('restorePreview') }, 'Preview restore')));
   const cancelTransfer = el('button', { type: 'button', hidden: true, onclick: () => { cancelTransfer.disabled = true; } }, 'Cancel transfer');
-  const transfers = el('details', {}, el('summary', {}, 'Backup and restore'), controls, transferResult, cancelTransfer);
+  const transfers = el('details', {}, el('summary', {}, t('Backup and restore')), controls, transferResult, cancelTransfer);
   controls.oninput = () => transferResult.replaceChildren();
   async function transfer(action, checksum) {
     const writing = action === 'backup';
@@ -175,7 +176,7 @@ export function renderLogs(main) {
     form, evidence.form, evidence.coverage, activity.form);
   for (const heading of workspace.querySelectorAll('h2')) heading.tabIndex = -1;
   const listError = el('p', { class: 'muted', role: 'status' });
-  main.replaceChildren(pageHeader({ title: 'Log analysis', actions: [sample, status, stop] }),
+  main.replaceChildren(pageHeader({ title: t('Log analysis'), actions: [sample, status, stop] }),
     el('section', { class: 'log-header' },
       el('div', { class: 'row log-project' }, savedProjects, newProject, timeLabel, hint),
       listError, el('div', { class: 'row log-tools' }, management, transfers), output), workspace);
@@ -213,7 +214,7 @@ export function renderLogs(main) {
   }, true);
   function selectProject(name) {
     project.value = picker.value = name;
-    document.getElementById('topline-route').textContent = name ? name + ' / ' + switcher.value : 'Log analysis';
+    document.getElementById('topline-route').textContent = name ? name + ' / ' + t(switcher.value) : t('Log analysis');
     sample.hidden = newProject.hidden = hint.hidden = !!name;
     management.hidden = timeLabel.hidden = !name;
     status.hidden = !name && !listError.textContent;
@@ -417,10 +418,10 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
     country: 'Estimated country', day: 'Day', hour: 'Hour', status: 'Status code', source: 'Source file', event: 'Request' };
   const group = select(groups);
   const search = el('input', { type: 'search', maxlength: 256, placeholder: 'Search requests' });
-  const searchField = select({ key: 'Group key', url: 'URL identifier', bot: 'Crawler', status: 'HTTP status', country: 'Estimated country', source: 'Source number', path: 'Private path', ip: 'Private IP' });
+  const searchField = select({ key: 'Group key', url: 'URL identifier', bot: 'Crawler', status: t('HTTP status'), country: 'Estimated country', source: 'Source number', path: 'Private path', ip: 'Private IP' });
   const sort = select({ key: 'Group key', most: 'Most requests', least: 'Fewest requests',
     bytes: 'Largest average response', duration: 'Slowest average request' });
-  const outcome = select({ '': 'All outcomes', client: '4xx', server: '5xx', permanent: 'Permanent redirect',
+  const outcome = select({ '': t('All outcomes'), client: '4xx', server: '5xx', permanent: 'Permanent redirect',
     temporary: 'Temporary redirect', missing: 'Missing status', other: 'Other responses' });
   const from = el('input', { type: 'datetime-local', step: 1 });
   const until = el('input', { type: 'datetime-local', step: 1 });
@@ -428,7 +429,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
   const botsOnly = el('input', { type: 'checkbox' });
   const url = el('input', { placeholder: 'url-…', maxlength: 64 });
   const variant = el('input', { placeholder: 'All variants', maxlength: 24 });
-  const observation = select({ '': 'No comparison', browser: 'Browser', audit: 'Website Audit' });
+  const observation = select({ '': t('No comparison'), browser: 'Browser', audit: 'Website Audit' });
   const observedAt = el('input', { type: 'datetime-local', step: 1 });
   const observedStatus = el('input', { type: 'number', min: 100, max: 599 });
   const noindex = el('input', { type: 'checkbox' });
@@ -463,7 +464,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
         selection();
         load();
       } }, 'Clear selection'));
-    if (title.textContent !== 'Overview') chosen.append(el('button', { type: 'button', onclick: compare }, 'Compare in Overview'));
+    if (title.textContent !== t('Overview')) chosen.append(el('button', { type: 'button', onclick: compare }, 'Compare in Overview'));
     else chosen.append(field('Selection', mode));
   }
   interval.onchange = mode.onchange = () => load();
@@ -471,7 +472,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
     el('div', { class: 'stack' },
       el('div', { class: 'log-options' },
         field('From (UTC)', from), field('Until (UTC, exclusive)', until), field('Crawler name', bot),
-        field('IP identifier', client), field('Current range check', identity), field('HTTP status', status),
+        field('IP identifier', client), field('Current range check', identity), field(t('HTTP status'), status),
         field('Outcome', outcome), field('Source number', source)),
       comparison,
       el('p', { class: 'muted' }, 'Combine names with @search, @training or @retrieval using commas.'),
@@ -514,7 +515,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
       else if (key === 'observedAt') query[key] = input.value + 'Z';
       else query[key] = input.value.trim();
     }
-    if (title.textContent === 'Overview') {
+    if (title.textContent === t('Overview')) {
       if (!requestsFor && !bucket && (preferences.charts?.length ?? 1)) query.series = interval.value;
       if (paths.size) Object.assign(query, { urls: [...paths], separate: mode.value === 'separate' });
     }
@@ -571,7 +572,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
           }));
         }
         const path = row.key.split(':')[0];
-        const choose = ['url', 'variant'].includes(data.group) && title.textContent !== 'Overview' &&
+        const choose = ['url', 'variant'].includes(data.group) && title.textContent !== t('Overview') &&
           el('label', {}, el('input', { type: 'checkbox', checked: paths.has(path), 'data-path': path, onchange: e => {
             if (e.target.checked && paths.size === 6) {
               e.target.checked = false;
@@ -698,7 +699,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
     load(undefined, undefined, el('button', { type: 'button', onclick: restore }, 'Back to coverage'));
   }
   function open(label, by, order, mode, run) {
-    title.textContent = label;
+    title.textContent = t(label);
     selection();
     trends.hidden = label !== 'Overview';
     if (!trends.hidden) trends.replaceChildren(field('Time buckets', interval), chartSettings(preferences.charts, saveCharts));
@@ -795,7 +796,7 @@ function exportReport(project, view, query, count, label) {
       label, hasPaths, description: label + ' · ' + rows + ' across all pages with the current filters.',
       prepare: (title, includePaths, signal) => logRequest({ action: 'export', format: 'preview', ...selection, title, includePaths }, signal),
     }), 'primary'),
-    exportButton('Download CSV', () => download('csv')), exportButton('Download Excel', () => download('xlsx')));
+    exportButton(t('Download CSV'), () => download('csv')), exportButton(t('Download Excel'), () => download('xlsx')));
   let controller;
   let pickerUnavailable = false;
   const cancel = exportButton('Cancel export', () => controller?.abort());

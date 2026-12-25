@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, el, table } from './core.js';
 
 const unknown = 'Unmeasured';
@@ -142,8 +143,8 @@ function show(summary, scan, host, urlLink) {
       display(0);
       title.focus();
     }
-    const more = el('button', { type:'button', onclick:()=>display(offset+50) },'Next');
-    const previous = el('button', { type:'button', onclick:()=>display(offset-50) },'Previous');
+    const more = el('button', { type:'button', onclick:()=>display(offset+50) },t('Next'));
+    const previous = el('button', { type:'button', onclick:()=>display(offset-50) },t('Previous'));
     const results = el('div');
     let offset = 0;
     function display(start) {
@@ -154,7 +155,7 @@ function show(summary, scan, host, urlLink) {
       const dom = domMetrics.indexOf(metric);
       const i=budgetNames.indexOf(metric);
       const limit=summary.limits[i];
-      const columns = i>=0 ? ['URL','Result','Bytes','Limit','Over by','Largest subresources · up to 3'] : dom>=0 ? ['URL','Change','Original','Rendered','Removed / added targets'] : images ? ['URL', 'Group', 'Image occurrences', 'Examples · up to 3 per page'] :
+      const columns = i>=0 ? ['URL',t('Result'),'Bytes','Limit','Over by','Largest subresources · up to 3'] : dom>=0 ? ['URL',t('Change'),t('Original'),'Rendered','Removed / added targets'] : images ? ['URL', 'Group', 'Image occurrences', 'Examples · up to 3 per page'] :
         language ? ['URL','Group','HTML lang','Alternate tags'] :
         content ? ['URL','Group','Words','Title length','Description length','H1 length','Reading ease'] :
         ['URL', 'Group', 'Link score', 'Referring pages', 'Followed occurrences', 'Shortest distance', 'Canonical declarations'];
@@ -209,7 +210,7 @@ function show(summary, scan, host, urlLink) {
       return el('div', {class:'stack'}, el('h3',{},metric),
         el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups.'),
         isDOM && el('p',{},population+' comparable pages of '+summary.total+'. HTML only. Multiple declarations overlap. Replaced links count once as modified. First three examples, queries hidden.'),
-        table(['Group','URLs',isDOM?'Share of comparable pages':'Share of matching URLs'],visible.slice(0,100).map(([label,group])=>[
+        table(['Group',t('URLs'),isDOM?'Share of comparable pages':'Share of matching URLs'],visible.slice(0,100).map(([label,group])=>[
           el('button',{onclick:()=>select(label,group,metric)},label),String(group),
           isDOM && excluded.includes(label) ? 'Excluded' : el('div', {class:'row'},el('meter',{min:0,max:population,value:group,'aria-label':label}), (100*group/population).toFixed(1)+'%')
         ]),{label:metric}));
@@ -257,7 +258,7 @@ export function distributions(endpoint, selection, urlLink) {
   const content = el('div', {class:'stack'});
   const inputs=budgetNames.map(()=>el('input',{type:'number',min:0,max:1000000000,step:1,placeholder:'Optional'}));
   const form=el('form',{class:'row'},inputs.map((input,i)=>el('label',{class:'field'},budgetNames[i],input)),el('button',{},'Apply budgets'));
-  const root = el('details', {class:'investigation-disclosure'},el('summary',{},'Page distributions'),
+  const root = el('details', {class:'investigation-disclosure'},el('summary',{},t('Page distributions')),
     el('details',{},el('summary',{},'Page budgets · bytes'),form),content);
   let limits=[];
   form.onsubmit=e=>{e.preventDefault();limits=inputs.map(c=>c.value===''?null:c.valueAsNumber);root.ontoggle();};
@@ -298,7 +299,7 @@ export function distributions(endpoint, selection, urlLink) {
         if (summary.total % 200 === 0) content.textContent = 'Processed '+summary.total+' of '+total+' URLs…';
       }
       if (signal.aborted) return;
-      content.textContent = total ? total+' matching URLs. Select a group for details and export.' : 'No matching pages';
+      content.textContent = total ? total+' matching URLs. Select a group for details and export.' : t('No matching pages');
       if (total) show(summary,scan,content,urlLink);
     } catch(error) { if (!signal.aborted) content.textContent=error.message; }
   };

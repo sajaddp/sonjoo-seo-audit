@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { el, safeAddress } from './core.js';
 import { archivedImage } from './replay.js';
 
@@ -18,7 +19,7 @@ function markup(key, value) {
 export function socialPreview(parent, { row, openGraph }, platform, captures) {
   const tags = row.socialMeta;
   const dialog = el('dialog', { class: 'social-editor', 'aria-labelledby': 'social-heading', onclose: () => dialog.remove() });
-  const close = el('button', { type: 'button', onclick: () => dialog.close() }, 'Close');
+  const close = el('button', { type: 'button', onclick: () => dialog.close() }, t('Close'));
   const network = el('select', { 'aria-label': 'Preview platform' },
     ['Facebook', 'LinkedIn', 'X'].map(name => el('option', {}, name)));
   if (platform === 'twitter') network.value = 'X';
@@ -65,7 +66,7 @@ export function socialPreview(parent, { row, openGraph }, platform, captures) {
         conflict ? `Conflict · ${recorded} / ${tag.other}` :
         clipped ? 'Possibly clipped · enter the full value' :
         recorded ? `Recorded · ${tag?.source ?? key}${manual ? ' · ' + recorded : ''}` :
-          tag ? 'Empty tag' : tags ? 'No recorded value' : 'Not measured';
+          tag ? 'Empty tag' : tags ? 'No recorded value' : t('Not measured');
       fields.set(key, { input, hint, evidence });
       body.append(el('div', { class: 'field' }, el('label', { for: input.id }, key,
         images && ' (one URL per line)'), input, hint));
@@ -143,7 +144,7 @@ export function socialPreview(parent, { row, openGraph }, platform, captures) {
   async function copyHtml() {
     try {
       await navigator.clipboard.writeText(output.value);
-      copy.textContent = 'Copied';
+      copy.textContent = t('Copied');
       setTimeout(() => { copy.textContent = 'Copy HTML'; }, 1800);
     } catch { output.select(); note.textContent = 'HTML selected. Use your keyboard to copy it.'; }
   }

@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { el, icon } from './core.js';
 import { extractionStatus } from './extraction-results.js';
 
@@ -11,9 +12,9 @@ const decimals = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const columns = [
   { key: 'url', label: 'URL', width: 420, min: 120, essential: true },
   { key: 'status', label: 'HTTP', width: 112, min: 64, mobile: 66, essential: true },
-  { key: 'indexability', label: 'Indexability', width: 156, min: 94, mobile: 100, essential: true },
-  { key: 'title', label: 'Page title', width: 380, min: 140, essential: true },
-  { key: 'metaDescription', label: 'Meta description', width: 320 },
+  { key: 'indexability', label: t('Indexability'), width: 156, min: 94, mobile: 100, essential: true },
+  { key: 'title', label: t('Page title'), width: 380, min: 140, essential: true },
+  { key: 'metaDescription', label: t('Meta description'), width: 320 },
   { key: 'h1', label: 'First H1', width: 280 },
   { key: 'h1Count', label: 'H1 count', width: 112, unit: 'count' },
   { key: 'wordCount', label: 'Word count', width: 130, unit: 'count' },
@@ -22,7 +23,7 @@ const columns = [
   { key: 'robotsDirectives', label: 'Robots directives', width: 185 },
   { key: 'finalUrl', label: 'Final URL', width: 280, address: true },
   { key: 'finalStatus', label: 'Final HTTP', width: 115, unit: 'count' },
-  { key: 'redirectCount', label: 'Redirects', width: 116, unit: 'count' },
+  { key: 'redirectCount', label: t('Redirects'), width: 116, unit: 'count' },
   { key: 'contentType', label: 'Content type', width: 174 },
   { key: 'responseTimeMs', label: 'Response time', width: 140, unit: 'ms' },
   { key: 'sources', label: 'Discovery source', width: 190 },
@@ -35,7 +36,7 @@ const columns = [
   { key: 'lcpMs', label: 'LCP', width: 105, unit: 'ms' },
   { key: 'cls', label: 'CLS', width: 93, unit: 'decimal' },
   { key: 'inpMs', label: 'INP', width: 105, unit: 'ms' },
-  { key: 'customExtraction', label: 'Custom extraction', width: 330 },
+  { key: 'customExtraction', label: t('Custom extraction'), width: 330 },
 ];
 
 export const inventoryKeys = columns.map(c=>c.key);
@@ -64,7 +65,7 @@ function readPreferences(snapshot) {
 
 function notMeasured() {
   return el('span', { class: 'inventory-no-reading' },
-    el('span', { 'aria-hidden': 'true' }, '—'), el('span', { class: 'sr-only' }, 'Not measured'));
+    el('span', { 'aria-hidden': 'true' }, '—'), el('span', { class: 'sr-only' }, t('Not measured')));
 }
 
 function preview(value, { address = false } = {}) {
@@ -109,7 +110,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
   const widthInput = el('input', { id: 'inventory-size-width', type: 'number', inputmode: 'numeric', max: maximumWidth, step: 1 });
   const settings = el('section', { id: 'inventory-column-settings', class: 'inventory-column-settings', 'aria-labelledby': 'inventory-column-title', hidden: true });
   const controls = el('button', { type: 'button', 'aria-controls': settings.id, 'aria-expanded': false },
-    'Columns', icon('chevronDown', 15));
+    t('Columns'), icon('chevronDown', 15));
   const reset = el('button', { type: 'button' }, 'Reset columns');
   const compact = el('input', { type: 'checkbox', onChange: () => {
     table.classList.toggle('dense', compact.checked);
@@ -263,13 +264,13 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
     }
     if (key === 'status') return renderStatus(row);
     if (key === 'indexability') return el('div', {}, renderIndexability(row),
-      row.orphanCandidate && el('small', { class: 'investigation-orphan' }, 'Orphan candidate'));
+      row.orphanCandidate && el('small', { class: 'investigation-orphan' }, t('Orphan candidate')));
     if (key === 'sources') return preview(sourceLabel(row) || null);
     if (key === 'measurement') return preview(measurementLabel?.(value) || value);
     if (key === 'canonical') return preview(row.canonicalState === 'missing' ? '' : value, { address });
     if (key === 'canonicalState') return preview(({ self: 'Self-referencing', other: 'Different URL', missing: '' })[value] ?? null);
     if (key === 'robotsDirectives') return preview(Array.isArray(value) ? value.join(', ') || 'None' : null);
-    if (key === 'rendered') return preview(typeof value === 'boolean' ? value ? 'Available' : 'Unavailable' : null);
+    if (key === 'rendered') return preview(typeof value === 'boolean' ? value ? 'Available' : t('Unavailable') : null);
     if (key === 'customExtraction') return extractionPreview(value);
     if (unit) {
       if (!Number.isFinite(value)) return notMeasured();
@@ -347,7 +348,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
     } });
   settings.append(
     el('label', { class: 'row' }, compact, 'Compact rows'),
-    el('div', { class: 'inventory-column-heading' }, el('h4', { id: 'inventory-column-title' }, 'Columns'), reset), find,
+    el('div', { class: 'inventory-column-heading' }, el('h4', { id: 'inventory-column-title' }, t('Columns')), reset), find,
     el('fieldset', { class: 'inventory-column-choices' }, el('legend', {}, 'Visible columns'), choices),
     el('div', { class: 'inventory-width-controls' },
       el('div', { class: 'field' }, el('label', { for: sizeColumn.id }, 'Column to resize'), sizeColumn),
