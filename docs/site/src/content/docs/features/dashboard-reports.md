@@ -15,7 +15,7 @@ Report data is also available through the CLI, HTTP API, and MCP.
 
 ## Change the dashboard language
 
-Open **Settings → Dashboard language** and select English or فارسی (Persian). The dashboard reloads and remembers your choice in this browser. In Persian, use **تنظیمات → زبان داشبورد** to switch back. Navigation and finding guidance read right to left. URLs, code, captured text and original technical evidence keep their source values. The choice does not change crawling, scoring or exported report data.
+Open **Settings → Dashboard language** to choose English (default), Persian, Arabic, Simplified Chinese, Russian or Turkish. The dashboard reloads and remembers your selection in this browser. Persian and Arabic use a right-to-left layout. URLs and code remain left to right. Captured content and technical evidence retain their original values. Interface text without a translation appears in English. This setting does not change crawling, scoring, exported data or the documentation language.
 
 ## Start and monitor a dashboard audit
 

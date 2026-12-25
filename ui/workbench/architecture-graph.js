@@ -21,8 +21,8 @@ const percentage = (scale) => `${Math.round(scale * 100)}%`;
 
 function depthLabel(depth, observed) {
   if (!observed) return Number.isInteger(depth) ? `Recorded crawl depth ${depth}` : 'Unknown recorded crawl depth';
-  if (depth === 0) return 'Starting URL';
-  return Number.isInteger(depth) ? `${depth} ${depth === 1 ? 'click' : 'clicks'}` : 'Unknown link distance';
+  if (depth === 0) return t('Starting URL');
+  return Number.isInteger(depth) ? t(depth === 1 ? '{count} click' : '{count} clicks', { count: depth }) : t('Unknown link distance');
 }
 
 const architectureDepth = (node) => Object.hasOwn(node, 'linkDistance') ? node.linkDistance : node.depth;
@@ -341,19 +341,19 @@ export function createArchitectureGraph({ onSelect }) {
   const viewport = el('div', { class: 'architecture-map-viewport', role: 'region', 'aria-label': 'Site architecture map',
     'aria-describedby': 'architecture-map-help', tabindex: 0 }, world);
   const frame = el('div', { class: 'architecture-map-frame' }, canvas, edgeSample, activeSample, brokenSample, viewport);
-  const zoomIn = el('button', { type: 'button', 'aria-label': 'Zoom in' }, '+');
-  const zoomOut = el('button', { type: 'button', 'aria-label': 'Zoom out' }, '−');
-  const fit = el('button', { type: 'button', 'aria-label': 'Fit map to view' }, 'Fit');
+  const zoomIn = el('button', { type: 'button', 'aria-label': t('Zoom in') }, '+');
+  const zoomOut = el('button', { type: 'button', 'aria-label': t('Zoom out') }, '−');
+  const fit = el('button', { type: 'button', 'aria-label': t('Fit map to view') }, t('Fit'));
   const size = el('output', { class: 'architecture-map-scale', 'aria-label': 'Map zoom', 'aria-live': 'off' }, '100%');
-  const scoreKey = el('span', {}, 'Internal link score / 100');
+  const scoreKey = el('span', {}, t('Internal link score / 100'));
   const element = el('div', { class: 'architecture-map panel' },
     el('div', { class: 'architecture-map-toolbar' },
       el('div', { class: 'architecture-map-legend', role: 'group', 'aria-label': 'Link legend' },
-        el('span', { class: 'architecture-link-marker' }, 'Followed link'),
-        el('span', { class: 'architecture-link-marker is-dashed' }, 'Nofollow only'),
-        el('span', { class: 'architecture-link-marker is-broken' }, 'Broken destination'), scoreKey),
+        el('span', { class: 'architecture-link-marker' }, t('Followed link')),
+        el('span', { class: 'architecture-link-marker is-dashed' }, t('Nofollow only')),
+        el('span', { class: 'architecture-link-marker is-broken' }, t('Broken destination')), scoreKey),
       el('div', { class: 'architecture-map-zoom', role: 'group', 'aria-label': 'Map zoom controls' }, zoomOut, size, zoomIn, fit)),
-    el('p', { class: 'sr-only', id: 'architecture-map-help' }, 'Arrows point to link destinations. Use arrow keys from a URL to move focus and Enter to inspect it.'),
+    el('p', { class: 'sr-only', id: 'architecture-map-help' }, t('Arrows point to link destinations. Use arrow keys from a URL to move focus and Enter to inspect it.')),
     frame);
 
   const context = canvas.getContext('2d');
@@ -504,6 +504,7 @@ export function createArchitectureGraph({ onSelect }) {
     const buttons = nodes.map((node) => {
       const { x, y } = graph.points.get(node.url);
       const evidence = nodeEvidence(node);
+      evidence.text = t(evidence.text);
       const displayed = node.displayUrl || node.url;
       const label = pathLabel(displayed);
       const score = Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/100` : null;
@@ -514,7 +515,7 @@ export function createArchitectureGraph({ onSelect }) {
       el('span', { class: 'architecture-node-evidence' }, el('span', { title: evidence.text },
         evidence.text.includes(' · ') ? evidence.text.replace(/^HTTP /, '') : evidence.text),
         score && el('small', { class: 'architecture-node-strength', title: `Internal link score ${score}` },
-          el('span', { class: 'sr-only' }, 'Internal link score '), score)));
+          el('span', { class: 'sr-only' }, t('Internal link score ')), score)));
       button.style.left = `${x}px`;
       button.style.top = `${y}px`;
       button.addEventListener('click', () => {

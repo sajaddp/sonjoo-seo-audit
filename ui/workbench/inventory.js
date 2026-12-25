@@ -70,7 +70,7 @@ function notMeasured() {
 
 function preview(value, { address = false } = {}) {
   if (value == null) return notMeasured();
-  if (value === '') return el('span', { class: 'inventory-no-reading' }, 'Missing');
+  if (value === '') return el('span', { class: 'inventory-no-reading' }, t('Missing'));
   return el('span', { class: `inventory-preview${address ? ' investigation-address' : ''}`, title: value }, value);
 }
 
@@ -104,7 +104,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
   const body = el('tbody');
   const table = el('table', { id: 'crawl-table', class: 'inventory-table' }, group, el('thead', {}, headers), body);
   const wrap = el('div', { class: 'table-scroll inventory-scroll', role: 'region', 'aria-label': 'Crawl URL inventory', tabindex: 0 }, table);
-  const scrollHint = el('p', { class: 'inventory-scroll-hint', 'aria-hidden': 'true', hidden: true }, 'Scroll for more columns', icon('arrow', 13));
+  const scrollHint = el('p', { class: 'inventory-scroll-hint', 'aria-hidden': 'true', hidden: true }, t('Scroll for more columns'), icon('arrow', 13));
   const tableArea = el('div', { class: 'inventory-table-area' }, scrollHint, wrap);
   const sizeColumn = el('select', { id: 'inventory-size-column' });
   const widthInput = el('input', { id: 'inventory-size-width', type: 'number', inputmode: 'numeric', max: maximumWidth, step: 1 });

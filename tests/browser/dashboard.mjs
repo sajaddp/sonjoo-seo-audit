@@ -430,6 +430,26 @@ try {
   await anotherTab.waitForFunction(() => document.querySelector('#settings-theme').value === 'system');
   // The interface preference survives navigation without changing report data.
   const language = anotherTab.locator('#settings-language');
+  const catalog = await (await anotherTab.request.get(base + '/workbench/locales.json')).json();
+  assert.equal(await language.inputValue(), 'en');
+  assert.deepEqual(await language.locator('option').allTextContents(), ['English', 'فارسی', 'العربية', '简体中文', 'Русский', 'Türkçe']);
+  const placeholders = text => (text.match(/\{\w+\}/g) ?? []).sort();
+  for (const [key, translations] of Object.entries(catalog.messages)) {
+    for (const code of Object.keys(catalog.languages)) {
+      if (code === catalog.default) continue;
+      assert(translations[code]?.trim(), code + ' missing ' + key);
+      assert.deepEqual(placeholders(translations[code]), placeholders(key), code + ' placeholders in ' + key);
+    }
+  }
+  for (const [code, dir, heading] of [
+    ['ar', 'rtl', 'الإعدادات'], ['zh-CN', 'ltr', '设置'], ['ru', 'ltr', 'Настройки'], ['tr', 'ltr', 'Ayarlar'],
+  ]) {
+    await language.selectOption(code);
+    await anotherTab.getByRole('heading', { name: heading, exact: true }).waitFor();
+    assert.equal(await language.inputValue(), code);
+    assert.equal(await anotherTab.locator('html').getAttribute('lang'), code);
+    assert.equal(await anotherTab.locator('html').getAttribute('dir'), dir);
+  }
   await language.selectOption('fa');
   await anotherTab.locator('html[lang=fa][dir=rtl] #settings-language').waitFor();
   await anotherTab.getByRole('heading', { name: 'تنظیمات', exact: true }).waitFor();
@@ -450,7 +470,12 @@ try {
   await anotherTab.goto(base + '/settings');
   assert.equal(await language.inputValue(), 'fa');
   await language.selectOption('en');
-  await anotherTab.locator('html[lang=en] #settings-theme').waitFor();
+  await anotherTab.locator('html[lang=en][dir=ltr] #settings-theme').waitFor();
+  await anotherTab.evaluate(() => localStorage.setItem('sonjoo-language', 'unknown'));
+  await anotherTab.reload();
+  await anotherTab.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+  assert.equal(await language.inputValue(), 'en');
+  await anotherTab.evaluate(() => localStorage.removeItem('sonjoo-language'));
   await anotherTab.close();
 
   for (const scheme of ['light', 'dark']) {

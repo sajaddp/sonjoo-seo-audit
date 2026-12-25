@@ -378,8 +378,8 @@ dialog::backdrop { background: color-mix(in srgb, #101b2c 46%, transparent); }
 .replay-content button { color: var(--accent-strong); text-decoration: underline; }
 
 /* Keep identifiers in reading order within a translated interface. */
-:root:lang(fa) { font-family: Tahoma, system-ui, sans-serif; line-height: 1.7; }
-:lang(fa) :is(h1, h2, h3, .rail-label, .wordmark) { letter-spacing: normal; }
+:root[dir=rtl] { font-family: Tahoma, system-ui, sans-serif; line-height: 1.7; }
+:root[dir=rtl] :is(h1, h2, h3, .rail-label, .wordmark) { letter-spacing: normal; }
 :root[dir=rtl] :is(code, pre, input[type=url], input[inputmode=url], input[type=number], .report-address, .report-id, .audit-stamp small, [data-copy-address] + code) {
   direction: ltr;
   unicode-bidi: isolate;

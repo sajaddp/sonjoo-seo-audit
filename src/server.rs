@@ -2870,7 +2870,10 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/investigate.css" => (include_bytes!("../ui/workbench/investigate.css"), CSS),
         "/workbench/architecture.css" => (include_bytes!("../ui/workbench/architecture.css"), CSS),
         "/workbench/locale.js" => (include_bytes!("../ui/workbench/locale.js"), JS),
-        "/workbench/fa.js" => (include_bytes!("../ui/workbench/fa.js"), JS),
+        "/workbench/locales.json" => (
+            include_bytes!("../ui/workbench/locales.json"),
+            "application/json; charset=utf-8",
+        ),
         "/workbench/appearance.js" => (include_bytes!("../ui/workbench/appearance.js"), JS),
         "/workbench/app.js" => (include_bytes!("../ui/workbench/app.js"), JS),
         "/workbench/core.js" => (include_bytes!("../ui/workbench/core.js"), JS),

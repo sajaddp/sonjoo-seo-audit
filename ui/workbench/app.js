@@ -1,4 +1,4 @@
-import { persian, t } from './locale.js';
+import { translated, t } from './locale.js';
 import { api, el, getInfo, icon, pageHeader, siteMark } from './core.js';
 import { subscribeRun } from './live.js';
 
@@ -8,8 +8,11 @@ const controller = new URL(location.href);
 
 function initializeShell() {
   // Translate the fixed shell before any report or user-supplied content is inserted.
-  if (persian) {
-    for (const element of document.querySelectorAll('.skip-link, .sidebar, .sidebar *, .topline *, #project-picker *, .workbench-footer a')) {
+  if (translated) {
+    const shell = '.skip-link, .sidebar, .sidebar *, .topline *, #project-picker *, .workbench-footer a';
+    const donation = '.page-heading h1, .page-heading .page-description, .support-intro p, .support-intro strong, '
+      + '.wallet .muted, .wallet summary, .wallet details p:first-of-type';
+    for (const element of document.querySelectorAll(shell + ', ' + donation)) {
       for (const attr of ['aria-label', 'title', 'placeholder']) {
         if (element.hasAttribute(attr)) element.setAttribute(attr, t(element.getAttribute(attr)));
       }
@@ -187,7 +190,7 @@ function initializeProjectPicker() {
     const links = matches.slice(0, 40).map(({ domain, auditCount }) => {
       const href = '/sites?' + new URLSearchParams({ domain });
       return el('a', { href, 'aria-current': href === select('#project-link').getAttribute('href') ? 'true' : null },
-        siteMark(domain), el('bdi', {}, domain), el('small', {}, auditCount + (persian ? ' ممیزی' : auditCount === 1 ? ' audit' : ' audits')));
+        siteMark(domain), el('bdi', {}, domain), el('small', {}, t(auditCount === 1 ? '{count} audit' : '{count} audits', { count: auditCount })));
     });
     const status = !sites.length ? t('Save an audit to add a site.') : !matches.length ? t('No matching sites.')
       : matches.length > links.length ? t('Showing the first 40 matches. Refine your search to see more.') : '';
@@ -279,6 +282,7 @@ async function initializeRoute() {
 function wireWallets() {
   let latestCopy = 0;
   for (const button of main.querySelectorAll('[data-copy-address]')) {
+    button.textContent = t('Copy {network} address', button.dataset);
     button.hidden = false;
     const wallet = document.getElementById(button.dataset.copyAddress);
     const message = button.closest('section').querySelector('[role="status"]');
@@ -287,7 +291,7 @@ function wireWallets() {
       for (const status of main.querySelectorAll('.wallet [role="status"]')) status.textContent = '';
       try {
         await navigator.clipboard.writeText(wallet.textContent);
-        if (attempt === latestCopy) message.textContent = persian ? 'نشانی ' + button.dataset.network + ' کپی شد.' : button.dataset.network + ' address copied.';
+        if (attempt === latestCopy) message.textContent = t('{network} address copied.', button.dataset);
       } catch {
         if (attempt !== latestCopy) return;
         const range = document.createRange();
@@ -295,7 +299,7 @@ function wireWallets() {
         const selection = getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
-        message.textContent = persian ? 'نشانی انتخاب شد. از فرمان کپی دستگاه استفاده کنید.' : button.dataset.network + ' address selected. Use your device’s copy command.';
+        message.textContent = t('{network} address selected. Use your device’s copy command.', button.dataset);
       }
     });
   }

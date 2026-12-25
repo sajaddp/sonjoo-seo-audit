@@ -1,5 +1,5 @@
 import { promptReview } from './prompts.js';
-import { persian, t } from './locale.js';
+import { t } from './locale.js';
 import { performancePanel } from './performance.js';
 import { redirectPanel } from './redirects.js';
 import { analyticsPanel, backlinkLookup, disavowEditor } from './enrichment.js';
@@ -11,14 +11,14 @@ import { createInventoryTable, inventoryKeys } from './inventory.js';
 const discoveryNames = {
   entry: 'Starting URL',
   link: 'Internal link',
-  sitemap: 'Sitemap',
+  sitemap: t('Sitemap'),
   javascript: 'JavaScript link',
   import: t('URL list'),
-  redirect: 'Redirect',
+  redirect: t('Redirect'),
   canonical: 'Canonical declaration',
 };
 const discoveryMeasurements = {
-  measured: 'Measured',
+  measured: t('Measured'),
   'not-fetched': t('Not fetched'),
   'fetch-failed': 'Fetch failed',
   'redirect-policy-blocked': 'Redirect destination blocked by crawl policy',
@@ -682,7 +682,7 @@ export function renderInventory(host, context) {
     changePage((Number(pageNumber.value) - 1) * limit);
   } }, el('label', { for: pageNumber.id }, t('Page')), pageNumber, pageCount, el('button', { type: 'submit' }, 'Go'));
   const pager = el('nav', { id: 'crawl-pagination', class: 'inventory-pager', 'aria-label': 'Crawl pages', hidden: true },
-    el('div', { class: 'inventory-page-size' }, el('label', { for: sizeSelect.id }, 'Rows per page'), sizeSelect),
+    el('div', { class: 'inventory-page-size' }, el('label', { for: sizeSelect.id }, t('Rows per page')), sizeSelect),
     el('div', { class: 'inventory-page-controls' }, previous, jump, next));
   const downloads = [
     el('a', { id: 'crawl-inventory-csv', class: 'investigation-download' }, 'Page inventory CSV'),
@@ -736,7 +736,7 @@ export function renderInventory(host, context) {
   utilities.append(redirectPanel(endpoint,()=>applied,context.result.url || context.audit?.startUrl || location.origin));
   if (!context.retained) utilities.append(performancePanel(context,()=>applied,inventoryUrl));
   if (!context.retained) utilities.append(analyticsPanel(endpoint, () => applied, inventoryUrl));
-  if (!context.retained) utilities.append(disclosure('URL evidence · Local files',
+  if (!context.retained) utilities.append(disclosure(t('URL evidence · Local files'),
     () => localEvidence(context.base,()=>applied), { id: 'crawl-evidence' }));
   const tablePanel = el('section', { class: 'investigation-results', 'aria-labelledby': 'crawl-results-title' },
     toolbar, grid.settings, filters, activeFilters, utilities, charts,
@@ -968,7 +968,9 @@ export function renderInventory(host, context) {
     const end = offset + rows.length;
     const first = offset + 1;
     const range = first === end ? quantity(first) : `${quantity(first)}–${quantity(end)}`;
-    notice.textContent = persian ? (total ? `نمایش ${range} از ${quantity(total)} نشانی` : '۰ نشانی') : total ? `Showing ${range} of ${quantity(total)} ${total === 1 ? 'URL' : t('URLs')}` : '0 URLs';
+    notice.textContent = total
+      ? t(total === 1 ? 'Showing {range} of {count} URL' : 'Showing {range} of {count} URLs', { range, count: quantity(total) })
+      : t('0 URLs');
     membership.hidden = data.population == null || ![...applied.keys()].some((key) => key !== 'sort' && key !== 'order');
     membership.textContent = membership.hidden ? '' :
       quantity(total) + ' of ' + quantity(data.population) + ' inventory URLs selected, ' + quantity(data.measured) + ' measured';
@@ -1056,7 +1058,7 @@ export function renderInventory(host, context) {
         const discovery = coverage?.discovery;
         const enabledSources = ['sitemap', 'javascript'].filter((value) => discovery?.[value]?.enabled === true);
         if (enabledSources.length) {
-          const rows = [['Unique URLs', discovery], ...enabledSources.map((value) => [discoveryNames[value], discovery.bySource?.[value]])];
+          const rows = [[t('Unique URLs'), discovery], ...enabledSources.map((value) => [discoveryNames[value], discovery.bySource?.[value]])];
           const notes = [];
           if (discovery.sitemap.enabled && !discovery.sitemap.complete) {
             notes.push('XML sitemap discovery was incomplete. Some sitemap URLs may be missing from the inventory.');
@@ -1064,7 +1066,7 @@ export function renderInventory(host, context) {
           if (discovery.javascript.pagesUnmeasured > 0) {
             notes.push(`JavaScript discovery was unavailable on ${quantity(discovery.javascript.pagesUnmeasured)} eligible pages.`);
           }
-          discoveryCoverage.replaceChildren(table([t('Discovery coverage'), t('Eligible'), 'Measured', t('Unmeasured')],
+          discoveryCoverage.replaceChildren(table([t('Discovery coverage'), t('Eligible'), t('Measured'), t('Unmeasured')],
             rows.map(([name, counts]) => [name, quantity(counts?.eligible), quantity(counts?.measured), quantity(counts?.unmeasured)]),
             { label: 'URL discovery coverage' }),
             ...notes.map((note) => el('p', { class: 'muted investigation-coverage-note' }, note)));
@@ -1527,7 +1529,7 @@ function auditSummary(previous, current, delta, coverage, scoringModelChanged) {
   ];
   const bothMeasured = coverage.previousScoreMeasured && coverage.currentScoreMeasured;
   return definitionList([
-    ['Baseline audit', summary(previous, coverage.previousScoreMeasured)],
+    [t('Baseline audit'), summary(previous, coverage.previousScoreMeasured)],
     ['Current audit', summary(current, coverage.currentScoreMeasured)],
     ['Score difference', Number.isFinite(delta) ? signedChange(delta)
       : scoringModelChanged || bothMeasured ? 'Not comparable' : t('No score')],
@@ -1704,7 +1706,8 @@ function createComparison(context, crawl, selection = () => []) {
   const selectorId = crawl ? 'crawl-against' : 'audit-against';
   const outputId = crawl ? 'crawl-changes' : 'audit-changes';
   const currentDomain = context.audit?.domain;
-  const placeholder = el('option', { value: '' }, `Choose a saved ${crawl ? 'crawl' : 'audit'}`);
+  const placeholder = el('option', { value: '' }, t(crawl ? 'Choose a saved crawl' : 'Choose a saved audit'));
+  const noBaseline = t(crawl ? 'Save another crawl to compare.' : 'Save another audit to compare.');
   const select = el('select', { id: selectorId, disabled: true }, placeholder);
   const groups = {
     same: el('optgroup', { label: 'Same domain' }),
@@ -1712,11 +1715,11 @@ function createComparison(context, crawl, selection = () => []) {
   };
   const mapping = el('textarea', { id: 'crawl-url-map', rows: 2, maxlength: 4096,
     placeholder: 'https://staging.example.org/test/ https://example.org/' });
-  const mapPanel = crawl && disclosure('Map authorized staging and production URLs', () =>
+  const mapPanel = crawl && disclosure(t('Map authorized staging and production URLs'), () =>
     el('div', {}, field('Baseline and current URL pairs', mapping),
       el('p', {}, 'One space-separated pair per line, up to 16. Use trailing slashes for directories. Leave empty for exact URLs. No sites are contacted.'),
       button('Apply URL mapping', loadSelected)));
-  const selectField = field(crawl ? 'Baseline crawl' : 'Baseline audit', select);
+  const selectField = field(crawl ? t('Baseline crawl') : t('Baseline audit'), select);
   const more = button('Load more reports', loadArchive, { hidden: true });
   const listStatus = el('p', { class: 'investigation-result-status', role: 'status' });
   const defaultFeedback = el('div', { class: 'investigation-default-feedback' });
@@ -1768,7 +1771,7 @@ function createComparison(context, crawl, selection = () => []) {
       archiveOffset += reports.length;
       more.hidden = reports.length < archivePageSize;
       more.textContent = 'Load more reports';
-      listStatus.textContent = !added.size && more.hidden ? `Save another ${crawl ? 'crawl' : 'audit'} to compare.` : '';
+      listStatus.textContent = !added.size && more.hidden ? noBaseline : '';
       showBaselineHint();
       if (active && more.hidden) updateFocus(more, select);
     } catch (error) {
@@ -1784,7 +1787,7 @@ function createComparison(context, crawl, selection = () => []) {
   function showResult(data, params) {
     if (crawl) {
       output.replaceChildren(definitionList([
-        ['Baseline crawl', el('a', { href: reportHref(select.value) + '#crawl-explorer' }, select.selectedOptions[0].textContent)],
+        [t('Baseline crawl'), el('a', { href: reportHref(select.value) + '#crawl-explorer' }, select.selectedOptions[0].textContent)],
         ['Current crawl', el('a', { href: '#crawl-explorer' }, reportOption(context.audit))],
       ], 'investigation-audit-strip'), crawlComparison(data, select.value, context, params));
     } else output.replaceChildren(auditComparison(data, context));
@@ -1843,7 +1846,7 @@ function createComparison(context, crawl, selection = () => []) {
       const data = await api(`${context.base}/compare`);
       if (!data.previous || selectedByUser) return;
       addReports([data.previous]);
-      if (listStatus.textContent.startsWith('Save another')) listStatus.textContent = '';
+      if (listStatus.textContent === noBaseline) listStatus.textContent = '';
       select.value = data.previous.auditId;
       showResult(data);
     } catch (error) {
@@ -1891,7 +1894,7 @@ function createComparison(context, crawl, selection = () => []) {
 export async function renderComparison(host, context, crawl) {
   const compare = createComparison(context, crawl, () => crawl ? context.crawlSelection : undefined);
   if (crawl) context.refreshComparison = compare.refresh;
-  const title = crawl ? heading(t('Compare crawl URLs'), 'Pages filters apply to each crawl separately. Removed URLs may still exist outside the selection.')
+  const title = crawl ? heading(t('Compare crawl URLs'), t('Pages filters apply to each crawl separately. Removed URLs may still exist outside the selection.'))
     : heading(t('Compare audits'));
   host.replaceChildren(title, compare.root);
   if (!crawl && !context.retained) host.insertBefore(compareSites(context),compare.root);

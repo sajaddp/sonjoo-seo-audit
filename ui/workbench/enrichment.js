@@ -452,7 +452,7 @@ export function rankHistory(url) {
   const root = el(
     'details',
     {},
-    el('summary', {}, 'Google rank history'),
+    el('summary', {}, t('Google rank history')),
     el(
       'p',
       {},

@@ -1,4 +1,4 @@
-import { t } from './locale.js';
+import { languages, t } from './locale.js';
 import { clearFieldCache } from './tools.js';
 import { searchConsoleSettings } from './search-console.js';
 import { api, confirmDeletion, el, pageHeader } from './core.js';
@@ -36,7 +36,7 @@ export function renderSettings(main) {
   };
 
   const language = el('select', { id: 'settings-language' },
-    el('option', { value: 'en', lang: 'en' }, 'English'), el('option', { value: 'fa', lang: 'fa' }, 'فارسی'));
+    Object.entries(languages).map(([code, { name, dir }]) => el('option', { value: code, lang: code, dir }, name)));
   language.value = document.documentElement.lang;
   const languageHint = el('p', { role: 'status' }, t('This changes the interface on this device. Audited content stays in its original language.'));
   language.onchange = () => {

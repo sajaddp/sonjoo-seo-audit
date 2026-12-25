@@ -1,4 +1,4 @@
-import { persian, t } from './locale.js';
+import { translated, t } from './locale.js';
 import { api, affectedReach, auditStamp, emptyState, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, issueAdvice, chartPoints, pageHeader, repairName, reportHref, scoreChart, scoringModelLabel, table } from './core.js';
 import { subscribeRun } from './live.js';
 
@@ -35,7 +35,7 @@ export async function priorities(host, audit) {
     if (fixes.length) {
       const [first] = fixes;
       const action = fix => href + '#fix-' + encodeURIComponent(fix.ruleId);
-      const advice = persian ? t(issueAdvice(first, first.recommendation)) : first.recommendation;
+      const advice = translated ? t(issueAdvice(first, first.recommendation)) : first.recommendation;
       const main = el('div', { class: 'stack' }, el('h2', {}, repairName(first)),
         advice && el('p', { class: 'muted' }, advice),
         el('div', { class: 'row' }, el('a', { href: action(first), class: 'button primary' }, t('Review fix'), icon('arrow', 17)),
@@ -275,6 +275,7 @@ export function renderHome(main) {
       suggestions.replaceChildren(fixes);
       priorities(fixes, audit);
       const report = reportHref(audit.auditId);
+      const pageCount = t(audit.pagesAudited === 1 ? '{count} page checked' : '{count} pages checked', { count: audit.pagesAudited });
       const compare = detailLink(reportHref(audit.auditId) + '#audit-comparison', t('Compare audits'));
       compare.hidden = true;
       health.replaceChildren(el('div', { class: 'health-current' },
@@ -287,8 +288,8 @@ export function renderHome(main) {
             ?? (Number.isFinite(audit.overallScore) ? audit.overallScore + ' / 100' : t('No score'))),
           el('time', { datetime: audit.startedAt }, formatDate(audit.startedAt)),
           Number.isFinite(audit.pagesAudited) && (audit.hasCrawlInventory
-            ? el('a', { href: report + '#crawl-explorer' }, audit.pagesAudited + (audit.pagesAudited === 1 ? ' page checked' : ' pages checked'))
-            : el('span', {}, audit.pagesAudited + (audit.pagesAudited === 1 ? ' page checked' : ' pages checked')))),
+            ? el('a', { href: report + '#crawl-explorer' }, pageCount)
+            : el('span', {}, pageCount))),
         latestOutcomes(audit));
       const history = detailLink('/history?' + new URLSearchParams({ domain: audit.domain }), t('Score history'));
       try {

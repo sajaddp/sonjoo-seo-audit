@@ -182,7 +182,7 @@ export function historyPanel(context, key) {
 }
 
 export function compareSites(context) {
-  const root = el('details', { class: 'investigation-disclosure' }, el('summary', {}, 'Compare multiple sites'));
+  const root = el('details', { class: 'investigation-disclosure' }, el('summary', {}, t('Compare multiple sites')));
   const box = el('div', { class: 'stack investigation-disclosure-body' });
   root.append(box);
   root.ontoggle = async () => {

@@ -1,4 +1,4 @@
-import { persian, t } from './locale.js';
+import { language, translated, t } from './locale.js';
 export const classificationLabels = { issue: t('Issue'), warning: t('Warning'), opportunity: t('Opportunity') };
 
 export async function api(path, options) {
@@ -159,7 +159,7 @@ export function emptyState(title, message, action) {
   return el('div', { class: 'empty-state' }, el('h2', {}, title), message && el('p', {}, message), action);
 }
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const dateFormat = new Intl.DateTimeFormat(translated ? language : undefined, { calendar: 'gregory', dateStyle: 'medium', timeStyle: 'short' });
 export function formatDate(value) {
   return value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : '—';
 }
@@ -245,9 +245,9 @@ export function repairName(fix) {
   return issueAction(fix) || t(fix.ruleName) || fix.ruleId;
 }
 
-const countFormat = new Intl.NumberFormat();
+const countFormat = new Intl.NumberFormat(translated ? language : undefined);
 export const counted = (count, label) => Number.isFinite(count)
-  ? `${countFormat.format(count)} ${t(label)}${persian || count === 1 ? '' : 's'}` : t('Count unavailable');
+  ? `${countFormat.format(count)} ${t(label)}${translated || count === 1 ? '' : 's'}` : t('Count unavailable');
 
 export function sharedTarget(fix) {
   const cause = fix?.sharedCause;
@@ -280,7 +280,7 @@ export function sharedDestination(fix) {
     el('span', { title: value }, icon('reports', 15), el('bdi', {}, path(value)))));
   return el('div', { class: 'link-map' }, sources,
     el('div', { class: 'link-target', title: cause.url },
-      el('strong', {}, cause.finalUrl ? 'Redirect' : 'HTTP ' + cause.statusCode), el('bdi', {}, path(cause.url))),
+      el('strong', {}, cause.finalUrl ? t('Redirect') : 'HTTP ' + cause.statusCode), el('bdi', {}, path(cause.url))),
     el('small', { class: 'muted' }, affectedReach(fix)));
 }
 
@@ -370,7 +370,7 @@ export function urlDetailRoute(fragment) {
 }
 
 export function table(labels, rows, { label } = {}) {
-  return el('div', { class: 'table-scroll', role: label ? 'region' : null, 'aria-label': label, tabindex: label ? 0 : null },
+  return el('div', { class: 'table-scroll', 'data-scroll-hint': t('Scroll for more columns →'), role: label ? 'region' : null, 'aria-label': label, tabindex: label ? 0 : null },
     el('table', {}, el('thead', {}, el('tr', {}, labels.map((name) => el('th', { scope: 'col' }, name)))),
       el('tbody', {}, rows.map((row) => el('tr', {}, row.map((field) => el('td', {}, field ?? '—')))))));
 }
@@ -397,16 +397,16 @@ export function savedSegments(key) {
 export const indexabilityNames = {
   indexable: t('Indexable'),
   noindex: 'Noindex',
-  'robots-blocked': 'Blocked by robots.txt',
-  'canonical-elsewhere': 'Canonical elsewhere',
-  redirect: 'Redirect',
-  'redirect-loop': 'Redirect loop',
+  'robots-blocked': t('Blocked by robots.txt'),
+  'canonical-elsewhere': t('Canonical elsewhere'),
+  redirect: t('Redirect'),
+  'redirect-loop': t('Redirect loop'),
   'http-status': t('HTTP status'),
-  'non-html': 'Non-HTML or empty',
+  'non-html': t('Non-HTML or empty'),
   'not-fetched': t('Not fetched'),
 };
 
-export const statusClasses = { '1xx': '1xx Informational', '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: t('No page crawl status') };
+export const statusClasses = { '1xx': t('1xx Informational'), '2xx': t('2xx Success'), '3xx': t('3xx Redirect'), '4xx': t('4xx Client error'), '5xx': t('5xx Server error'), none: t('No page crawl status') };
 
 export function chartPoints(history) {
   return latestModelHistory(history).filter(point => !historyScoreNote(point)

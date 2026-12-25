@@ -1,4 +1,4 @@
-import { persian, t } from './locale.js';
+import { t } from './locale.js';
 import { searchConsoleOptions } from './search-console.js';
 import { api, collectionDetails, el, emptyState, formatDate, getInfo, icon, siteMark, pageHeader, reportHref, startAudit, table } from './core.js';
 import { announceRun, subscribeRun } from './live.js';
@@ -456,12 +456,12 @@ export function renderSetup(main, { url, welcome = false }) {
     sitemaps.label.hidden = !discoverLinks;
     sitemaps.input.disabled = !discoverLinks;
     const lines = textarea.value.split(/\r?\n/).filter((line) => line.trim()).length;
-    scopeSummary.textContent = listing ? (fileSelected ? t('URLs from CSV') : lines ? persian ? `${lines} نشانی` : `${lines} URL ${lines === 1 ? 'entry' : 'entries'}` : t('URL list'))
-      : mode === 'single' ? t('One page') : persian ? `حداکثر ${maxPages.value || '—'} صفحه` : `Up to ${maxPages.value || '—'} pages`;
+    scopeSummary.textContent = listing
+      ? fileSelected ? t('URLs from CSV') : lines ? t(lines === 1 ? '{count} URL entry' : '{count} URL entries', { count: lines }) : t('URL list')
+      : mode === 'single' ? t('One page') : t('Up to {count} pages', { count: maxPages.value || '—' });
     if (discoverLinks && maxDepth.value !== '') {
-      scopeSummary.textContent += persian ? (maxDepth.valueAsNumber === 0 ? '، فقط نشانی‌های آغازین' : `، حداکثر عمق خزش ${maxDepth.value}`)
-        : maxDepth.valueAsNumber === 0 ? ', starting URLs only'
-        : `, crawl depth limit ${maxDepth.value}`;
+      scopeSummary.textContent += maxDepth.valueAsNumber === 0 ? t(', starting URLs only')
+        : t(', crawl depth limit {depth}', { depth: maxDepth.value });
     }
     const kept = [recordText.input.checked && t('Page text'), capture.input.checked && t('Private captures'),
       capture.input.checked && warc.input.checked && 'WARC'].filter(Boolean);
@@ -469,17 +469,18 @@ export function renderSetup(main, { url, welcome = false }) {
     evidenceSummary.textContent = capture.input.checked && !save.input.checked
       ? t('Private captures need a saved report') : kept.join(', ') || t('Off');
     const collection = rendering ? t('Chromium rendering') : t('HTTP responses');
-    collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? persian ? `${collection}، نقشه‌های XML` : `${collection}, XML sitemaps` : collection;
+    collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? t('{collection}, XML sitemaps', { collection }) : collection;
     const categories = configuration?.categories().length ?? 0;
     const ruleChanges = configuration?.changed().rules;
     const narrowed = selectedProfile?.config?.rules?.enable?.some((pattern) => pattern !== '*')
       || selectedProfile?.config?.rules?.disable?.length || ruleChanges?.enable || ruleChanges?.disable;
-    ruleSummary.textContent = categories ? persian ? `${categories} دستهٔ انتخابی` : `${categories} selected ${categories === 1 ? 'category' : 'categories'}`
+    ruleSummary.textContent = categories
+      ? t(categories === 1 ? '{count} selected category' : '{count} selected categories', { count: categories })
       : narrowed ? t('Selected rule patterns') : t('All categories');
     profileSummary.textContent = selectedProfile?.name ?? t('Application defaults');
     const extractionCount = selectedProfile?.config?.custom?.extract?.length ?? 0;
     extractionPlan.hidden = extractionCount === 0;
-    extractionSummary.textContent = persian ? `${extractionCount} قاعده` : `${extractionCount} ${extractionCount === 1 ? 'rule' : 'rules'}`;
+    extractionSummary.textContent = t(extractionCount === 1 ? '{count} rule' : '{count} rules', { count: extractionCount });
     review.querySelector('.run-temporary').hidden = save.input.checked;
     submit.disabled = starting || restoring || profileLoading || profileFailed || Boolean(activeRun) || findingInfo || !defaults;
     submit.textContent = starting ? t('Starting…') : t('Run audit');
@@ -521,8 +522,7 @@ export function renderSetup(main, { url, welcome = false }) {
     if (!required && field.value === '' && !field.validity.badInput) return null;
     const value = field.valueAsNumber;
     if (Number.isInteger(value) && value >= Number(field.min) && value <= Number(field.max)) return null;
-    if (persian) return `${name} باید عددی صحیح بین ${field.min} و ${field.max} باشد.`;
-    return `${name} must be a whole number between ${field.min} and ${field.max}.`;
+    return t('{name} must be a whole number between {min} and {max}.', { name, min: field.min, max: field.max });
   }
 
   removeFile.addEventListener('click', () => {
@@ -978,12 +978,11 @@ export function renderActivity(main, { url }) {
     }
     counts.hidden = !active || (collecting ? !run.crawl : !total);
     counts.textContent = collecting
-      ? persian ? `${run.crawl?.discovered ?? 0} نشانی یافت شد · ${run.crawl?.crawled ?? 0} صفحه دریافت شد`
-        : `${run.crawl?.discovered ?? 0} URLs found · ${run.crawl?.crawled ?? 0} pages fetched`
+      ? t('{found} URLs found · {fetched} pages fetched', { found: run.crawl?.discovered ?? 0, fetched: run.crawl?.crawled ?? 0 })
       : !run.args?.crawl && !completed && evidence?.httpStatus && !run.lastCheckedCategory
-        ? persian ? `صفحه دریافت شد (HTTP ${evidence.httpStatus}) · در انتظار بررسی` : `Page received (HTTP ${evidence.httpStatus}) · Checks pending`
-        : persian ? `${completed} از ${total} صفحه بررسی شد${run.lastCheckedCategory ? ' · آخرین دسته: ' + t(run.lastCheckedCategory) : ''}`
-        : `${completed} of ${total} pages checked${run.lastCheckedCategory ? ` · Last checked: ${run.lastCheckedCategory}` : ''}`;
+        ? t('Page received (HTTP {status}) · Checks pending', { status: evidence.httpStatus })
+        : t('{completed} of {total} pages checked', { completed, total })
+          + (run.lastCheckedCategory ? ' · ' + t('Last checked: {category}', { category: t(run.lastCheckedCategory) }) : '');
     targetValue.textContent = validation ? t('Fix validation') : run.source === 'schedule' ? t('Scheduled crawl') : t('Manual audit');
     seenValue.textContent = run.crawl?.discovered ?? '—';
     fetched.hidden = run.crawl?.crawled == null;

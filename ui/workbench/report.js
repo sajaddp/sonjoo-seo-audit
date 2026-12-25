@@ -1,4 +1,4 @@
-import { persian, t } from './locale.js';
+import { translated, t } from './locale.js';
 import { sheetDialog } from './sheets.js';
 import { renderSearchConsole } from './search-console.js';
 import { looker, rankHistory } from './enrichment.js';
@@ -552,7 +552,7 @@ function inventoryBreakdown(coverage, key, title, labels) {
         el('strong', {}, values[id].toLocaleString()), icon('chevron', 14)], 'inventory-bucket');
   });
   return el('section', { class: 'report-summary-block' }, el('h3', {}, title),
-    el('p', { class: 'muted' }, counted(total, 'inventory URL'), key === 'statusClass' && ' · Initial response'), links);
+    el('p', { class: 'muted' }, counted(total, 'inventory URL'), key === 'statusClass' && ' · ' + t('Initial response')), links);
 }
 
 // The chart and All checks use the same rule outcomes. Page-level occurrences
@@ -582,8 +582,8 @@ function categoryIssues(entries) {
     }
     const href = '#report-findings?' + new URLSearchParams({ status: 'issues', category: id });
     chart.append(el('a', { href }, el('span', {}, name), bar,
-      el('strong', {}, fail, el('span', { class: 'sr-only' }, persian ? ' ناموفق' : ' failed')),
-      el('strong', {}, warn, el('span', { class: 'sr-only' }, persian ? ' هشدار' : warn === 1 ? ' warning' : ' warnings'))));
+      el('strong', {}, fail, el('span', { class: 'sr-only' }, t(' failed'))),
+      el('strong', {}, warn, el('span', { class: 'sr-only' }, t(warn === 1 ? ' warning' : ' warnings')))));
   }
   return chart;
 }
@@ -592,7 +592,7 @@ function reportPriorities(entries, fixes) {
   const heading = fixes.slice(0, 3).some(needsReview) ? 'Start here' : t('Start with these fixes');
   const actions = el('div', { class: 'report-priorities' },
     el('div', { class: 'report-priority-head' }, el('h3', { tabindex: '-1' }, heading),
-      fixes.length > 0 && el('div', {}, el('small', { class: 'muted' }, fixes.length + (persian ? " اولویت" : fixes.length === 1 ? t(' priority') : t(' priorities'))), link('#fix-queue?all', [t('All issues'), icon('arrow', 15)]))));
+      fixes.length > 0 && el('div', {}, el('small', { class: 'muted' }, fixes.length + t(fixes.length === 1 ? ' priority' : ' priorities')), link('#fix-queue?all', [t('All issues'), icon('arrow', 15)]))));
   if (fixes.length) {
     const list = el('ol', { class: 'report-priority-list' });
     const rows = new Map(entries.map(({ id, row }) => [id, row]));
@@ -711,13 +711,13 @@ function reportSummary(host, context, entries, fixes) {
   const failures = recordedOutcomeCount(result, 'measured', 'fail');
   const warnings = recordedOutcomeCount(result, 'measured', 'warn');
   const attempted = result.coverage?.attempted;
-  const metrics = [[t('Pages checked'), [pages ?? '—', Number.isFinite(attempted) && el('small', {}, persian ? `${attempted} درخواست` : `${attempted} attempted`)]]];
+  const metrics = [[t('Pages checked'), [pages ?? '—', Number.isFinite(attempted) && el('small', {}, t('{count} attempted', { count: attempted }))]]];
   for (const [label, outcome, scored] of [[t('Failed rules'), 'fail', failures], [t('Rules with warnings'), 'warn', warnings]]) {
     const total = count(outcome);
     const diagnostic = recordedOutcomeCount(result, 'diagnostic', outcome);
     const value = total ? el('a', { class: 'rule-total', href: '#report-findings?status=' + outcome,
       'aria-label': `Review ${total} ${label.toLowerCase()}` }, total) : total;
-    metrics.push([label, [value, scored != null && el('small', {}, persian ? `نتایج صفحات · ${scored} امتیازدار · ${diagnostic} تشخیصی` : `Page results · ${scored} scored · ${diagnostic} diagnostic`)]]);
+    metrics.push([label, [value, scored != null && el('small', {}, t('Page results · {scored} scored · {diagnostic} diagnostic', { scored, diagnostic }))]]);
   }
   overview.append(scoreLine, descriptionList(metrics, 'report-metrics'));
   if (lowerScore != null && bounds.lower !== bounds.upper) {
@@ -803,15 +803,16 @@ function reportSummary(host, context, entries, fixes) {
   const focusAreas = result.reportSummary?.focusAreas ?? [];
   if (focusAreas.length) {
     const focus = focusAreas.map((area) => {
+      const name = t(area.name);
       if (Number.isFinite(area.score)) {
         const label = area.state === 'incomplete' ? ' (provisional)' : '';
-        return [area.name, `${area.score}/100${label}`];
+        return [name, `${area.score}/100${label}`];
       }
-      if (area.state === 'not-selected') return [area.name, t('Not selected')];
-      if (area.state === 'not-applicable') return [area.name, t('Not applicable')];
-      if (area.state !== 'evidence-only') return [area.name, t('Not measured')];
+      if (area.state === 'not-selected') return [name, t('Not selected')];
+      if (area.state === 'not-applicable') return [name, t('Not applicable')];
+      if (area.state !== 'evidence-only') return [name, t('Not measured')];
       const finding = entries.find((entry) => entry.categoryId === area.categoryId);
-      return [area.name, finding
+      return [name, finding
         ? el('a', { href: findingHash(finding.id), 'aria-label': `Evidence only. Review ${area.name} findings` }, 'Evidence only')
         : 'Evidence only'];
     });
@@ -1202,7 +1203,7 @@ function evidencePages(context, entry, fixQueue, referring = false) {
     : row.details?.pageUrl ? [{ pageUrl: row.details.pageUrl, status: row.status, advisory: row.advisory, reason: row.reason }] : [];
   renderPages(samples);
   if (samples.length) status.textContent = samples.length < (row.totalPages ?? samples.length)
-    ? persian ? `${samples.length} صفحهٔ نمونه` : `${samples.length} example ${samples.length === 1 ? 'page' : 'pages'}` : t('Page results');
+    ? t(samples.length === 1 ? '{count} example page' : '{count} example pages', { count: samples.length }) : t('Page results');
   wrapper.append(heading, el('div', { class: 'row' }, review, affectedLabel),
     status, pages, controls);
   return wrapper;
@@ -1380,13 +1381,13 @@ function issueDetails(context, entry, fix, fixQueue) {
   const observation = examplePage ? el('section', { class: 'report-example' },
     el('h4', {}, t('Evidence from one checked page')), el('div', { class: 'row' },
       address(examplePage), inspectPageLink(context, entry, examplePage, fixQueue))) : panel;
-  if (persian) {
+  if (translated) {
     const explanation = {
-      fail: 'این بررسی ناموفق بود. پیش از اصلاح، شواهد صفحه و نشانی‌های درگیر را بررسی کنید.',
-      warn: 'این هشدار نیاز به بررسی دارد. نتیجه را با هدف صفحه مقایسه کنید.',
-      pass: 'شواهد ثبت‌شده با معیار این بررسی سازگار است.',
-      advisory: 'این مشاهده برای راهنمایی است و به‌تنهایی خطای قطعی نیست.',
-      'not-measured': 'برای ارزیابی این مورد شواهد کافی ثبت نشده است.',
+      fail: t('This check failed. Review the page evidence and affected URLs before making changes.'),
+      warn: t('Review this warning against the purpose of the page.'),
+      pass: t('The recorded evidence meets the criteria for this check.'),
+      advisory: t('This observation alone does not confirm an error.'),
+      'not-measured': t('There is insufficient evidence to assess this check.'),
     }[entry.status];
     if (explanation) observation.append(el('p', {}, entry.name, ' — ', explanation));
   }
@@ -1413,7 +1414,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     const validate = fixValidationAction(context, { ruleId: entry.id }, needsReview(fix) ? t('Recheck after changes') : t('Validate fix'));
     if (validate) {
       if (fix?.affectedRuleIds?.length > 1) panel.append(el('p', { class: 'muted' },
-        persian ? 'فقط قاعدهٔ ' + entry.id + ' اعتبارسنجی می‌شود. برای بررسی کل گروه ممیزی را دوباره اجرا کنید.' : 'Validate fix checks only ' + entry.id + '. Rerun the audit to verify the whole group.'));
+        t('Validate fix checks only {rule}. Rerun the audit to verify the whole group.', { rule: entry.id })));
       validate.querySelector('summary').after(el('p', { class: 'muted' },
         t('After updating the site, review the scope and start validation to compare the new evidence with this report.')));
       actions.append(validate);
@@ -1457,7 +1458,9 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
       : t('This finding is unavailable in this report. Choose a rule below.'));
   host.append(heading, unavailable);
   const redirects=context.result.extras?.crawlIndex?.coverage?.redirects;
-  if (fixQueue && redirects?.targets) host.append(el('a',{href:'#crawl-explorer'},persian ? `${redirects.referrers} صفحهٔ ارجاع‌دهنده · ${redirects.targets} مقصد تغییرمسیر · بررسی لینک‌ها در صفحات` : redirects.referrers+' referring pages · '+redirects.targets+' redirecting destinations · Review redirecting links in Pages'));
+  if (fixQueue && redirects?.targets) host.append(el('a', { href: '#crawl-explorer' },
+    t('{pages} referring pages · {targets} redirecting destinations · Review redirecting links in Pages',
+      { pages: redirects.referrers, targets: redirects.targets })));
   const scoreCap = context.result.scoreCap ?? context.result.extras?.scoreCap;
   if (fixQueue && scoreCap?.caps?.length) {
     const limit = scoreCap.caps.filter((cap) => Number.isFinite(cap.ceiling))
@@ -1569,12 +1572,10 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     items.replaceChildren();
     const label = fixQueue ? fixes.some(needsReview) ? 'issues' : 'fixes' : 'rules';
     const noun = matching.length === 1 ? label === 'issues' ? 'issue' : 'fix' : label;
-    const visible = persian && matching.length > pageSize ? `${offset + 1}–${offset + showing.length} از ` : '';
-    count.textContent = persian ? visible + matching.length + (fixQueue ? ' مورد اولویت‌دار' : ` از ${entries.length} قاعده`)
-      : matching.length > pageSize
-      ? `${offset + 1}–${offset + showing.length} of ${matching.length} ${label}`
-      : fixQueue ? `${matching.length} prioritized ${noun}`
-        : `${matching.length} of ${entries.length} rules shown`;
+    count.textContent = matching.length > pageSize
+      ? t('{range} of {count} ' + label, { range: (offset + 1) + '–' + (offset + showing.length), count: matching.length })
+      : fixQueue ? t('{count} prioritized ' + noun, { count: matching.length })
+        : t('{count} of {total} rules shown', { count: matching.length, total: entries.length });
     if (!fixQueue) priorityTab.href = fixesByRule.has(selected) ? fixHash(fixesByRule.get(selected).ruleId) : '#fix-queue';
     for (const entry of showing) {
       const fix = fixesByRule.get(entry.id);
