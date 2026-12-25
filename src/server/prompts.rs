@@ -89,6 +89,8 @@ fn observations(content: &str, sample: &Sample, count: usize) -> Vec<Value> {
             let answer = row["answer"].as_str().unwrap_or_default().trim();
             let excerpt = match row.get("excerpt") {
                 Some(Value::String(text)) => text.trim(),
+                // A missing quote can be explicit when the model reports missing evidence.
+                Some(Value::Null) if row["state"] == "insufficient" => "",
                 None => "",
                 _ => return missing,
             };
@@ -649,6 +651,33 @@ mod tests {
             fenced.replace("۱۴", "۳۰"),
         ] {
             assert_eq!(assess(&invalid, "stop"), "unassessed");
+        }
+    }
+
+    #[test]
+    fn null_excerpt_only_represents_missing_evidence() {
+        let sample = Sample {
+            url: "https://example.test/contact".into(),
+            source: "body".into(),
+            origin: None,
+            text: "Contact us on Monday.".into(),
+            limited: false,
+        };
+        let assess = |state: &str, excerpt: Value| {
+            let content = json!({"observations":[
+                {"id":1,"answer":"Not stated","state":state,"excerpt":excerpt}
+            ]});
+            observations(&content.to_string(), &sample, 1).remove(0)
+        };
+        assert_eq!(
+            assess("insufficient", Value::Null),
+            json!({"id":1,"state":"insufficient","answer":"Not stated","excerpt":""})
+        );
+        for state in ["supported", "review", "unknown"] {
+            assert_eq!(assess(state, Value::Null)["state"], "unassessed");
+        }
+        for invalid in [json!(123), json!("Not on the page")] {
+            assert_eq!(assess("insufficient", invalid)["state"], "unassessed");
         }
     }
 
