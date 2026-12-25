@@ -160,16 +160,7 @@ fn run(
         pages,
     } = batch;
     ensure!(enabled, "AI review is disabled.");
-    ensure!(
-        !plan.model.is_empty()
-            && plan.model.len() <= 100
-            && plan.model.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && plan
-                .model
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"-_.:".contains(&c)),
-        "Invalid model name."
-    );
+    ensure!(valid_model(&plan.model), "Invalid model name.");
     let external = plan.provider != Provider::Ollama;
     if external {
         let name = serde_json::to_value(plan.provider)?;
@@ -264,23 +255,233 @@ fn run(
     )
 }
 
-pub(super) fn review(input: Value, cancel: &AtomicBool) -> Result<Value> {
-    let batch = serde_json::from_value(input)
-        .ok()
-        .context("Invalid review options.")?;
-    let client = reqwest::blocking::Client::builder()
+fn valid_model(model: &str) -> bool {
+    model.len() <= 100
+        && model.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && model
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_.:".contains(&c))
+}
+
+impl Provider {
+    fn credential(self, supplied: &str) -> Result<String> {
+        let name = match self {
+            Self::Ollama => return Ok(String::new()),
+            Self::Openai => "SONJOO_OPENAI_API_KEY",
+            Self::Anthropic => "SONJOO_ANTHROPIC_API_KEY",
+            Self::Gemini => "SONJOO_GEMINI_API_KEY",
+        };
+        let key = if supplied.trim().is_empty() {
+            std::env::var(name).unwrap_or_default()
+        } else {
+            supplied.to_owned()
+        };
+        let key = key.trim();
+        ensure!(
+            (1..=4096).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_graphic()),
+            "Enter a valid API key for this provider."
+        );
+        Ok(key.to_owned())
+    }
+}
+
+// One connection per running dashboard. Only the public fields reach the browser.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Connection {
+    provider: Provider,
+    models: Vec<String>,
+    connection_id: String,
+    model: Option<String>,
+    rate_per_million: u64,
+    #[serde(skip)]
+    key: String,
+}
+
+fn models(provider: Provider, response: &Value) -> Result<Vec<String>> {
+    let (list, field) = match provider {
+        Provider::Ollama | Provider::Gemini => ("models", "name"),
+        _ => ("data", "id"),
+    };
+    let mut names = Vec::new();
+    for row in response[list].as_array().into_iter().flatten() {
+        let Some(mut name) = row[field].as_str() else {
+            continue;
+        };
+        match provider {
+            Provider::Openai
+                if !(name.starts_with("gpt-")
+                    || name
+                        .strip_prefix('o')
+                        .is_some_and(|id| id.starts_with(|c: char| c.is_ascii_digit())))
+                    || [
+                        "audio",
+                        "realtime",
+                        "transcribe",
+                        "image",
+                        "tts",
+                        "codex",
+                        "deep-research",
+                        "search-preview",
+                    ]
+                    .iter()
+                    .any(|kind| name.contains(kind)) =>
+            {
+                continue;
+            }
+            Provider::Gemini => {
+                if !row["supportedGenerationMethods"]
+                    .as_array()
+                    .is_some_and(|methods| methods.iter().any(|m| m == "generateContent"))
+                {
+                    continue;
+                }
+                name = name.strip_prefix("models/").unwrap_or(name);
+                if ["image", "tts", "audio", "robotics"]
+                    .iter()
+                    .any(|kind| name.contains(kind))
+                {
+                    continue;
+                }
+            }
+            Provider::Ollama
+                if name.to_ascii_lowercase().contains("cloud")
+                    || row.get("remote_host").is_some()
+                    || row.get("remote_model").is_some() =>
+            {
+                continue;
+            }
+            _ => {}
+        }
+        if valid_model(name) {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    names.dedup();
+    names.truncate(500);
+    ensure!(
+        !names.is_empty(),
+        if provider == Provider::Ollama {
+            "No local models found. Install a model in Ollama and try again."
+        } else {
+            "No models available. Check model access for this key."
+        }
+    );
+    Ok(names)
+}
+
+fn client(seconds: u64) -> Result<reqwest::blocking::Client> {
+    Ok(reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
-        .timeout(Duration::from_secs(60))
-        .build()?;
+        .timeout(Duration::from_secs(seconds))
+        .build()?)
+}
+
+pub(super) fn configure(app: &App, input: Value) -> Result<Value> {
+    let mut session = app
+        .ai
+        .try_lock()
+        .ok()
+        .context("AI setup is busy. Try again shortly.")?;
+    match input["action"].as_str() {
+        Some("prompt-connect") => {
+            let provider: Provider = serde_json::from_value(input["provider"].clone())
+                .ok()
+                .context("Choose a provider.")?;
+            let key = provider.credential(input["apiKey"].as_str().unwrap_or_default())?;
+            let client = client(12)?;
+            let request = match provider {
+                Provider::Ollama => client.get("http://127.0.0.1:11434/api/tags"),
+                Provider::Openai => client
+                    .get("https://api.openai.com/v1/models")
+                    .bearer_auth(&key),
+                Provider::Anthropic => client
+                    .get("https://api.anthropic.com/v1/models?limit=100")
+                    .header("x-api-key", &key)
+                    .header("anthropic-version", "2023-06-01"),
+                Provider::Gemini => client
+                    .get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000")
+                    .header("x-goog-api-key", &key),
+            };
+            let response = providers::response(request).map_err(|error| {
+                if provider == Provider::Ollama {
+                    anyhow::anyhow!("Start Ollama on this computer and try again.")
+                } else {
+                    error
+                }
+            })?;
+            let models = models(provider, &response)?;
+            *session = Some(Connection {
+                provider,
+                models,
+                connection_id: hex::encode(rand::random::<[u8; 16]>()),
+                model: None,
+                rate_per_million: 0,
+                key,
+            });
+        }
+        Some("prompt-select") => {
+            let connection = session.as_mut().context("Connect a provider first.")?;
+            let model = input["model"].as_str().unwrap_or_default();
+            ensure!(
+                input["connectionId"] == connection.connection_id
+                    && connection.models.iter().any(|m| m == model),
+                "Choose a listed model."
+            );
+            if connection.provider == Provider::Ollama {
+                check_local(&client(12)?, model)?;
+            } else {
+                let rate = input["ratePerMillion"].as_u64().unwrap_or_default();
+                ensure!((1..=100_000).contains(&rate), "Enter the model price.");
+                connection.rate_per_million = rate;
+            }
+            connection.model = Some(model.to_owned());
+        }
+        Some("prompt-disconnect") => *session = None,
+        _ => {}
+    }
+    Ok(json!(*session))
+}
+
+fn check_local(client: &reqwest::blocking::Client, model: &str) -> Result<()> {
+    let info = providers::response(
+        client
+            .post("http://127.0.0.1:11434/api/show")
+            .json(&json!({"model": model})),
+    )?;
+    ensure!(local_model(&info), "Choose a local Ollama model.");
+    Ok(())
+}
+
+pub(super) fn review(app: &App, input: Value, cancel: &AtomicBool) -> Result<Value> {
+    let connection_id = input.get("connectionId").cloned();
+    let batch: Batch = serde_json::from_value(input)
+        .ok()
+        .context("Invalid review options.")?;
+    let client = client(60)?;
     let mut checked_local = false;
     run(batch, cancel, |plan, text| {
-        let key = |name| {
-            std::env::var(name)
+        let key = if let Some(id) = &connection_id {
+            let session = app
+                .ai
+                .try_lock()
                 .ok()
-                .filter(|v| !v.trim().is_empty())
-                .with_context(|| format!("Set {name} before starting Sonjoo."))
+                .context("AI setup is busy. Try again shortly.")?;
+            let connection = session
+                .as_ref()
+                .filter(|c| {
+                    id.as_str() == Some(&c.connection_id)
+                        && c.provider == plan.provider
+                        && c.model.as_deref() == Some(&plan.model)
+                        && c.rate_per_million == plan.rate_per_million
+                })
+                .context("AI settings changed. Reopen AI content review.")?;
+            connection.key.clone()
+        } else {
+            plan.provider.credential("")?
         };
         let model = &plan.model;
         let messages = json!([{"role":"system","content":SYSTEM},{"role":"user","content":text}]);
@@ -288,9 +489,7 @@ pub(super) fn review(input: Value, cancel: &AtomicBool) -> Result<Value> {
             Provider::Ollama => {
                 // An alias can route to Ollama Cloud even without a cloud suffix.
                 if !checked_local {
-                    let info = providers::response(client.post("http://127.0.0.1:11434/api/show")
-                        .json(&json!({"model": model})))?;
-                    ensure!(local_model(&info), "Choose a local Ollama model.");
+                    check_local(&client, model)?;
                     checked_local = true;
                     ensure!(!cancel.load(Ordering::Relaxed), "Review cancelled.");
                 }
@@ -299,14 +498,14 @@ pub(super) fn review(input: Value, cancel: &AtomicBool) -> Result<Value> {
                         "options":{"num_predict":OUTPUT,"temperature":0}}))
             }
             Provider::Openai => client.post("https://api.openai.com/v1/chat/completions")
-                .bearer_auth(key("SONJOO_OPENAI_API_KEY")?)
+                .bearer_auth(&key)
                 .json(&json!({"model":model,"messages":messages,"max_completion_tokens":OUTPUT,
                     "response_format":{"type":"json_object"}})),
             Provider::Anthropic => client.post("https://api.anthropic.com/v1/messages")
-                .header("x-api-key",key("SONJOO_ANTHROPIC_API_KEY")?).header("anthropic-version","2023-06-01")
+                .header("x-api-key",&key).header("anthropic-version","2023-06-01")
                 .json(&json!({"model":model,"system":SYSTEM,"messages":[messages[1]],"max_tokens":OUTPUT})),
             Provider::Gemini => client.post(format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"))
-                .header("x-goog-api-key",key("SONJOO_GEMINI_API_KEY")?)
+                .header("x-goog-api-key",&key)
                 .json(&json!({"systemInstruction":{"parts":[{"text":SYSTEM}]},"contents":[{"parts":[{"text":text}]}],
                     "generationConfig":{"maxOutputTokens":OUTPUT,"responseMimeType":"application/json"}}))
         };
@@ -317,6 +516,47 @@ pub(super) fn review(input: Value, cancel: &AtomicBool) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connection_exposes_only_model_choices_and_never_the_key() {
+        let response = json!({"data":[
+            {"id":"gpt-example"},{"id":"gpt-example"},{"id":"gpt-image-1"},{"id":"gpt-no/injection"},
+            {"id":"omni-moderation-latest"},{"id":"o3-mini"}
+        ]});
+        let list = models(Provider::Openai, &response).unwrap();
+        assert_eq!(list, ["gpt-example", "o3-mini"]);
+        let connection = Connection {
+            provider: Provider::Openai,
+            models: list,
+            model: None,
+            rate_per_million: 0,
+            key: "private-test-key".into(),
+            connection_id: "example".into(),
+        };
+        let status = json!(connection);
+        assert!(status.get("key").is_none());
+        assert!(!status.to_string().contains("private-test-key"));
+        assert_eq!(status["models"][0], "gpt-example");
+        assert!(Provider::Anthropic.credential("bad\nheader").is_err());
+    }
+
+    #[test]
+    fn lists_generation_models_and_excludes_remote_ollama_aliases() {
+        let gemini = json!({"models":[
+            {"name":"models/gemini-example","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-tts","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/embedding","supportedGenerationMethods":["embedContent"]}
+        ]});
+        let ollama = json!({"models":[
+            {"name":"local:latest"},{"name":"alias","remote_host":"remote"},{"name":"other:cloud"}
+        ]});
+        assert_eq!(
+            models(Provider::Gemini, &gemini).unwrap(),
+            ["gemini-example"]
+        );
+        assert_eq!(models(Provider::Ollama, &ollama).unwrap(), ["local:latest"]);
+        assert!(models(Provider::Anthropic, &json!({"data":[]})).is_err());
+    }
 
     fn batch() -> Batch {
         serde_json::from_value(json!({

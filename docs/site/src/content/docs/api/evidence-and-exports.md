@@ -134,14 +134,17 @@ For PageSpeed and CrUX, create a key under [Credentials](https://console.cloud.g
 
 ## Optional measurements
 
-Only request external data for URLs you can share with the provider. These lookups are independent of audit scores. Configure keys in the environment of the process that runs Sonjoo, then restart it. Never put secrets in report links, CSV files or the repository.
+Only request external data for URLs you can share with the provider. These lookups are independent of audit scores. For providers that require environment variables, configure them before starting Sonjoo. AI review also accepts a session key in Settings. Never put secrets in report links, CSV files or the repository.
 
 Use authenticated `POST /api/measurements` with a JSON body. Run one action per request. A provider error or a missing measurement does not mean zero.
 
 | Action | Setup and scope |
 | --- | --- |
 | `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. The session is separate from Search Console. |
-| `prompt` | [Optional content review](../../features/dashboard-reports/#review-page-content-with-an-optional-model) requires explicit enablement, selected page samples and a bounded plan. External models require per-batch consent. Preview without model access by adding `promptSource=body&limit=10` or `promptSource=extract:NAME&limit=10` to the filtered crawl inventory route. |
+| `prompt-connect` | Supply `provider` (`ollama`, `openai`, `gemini` or `anthropic`) and an optional `apiKey` in the request body. Retrieves model names without submitting samples. External providers use a server key if the field is blank. Returns a `connectionId` and `models`. |
+| `prompt-select` | Supply `connectionId`, a listed `model` and, for external models, `ratePerMillion` in whole US dollars. |
+| `prompt-status`, `prompt-disconnect` | Read or clear the in-memory connection shared by this running server. The key is never returned. |
+| `prompt` | Include `connectionId` to use the selected provider, model and rate. [Optional content review](../../features/dashboard-reports/#review-page-content-with-an-optional-model) requires explicit enablement, selected page samples and a bounded plan. External models require per-batch consent. Preview without model access by adding `promptSource=body&limit=10` or `promptSource=extract:NAME&limit=10` to the filtered crawl inventory route. |
 | `backlinks` | Set `SONJOO_MAJESTIC_KEY`. Majestic Fresh receives up to 50 reviewed public `urls` and charges API units. Review the returned URL metrics before importing. You can also import provider CSV files offline. |
 | `rank` | Set `SONJOO_SERPAPI_KEY`. Each check sends a `keyword`, `location` and `device` to SerpApi. Sonjoo matches the host of `url` against the first organic results page. A site outside that range has no known position. |
 | `psi` | Enable PageSpeed Insights and set `SONJOO_PSI_API_KEY`. Google receives the full public URL, including its query. Requests consume quota. |

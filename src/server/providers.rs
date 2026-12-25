@@ -19,7 +19,10 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
             "rank" => rankings(&input),
             "local-check" => crate::browser::lighthouse::run(None, cancel),
             "local" => local(&input, &app.store, cancel),
-            "prompt" => prompts::review(input, &cancel),
+            "prompt" => prompts::review(&app, input, &cancel),
+            "prompt-connect" | "prompt-select" | "prompt-status" | "prompt-disconnect" => {
+                prompts::configure(&app, input)
+            }
             "psi" => pagespeed(&input, &app.store),
             _ => bail!("Choose a measurement."),
         }

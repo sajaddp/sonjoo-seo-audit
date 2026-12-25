@@ -181,7 +181,9 @@ export function renderSetup(main, { url, welcome = false }) {
   const storageLabel = el('label', { hidden: true }, t('Evidence budget (MiB)'), storage);
   capture.input.onchange = () => { warc.label.hidden = storageLabel.hidden = !capture.input.checked; };
   const recordText = toggle(t('Save text for content analysis'), 'audit-text',
-    t('Save body text, headings and JSON-LD in the report for crawl comparisons. Use only on authorized, non-sensitive pages.'));
+    t('Save text locally for AI review and comparisons. Use only on authorized, non-sensitive pages. Nothing is sent to AI during the crawl.'));
+  const ai = el('div', { class: 'run-browser' }, recordText.label,
+    el('a', { class: 'run-hint', href: '/settings#ai', target: '_blank', rel: 'noopener' }, t('Set up AI')));
   const sitemaps = toggle(t('Discover URLs from XML sitemaps'), 'audit-discover-sitemaps',
     t('Include eligible URLs listed in the site’s sitemaps.'));
   sitemaps.input.checked = query.get('discoverSitemaps') === 'true';
@@ -226,12 +228,12 @@ export function renderSetup(main, { url, welcome = false }) {
   }
 
   targetPanel.append(el('div', { class: 'run-browser' }, chromium.label, browserHelp),
-    searchConsole.panel, el('a', { class: 'run-jump', href: '#audit-review-title' }, t('Review and run'), icon('arrow', 16)));
+    ai, searchConsole.panel, el('a', { class: 'run-jump', href: '#audit-review-title' }, t('Review and run'), icon('arrow', 16)));
   const advancedSlot = el('div', { class: 'run-profile-advanced' });
   const options = el('details', { class: 'run-options run-disclosure',
     open: questionSection.open || networkSection.open || mobile.input.checked || interaction.input.checked },
     el('summary', { title: t('Rendering, evidence, crawl limits and rules') }, el('span', {}, t('Checks and collection'))),
-    settingsSearch(), extras, el('div', { class: 'run-evidence' }, sitemaps.label, recordText.label, capture.label, storageLabel, warc.label),
+    settingsSearch(), extras, el('div', { class: 'run-evidence' }, sitemaps.label, capture.label, storageLabel, warc.label),
     questionSection, networkSection, memorySection, advancedSlot);
 
   const save = toggle(t('Save report to history'), 'audit-save', t('Saved reports support comparisons and recurring crawls.'));
@@ -451,7 +453,7 @@ export function renderSetup(main, { url, welcome = false }) {
     extras.hidden = !rendering || (mobile.label.hidden && interaction.label.hidden);
     chromiumHint.textContent = discoverLinks ? t('Follow JavaScript links and measure browser performance.')
       : t('Include JavaScript content and browser measurements.');
-    capture.label.hidden = recordText.label.hidden = !crawling;
+    capture.label.hidden = ai.hidden = !crawling;
     warc.label.hidden = storageLabel.hidden = !crawling || !capture.input.checked;
     sitemaps.label.hidden = !discoverLinks;
     sitemaps.input.disabled = !discoverLinks;

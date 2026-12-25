@@ -232,13 +232,20 @@ Topics use the nearest qualifying seed in URL order. A page below the threshold 
 
 ### Review page content with an optional model
 
-1. Enable **Save text for content analysis** before crawling, or configure a named **Custom extraction**. In the report, filter **Pages** and open **AI content review**. It starts off.
-2. Enable the review and select **Visible body sample** or enter the exact extraction name. **Preview filtered pages** reads the local report. Inspect the samples and check the pages to send. Changing the filters, input or preview page clears the selection. Missing values cannot be submitted.
-3. Edit the four questions about intent, directness, specificity and the next action. Clear any question to omit it. For your own prompt, replace the first question and clear the others.
-4. Choose a provider and enter a model ID. For local use, start Ollama on this computer with cloud features disabled and choose an installed local model. Sonjoo checks model metadata on the loopback address at port 11434 before sending any samples. It refuses cloud aliases and models it cannot verify as local. It does not install models.
-5. Set the request and token limits, then choose **Review selected pages**. Download the JSON before leaving or running another review. It includes the questions, preset version, model, input source, URL, truncation status and observations. It can contain private excerpts.
+To have a model review page text **inside Sonjoo**, start in **Settings → AI content review**. To run Sonjoo from an assistant such as Claude Desktop, use [MCP](../../ai/mcp/) instead.
 
-For external processing, set the corresponding environment variable before launching Sonjoo. OpenAI uses `SONJOO_OPENAI_API_KEY`, Gemini uses `SONJOO_GEMINI_API_KEY`, and Anthropic uses `SONJOO_ANTHROPIC_API_KEY`. Never paste a key into a question. Enter the higher of the model's input and output prices in whole US dollars per million tokens, rounded up, and a spending limit in US cents. Confirm the destination for each batch. Selected text and questions can contain personal data, URLs and secrets. Review them before consenting.
+1. Choose a provider and select **Connect**. This fetches model names without sending page content.
+   - **Ollama on this computer** needs no API key. Start Ollama with cloud features disabled and install a local model. Sonjoo checks the model on port 11434 before sending samples. It refuses cloud aliases and models it cannot verify as local.
+   - **OpenAI, Gemini or Anthropic** requires a provider API key. Use the key link in Settings. A chat subscription alone does not provide API access.
+2. Choose a model. For external models, open **Model pricing** and enter the higher of the input and output prices in US dollars per million tokens, rounded up to a whole dollar. Select **Use this model**.
+3. Start a **Website crawl** with **Save text for content analysis** enabled, or configure a named **Custom extraction**. Only save text you are authorized to keep. Crawling does not send anything to a model.
+4. In the report, filter **Pages**, open **AI content review** and enable review. If you just connected in another tab, choose **Refresh connection**. Inspect the local samples and select pages. For extracted text, choose **Custom extraction**, enter its exact name and select **Preview filtered pages**. Changing filters, input or preview page clears the selection.
+5. Optionally edit the four questions or clear any you want to skip. Check the request and token limits. For an external model, check the spending limit in US cents and confirm the destination for this batch. Samples and questions can contain personal data, URLs and secrets.
+6. Select **Review selected pages**. Download the JSON before leaving or running another review. It includes the questions, preset version, model, input source, URL, truncation status and observations. It can contain private excerpts.
+
+The connection is shared across tabs of this running Sonjoo server. Keys entered in Settings stay in memory until you **Disconnect** or stop Sonjoo. Closing a tab does not disconnect. Never paste keys into questions.
+
+If you already supply `SONJOO_OPENAI_API_KEY`, `SONJOO_GEMINI_API_KEY` or `SONJOO_ANTHROPIC_API_KEY` in the server environment, leave the key field blank. **Manual model setup** in the report lets you enter a model ID directly using the server key or local Ollama.
 
 Each batch accepts up to ten pages, one model generation per page, with up to 4,096 UTF-8 bytes per sample and 1,024 output tokens per page. Before sending, Sonjoo reserves one token per byte of instructions and serialized input plus 256 tokens for framing and the full output allowance. The estimate uses your price and rounds up to whole cents. Provider billing and tokenization can differ. Cancellation stops further requests but cannot recall a sample already sent.
 

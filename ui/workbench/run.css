@@ -87,6 +87,7 @@
 .run-toggle input, .google-methods input { inline-size: 16px; block-size: 16px; margin: 2px 0 0; flex: none; }
 .run-toggle small { display: block; margin-block-start: 2px; }
 .run-browser .run-hint, .run-temporary { margin-inline-start: 25px; }
+.run-browser a.run-hint { color: var(--accent); }
 .run-jump, .run-browser .run-hint:empty { display: none; }
 .run-google { min-width: 0; margin: 0; padding: 0; border: 0; }
 .run-google.stack { gap: 7px; grid-template-columns: minmax(0, 1fr); }
@@ -504,3 +505,8 @@
 .extraction-picker .button { display: flex; justify-content: flex-start; gap: 12px; width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .extraction-picker .button small { min-width: 4ch; }
 .extraction-picker .button[data-tag="h1"], .extraction-picker .button[data-tag="h2"] { font-size: 1.15rem; }
+
+#ai { scroll-margin-block-start: 5rem; overflow-wrap: anywhere; }
+#ai fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+#ai :is(select, input) { width: 100%; }
+#ai [role=status] { font-weight: 650; }

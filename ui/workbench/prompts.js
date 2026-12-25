@@ -32,8 +32,117 @@ function showReview(data) {
         row.excerpt && el('blockquote', { dir: 'auto' }, row.excerpt))))));
 }
 
+const providers = {
+  ollama: ['Ollama', 'https://ollama.com/download'],
+  openai: ['OpenAI', 'https://platform.openai.com/api-keys', 'https://openai.com/api/pricing/'],
+  gemini: ['Gemini', 'https://aistudio.google.com/apikey', 'https://ai.google.dev/gemini-api/docs/pricing'],
+  anthropic: ['Claude (Anthropic)', 'https://console.anthropic.com/settings/keys', 'https://www.anthropic.com/pricing'],
+};
+const providerSelect = () => el('select', {}, Object.entries(providers).map(([value, [name]]) =>
+  el('option', { value }, value === 'ollama' ? t('Ollama on this computer') : name)));
+const setupRequest = (action, data) => api('/api/measurements', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...data }),
+});
+const label = (name, control) => el('label', { class: 'field' }, t(name), control);
+const priceInput = () => el('input', { type: 'number', required: true, min: 1, max: 100000 });
+const setupLink = () => el('a', { href: '/settings#ai', target: '_blank', rel: 'noopener' }, t('Set up AI'));
+
+export function aiSettings() {
+  let connection;
+  const provider = providerSelect();
+  const key = el('input', { type: 'password', autocomplete: 'off', dir: 'ltr', maxlength: 4096, spellcheck: false });
+  const keyField = label('API key', key);
+  const help = el('p', { class: 'muted' });
+  const connect = el('button', { type: 'submit', class: 'button primary' }, t('Connect'));
+  const login = el('div', { class: 'stack' }, label('Provider', provider), keyField, help,
+    el('div', { class: 'row' }, connect));
+  const model = el('select', { disabled: true, required: true, dir: 'ltr' });
+  const rate = priceInput();
+  rate.disabled = true;
+  const pricing = el('a', { target: '_blank', rel: 'noopener noreferrer' }, t('Model pricing'));
+  const costs = el('div', { class: 'stack' }, label('USD per million tokens', rate),
+    el('p', { class: 'muted' }, t('Enter the higher input or output price, rounded up. This is a spending estimate, not a billing guarantee.'), ' ', pricing));
+  const save = el('button', { type: 'submit', class: 'button primary' }, t('Use this model'));
+  const disconnect = el('button', { type: 'button' }, t('Disconnect'));
+  const choices = el('div', { class: 'stack', hidden: true }, label('Model', model), costs,
+    el('div', { class: 'row' }, save, disconnect));
+  const next = el('div', { class: 'stack', hidden: true },
+    el('p', {}, t('In a website crawl, save page text. Then open Pages → AI content review in the report.')),
+    el('div', { class: 'row' }, el('a', { href: '/run?mode=crawl', class: 'button' }, t('New audit')),
+      el('a', { href: '/history' }, t('Browse reports'))));
+  const status = el('p', { role: 'status' });
+  const controls = el('fieldset', { class: 'stack' }, login, choices);
+  const form = el('form', { class: 'stack', autocomplete: 'off' }, status, controls, next);
+  const section = el('section', { id: 'ai', 'aria-labelledby': 'ai-title' },
+    el('div', {}, el('h2', { id: 'ai-title' }, t('AI content review')),
+      el('p', {}, t('Check how well a page answers a visitor’s question. Connecting only loads model names. You choose which text to send later.')),
+      el('p', {}, el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/',
+        target: '_blank', rel: 'noopener noreferrer' }, t('Use Sonjoo from an AI assistant with MCP')))), form);
+
+  function describe() {
+    const local = provider.value === 'ollama';
+    key.value = '';
+    keyField.hidden = key.disabled = local;
+    const [name, url] = providers[provider.value];
+    help.replaceChildren(el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' },
+      local ? t('Download Ollama') : t('Get API key for {provider}', { provider: name })), ' · ',
+      local ? t('Start Ollama with cloud features off and install a local model. No API key needed.')
+        : t('Paste your API key or leave blank to use a server key. Sonjoo keeps it in memory until you disconnect or quit.'));
+  }
+  provider.onchange = () => { describe(); status.textContent = t('Not connected'); };
+  model.onchange = () => {
+    rate.value = model.value === connection.model ? connection.ratePerMillion : '';
+    next.hidden = true;
+    status.textContent = providers[connection.provider][0] + ' · ' + t('Choose a model to finish setup.');
+  };
+  async function update(action, data) {
+    controls.disabled = true;
+    status.textContent = t('Loading…');
+    try {
+      connection = await setupRequest(action, data);
+      const local = connection?.provider === 'ollama';
+      login.hidden = Boolean(connection);
+      choices.hidden = !connection;
+      model.disabled = !connection;
+      rate.disabled = costs.hidden = !connection || local;
+      next.hidden = !connection?.model;
+      if (connection) {
+        const name = providers[connection.provider][0];
+        model.replaceChildren(el('option', { value: '' }, t('Choose a model')),
+          ...connection.models.map(id => el('option', { value: id }, id)));
+        if (connection.models.length === 1) model.value = connection.models[0];
+        if (connection.model) model.value = connection.model;
+        if (!local) pricing.href = providers[connection.provider][2];
+        rate.value = connection.ratePerMillion || '';
+        status.textContent = connection.model ? t('Ready for review') + ' · ' + name + ' / ' + connection.model
+          : name + ' · ' + t('Choose a model to finish setup.');
+      } else {
+        describe();
+        status.textContent = t('Not connected');
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      controls.disabled = false;
+    }
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (connection) {
+      update('prompt-select', { connectionId: connection.connectionId, model: model.value, ratePerMillion: rate.valueAsNumber });
+    } else {
+      update('prompt-connect', { provider: provider.value, apiKey: key.value });
+      key.value = '';
+    }
+  };
+  disconnect.onclick = () => update('prompt-disconnect');
+  describe();
+  update('prompt-status');
+  if (location.hash === '#ai') requestAnimationFrame(() => section.scrollIntoView());
+  return section;
+}
+
 export function promptReview(endpoint, selection) {
-  const label = (name, control) => el('label', { class: 'field' }, t(name), control);
   const fields = (...items) => el('div', { class: 'investigation-filter-fields' }, items);
   const number = (value, max) => el('input', { type: 'number', required: true, min: 1, max, value });
   const enable = el('input', { type: 'checkbox' });
@@ -49,36 +158,85 @@ export function promptReview(endpoint, selection) {
   const pagination = el('div', { class: 'row', hidden: true }, previous, range, next);
   const samples = el('div', { class: 'stack' });
   const questions = presets.map(([, question]) => el('textarea', { rows: 2, maxlength: 256, dir: 'auto' }, t(question)));
-  const provider = el('select', {}, [['ollama', 'Ollama · 127.0.0.1'], ['openai', 'OpenAI'],
-    ['gemini', 'Gemini'], ['anthropic', 'Anthropic']].map(([value, title]) => el('option', { value }, title)));
+  const provider = providerSelect();
   const model = el('input', { required: true, dir: 'ltr', maxlength: 100, placeholder: 'llama3.2' });
   const requests = number(3, 10);
   const tokens = number(25000, 100000);
-  const rate = number('', 100000);
+  const rate = priceInput();
   const cents = number(25, 10000);
   const consent = el('input', { type: 'checkbox', required: true });
   const permission = el('span');
+  const price = label('USD per million tokens', rate);
+  const priceHint = el('p', { class: 'muted' }, t('Enter the higher input or output price, rounded up. This is a spending estimate, not a billing guarantee.'));
   const external = el('fieldset', { class: 'stack', hidden: true, disabled: true },
     el('legend', {}, t('External processing')),
-    el('p', {}, t('Enter the higher input or output price, rounded up. This is a spending estimate, not a billing guarantee.')),
-    fields(label('USD per million tokens', rate), label('Maximum cost (US cents)', cents)),
+    priceHint, fields(price, label('Maximum cost (US cents)', cents)),
     el('label', {}, consent, ' ', permission));
   const setup = el('p', { class: 'muted' });
   const start = el('button', { type: 'submit', class: 'button primary', disabled: true }, t('Review selected pages'));
   const cancel = el('button', { type: 'button', hidden: true }, t('Cancel'));
   const status = el('p', { role: 'status' });
   const output = el('div');
+  const current = el('strong');
+  const refresh = el('button', { type: 'button' }, t('Refresh connection'));
+  const manage = setupLink();
+  const manual = el('details', {}, el('summary', {}, t('Manual model setup')),
+    fields(label('Provider', provider), label('Model', model)), setup);
   const controls = el('fieldset', { class: 'stack', hidden: true, disabled: true },
+    el('div', { class: 'row' }, current, manage, refresh), manual,
     fields(label('Input source', source), extraction, load),
     samples, pagination,
-    el('h3', {}, t('Questions · preset v1')),
-    el('p', { class: 'muted' }, t('Edit any question or clear it to skip it. The model receives only these questions and each selected sample.')),
-    el('div', { class: 'prompt-questions' }, questions.map((q, i) => label(presets[i][0], q))),
-    fields(label('Provider', provider), label('Model', model), label('Request limit', requests), label('Token budget', tokens)),
-    setup, external, el('div', { class: 'row' }, start));
+    el('details', {}, el('summary', {}, t('Questions · preset v1')),
+      el('p', { class: 'muted' }, t('Edit any question or clear it to skip it. The model receives only these questions and each selected sample.')),
+      el('div', { class: 'prompt-questions' }, questions.map((q, i) => label(presets[i][0], q)))),
+    el('details', {}, el('summary', {}, t('Request and token limits')),
+      fields(label('Request limit', requests), label('Token budget', tokens))),
+    external, el('div', { class: 'row' }, start));
+  const setupAction = setupLink();
   const form = el('form', { class: 'stack prompt-review' },
     el('p', {}, t('Review captured text without changing audit scores. Check quotes yourself. Results stay in this view unless downloaded.')),
-    el('label', {}, enable, ' ', t('Enable AI review for this report')), controls, status, cancel, output);
+    el('div', { class: 'row' }, el('label', {}, enable, ' ', t('Enable AI review for this report')), setupAction),
+    controls, status, cancel, output);
+
+  let connection;
+  async function connect() {
+    const task = active = new AbortController();
+    controls.disabled = true;
+    output.replaceChildren();
+    consent.checked = false;
+    status.textContent = t('Loading…');
+    try {
+      const session = await setupRequest('prompt-status');
+      if (active !== task) return;
+      connection = session?.model ? session : null;
+      manual.hidden = Boolean(connection);
+      manage.textContent = connection ? t('Settings') : t('Set up AI');
+      manual.open = false;
+      provider.value = connection?.provider ?? 'ollama';
+      model.value = connection?.model ?? '';
+      rate.value = connection?.ratePerMillion || '';
+      price.hidden = priceHint.hidden = rate.readOnly = Boolean(connection);
+      current.textContent = connection ? providers[connection.provider][0] + ' / ' + connection.model
+        : t('Choose a model in Settings, then refresh the connection here.');
+      status.textContent = '';
+    } catch (error) {
+      if (active === task) {
+        connection = null;
+        current.textContent = error.message;
+        model.value = '';
+        status.textContent = '';
+      }
+      return;
+    } finally {
+      if (active === task) {
+        active = null;
+        controls.disabled = false;
+        settings();
+      }
+    }
+    if (connection && enable.checked && !samples.childElementCount) preview(0);
+  }
+  refresh.onclick = connect;
 
   let active, offset = 0;
   const selected = new Set();
@@ -94,7 +252,11 @@ export function promptReview(endpoint, selection) {
     status.textContent = '';
     settings();
   }
-  enable.onchange = reset;
+  enable.onchange = () => {
+    reset();
+    setupAction.hidden = enable.checked;
+    if (enable.checked) connect();
+  };
   source.onchange = () => { extraction.hidden = source.value !== 'extract'; reset(); };
   name.oninput = reset;
   function settings() {
@@ -105,7 +267,8 @@ export function promptReview(endpoint, selection) {
     else setup.replaceChildren(t('Before starting Sonjoo, set'), ' ', el('code', {}, 'SONJOO_' + provider.value.toUpperCase() + '_API_KEY'));
     permission.textContent = t('I authorize sending the selected samples and questions to') + ' ' +
       provider.selectedOptions[0].textContent + ' / ' + model.value.trim() + ' (' + selected.size + ').';
-    start.disabled = !selected.size || (!local && !consent.checked);
+    consent.disabled = !selected.size || !model.value.trim();
+    start.disabled = consent.disabled || (!local && !consent.checked);
   }
   controls.oninput = event => {
     if (event.target !== consent) consent.checked = false;
@@ -127,9 +290,11 @@ export function promptReview(endpoint, selection) {
       const data = await api(endpoint + '?' + query, { signal: task.signal });
       if (active !== task) return;
       offset = page;
-      status.textContent = !data.rows.length ? t('No matching pages')
-        : data.rows.some(row => row.text.trim()) ? ''
-        : t('No samples available. Save text for content analysis or configure a matching extraction before crawling.');
+      status.textContent = data.rows.length ? '' : t('No matching pages');
+      if (data.rows.length && !data.rows.some(row => row.text.trim())) {
+        status.append(t('No samples available. Save text for content analysis or configure a matching extraction before crawling.'),
+          ' ', el('a', { href: '/run?mode=crawl' }, t('New audit')));
+      }
       pagination.hidden = data.total <= 10;
       range.textContent = (offset + 1) + '–' + (offset + data.rows.length) + ' / ' + data.total;
       previous.disabled = !offset;
@@ -162,7 +327,7 @@ export function promptReview(endpoint, selection) {
       ratePerMillion: external.hidden ? 0 : rate.valueAsNumber, costCents: external.hidden ? 0 : cents.valueAsNumber,
     };
     const task = active = new AbortController();
-    const body = JSON.stringify({ action: 'prompt', enabled: true, plan, pages: [...selected],
+    const body = JSON.stringify({ action: 'prompt', connectionId: connection?.connectionId, enabled: true, plan, pages: [...selected],
       consent: !external.hidden && consent.checked ? plan.provider + '/' + plan.model : null });
     controls.disabled = true;
     cancel.hidden = false;

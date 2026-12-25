@@ -731,8 +731,8 @@ export function renderInventory(host, context) {
   const crawlHeading = heading(t('Crawl Explorer'));
   crawlHeading.append(related);
   const charts = distributions(endpoint, () => applied, inventoryUrl);
-  const utilities = el('div', { class: 'inventory-tools' }, insights.root, social.root);
-  utilities.append(disclosure(t('AI content review'), prompts.form, { id: 'ai-content-review' }));
+  const utilities = el('div', { class: 'inventory-tools' },
+    disclosure(t('AI content review'), prompts.form, { id: 'ai-content-review' }), insights.root, social.root);
   utilities.append(redirectPanel(endpoint,()=>applied,context.result.url || context.audit?.startUrl || location.origin));
   if (!context.retained) utilities.append(performancePanel(context,()=>applied,inventoryUrl));
   if (!context.retained) utilities.append(analyticsPanel(endpoint, () => applied, inventoryUrl));

@@ -1,3 +1,4 @@
+import { aiSettings } from './prompts.js';
 import { languages, t } from './locale.js';
 import { clearFieldCache } from './tools.js';
 import { searchConsoleSettings } from './search-console.js';
@@ -58,6 +59,7 @@ export function renderSettings(main) {
     el('section', { class: 'settings-appearance' },
       el('div', {}, el('h2', {}, el('label', { for: theme.id }, t('Appearance'))),
         el('p', {}, t('System follows the theme on this device.'))), theme),
+    aiSettings(),
     searchConsoleSettings(),
     el('section', { 'aria-labelledby': 'sheets-title' },
       el('div', {}, el('h2', { id: 'sheets-title' }, 'Google Sheets'),

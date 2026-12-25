@@ -73,6 +73,40 @@ try {
     else await page.goto(url);
     await table.waitFor();
   };
+  // Setup loads model names only. Keys never enter the saved model selection.
+  const setupCalls = [];
+  const session = { provider: 'gemini', models: ['gemini-example', 'gemini-other'], connectionId: 'session' };
+  await page.route('**/api/measurements', route => {
+    const body = route.request().postDataJSON();
+    setupCalls.push(body);
+    const result = body.action === 'prompt-connect' ? session
+      : body.action === 'prompt-select' ? { ...session, model: body.model, ratePerMillion: body.ratePerMillion } : null;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(result) });
+  });
+  await page.goto(base + '/settings#ai');
+  const ai = main.locator('#ai');
+  await ai.getByText('Not connected').waitFor();
+  const apiKey = ai.getByLabel('API key');
+  assert(await apiKey.isHidden());
+  await ai.getByLabel('Provider').selectOption('gemini');
+  await apiKey.fill('fixture-api-key');
+  await ai.getByRole('button', { name: 'Connect', exact: true }).click();
+  await ai.getByRole('combobox', { name: 'Model', exact: true }).selectOption('gemini-example');
+  assert.equal(await apiKey.inputValue(), '');
+  await ai.getByLabel('USD per million tokens').fill('5');
+  await ai.getByText('Use this model').click();
+  await ai.getByText(/Ready for review/).waitFor();
+  assert(!await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('fixture-api-key')));
+  await ai.getByText('Disconnect', { exact: true }).click();
+  await ai.getByText('Not connected').waitFor();
+  assert.deepEqual(setupCalls, [
+    { action: 'prompt-status' },
+    { action: 'prompt-connect', provider: 'gemini', apiKey: 'fixture-api-key' },
+    { action: 'prompt-select', connectionId: 'session', model: 'gemini-example', ratePerMillion: 5 },
+    { action: 'prompt-disconnect' },
+  ]);
+  await page.unroute('**/api/measurements');
+
   await navigate();
   await matchResult('Showing 1–25 of 68 URLs');
   // Filtered samples are local until an explicit, per-batch submission.
@@ -80,6 +114,7 @@ try {
   const sent = [];
   await page.route('**/api/measurements', async route => {
     const body = route.request().postDataJSON();
+    if (body.action === 'prompt-status') return route.fulfill({ contentType: 'application/json', body: 'null' });
     sent.push(body);
     await route.fulfill({ json: { plan: body.plan, presetVersion: 1, reservedTokens: 2000, reservedCents: 2,
       results: [{ ...body.pages[0], outputTruncated: sent.length === 2, observations: sent.length === 2
@@ -92,13 +127,16 @@ try {
   await enabled.check();
   await review.getByText('Preview filtered pages').click();
   await review.locator('input[type=checkbox]:enabled').nth(1).check();
+  await review.getByText('Manual model setup').click();
   await review.getByLabel('Provider').selectOption('openai');
   await review.getByLabel('Model', { exact: true }).fill('example');
   await review.getByLabel('USD per million tokens').fill('12');
+  await review.getByText('Questions · preset v1').click();
   await review.getByLabel('Search intent').fill('What does the visitor need?');
   const consent = review.getByLabel('I authorize');
   assert(await submit.isDisabled());
   await consent.check();
+  await review.getByText('Request and token limits').click();
   await review.getByLabel('Token budget').fill('26000');
   assert(!await consent.isChecked());
   assert.equal(sent.length, 0);
@@ -123,6 +161,34 @@ try {
   assert.equal(await review.getByText(/Model output was cut off/).count(), 0);
   assert(await submit.isHidden());
   assert.equal(sent.length, 2);
+  await review.locator('summary').first().click();
+  await page.unroute('**/api/measurements');
+
+  // A connected model preloads samples locally and still needs fresh consent.
+  await page.route('**/api/measurements', route => {
+    const body = route.request().postDataJSON();
+    if (body.action === 'prompt-status') return route.fulfill({ json: {
+      provider: 'gemini', model: 'gemini-example', connectionId: 'session', ratePerMillion: 5,
+    } });
+    sent.push(body);
+    return route.fulfill({ json: { plan: body.plan, results: [] } });
+  });
+  await review.locator('summary').first().click();
+  await enabled.check();
+  await review.getByText('Gemini / gemini-example', { exact: true }).waitFor();
+  assert(await consent.isDisabled());
+  assert(await review.getByLabel('USD per million tokens').isHidden());
+  await review.getByRole('checkbox', { name: /https?:\/\// }).first().check();
+  assert(await submit.isDisabled());
+  assert.equal(sent.length, 2);
+  await consent.check();
+  await submit.click();
+  await review.getByText('Review complete.', { exact: true }).waitFor();
+  assert.equal(sent[2].connectionId, 'session');
+  assert.equal(sent[2].consent, 'gemini/gemini-example');
+  assert.equal(sent[2].plan.ratePerMillion, 5);
+  assert(!('apiKey' in sent[2]));
+  await enabled.uncheck();
   await review.locator('summary').first().click();
   await page.unroute('**/api/measurements');
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
