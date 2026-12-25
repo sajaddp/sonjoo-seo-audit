@@ -120,6 +120,7 @@
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
 }
+:root[dir=rtl] .run-disclosure:not([open]) > summary::before { transform: rotate(135deg); }
 .run-disclosure[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .run-disclosure[open] > summary, .run-disclosure > summary:hover { color: var(--accent); }
 .run-options > summary { min-height: 52px; font-size: 1rem; }

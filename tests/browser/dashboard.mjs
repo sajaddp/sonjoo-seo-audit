@@ -457,6 +457,15 @@ try {
           getComputedStyle(document.querySelector(selector)).fontFamily.startsWith('Vazirmatn'));
     });
     assert.equal(usesVazirmatn, code === 'fa' || code === 'ar', code);
+    if (['ar', 'fa', 'tr'].includes(code)) {
+      await anotherTab.goto(base);
+      const horizontalSign = selector => anotherTab.locator(selector).evaluate(svg => Math.sign(svg.getScreenCTM().a));
+      const forward = dir === 'rtl' ? -1 : 1;
+      assert.equal(await horizontalSign('.health-current .button svg'), forward, code + ' report arrow');
+      assert.equal(await horizontalSign('.path-separator svg'), forward, code + ' breadcrumb');
+      assert.equal(await horizontalSign('[aria-controls="project-picker"] svg'), 1, code + ' dropdown');
+      await anotherTab.goto(base + '/settings');
+    }
   }
   await anotherTab.setViewportSize({ width: 390, height: 844 });
   await anotherTab.locator('.appearance summary').click();

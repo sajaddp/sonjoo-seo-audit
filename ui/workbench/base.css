@@ -391,5 +391,6 @@ dialog::backdrop { background: color-mix(in srgb, #101b2c 46%, transparent); }
   direction: ltr;
   unicode-bidi: isolate;
 }
-:root[dir=rtl] :is(.path-separator, [data-icon=arrow], [data-icon=panel]) { transform: scaleX(-1); }
+/* Compose with the back button's rotation and mirror each SVG exactly once. */
+:root[dir=rtl] .directional-icon { scale: -1 1; }
 :root[dir=rtl] .source-paths { direction: ltr; }

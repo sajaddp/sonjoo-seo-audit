@@ -61,8 +61,8 @@
 .report-disclosure > summary::after {
   width: .45rem;
   height: .45rem;
-  border-inline-end: 1.5px solid currentColor;
-  border-block-end: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
   content: "";
   transform: rotate(45deg);
   transform-origin: 60% 60%;

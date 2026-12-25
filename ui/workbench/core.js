@@ -126,6 +126,7 @@ const iconPaths = {
 
 export function icon(name, size = 20) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  if (name === 'arrow' || name === 'chevron' || name === 'panel') svg.classList.add('directional-icon');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', size);
   svg.setAttribute('height', size);
