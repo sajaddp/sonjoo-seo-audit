@@ -420,13 +420,19 @@ function socialMetadata(context, selection, remember) {
 
 function selectionEvidence(endpoint, selection) {
   const view = el('select', { id: 'selection-view' }, options([
-    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'], ['semantic', 'Semantic similarity'],
+    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'], ['editorial', 'Spelling and grammar'], ['semantic', 'Semantic similarity'],
   ]));
   const source = el('select', { id: 'phrase-source' }, options([
     ['body', 'Visible body sample'], ['title', 'Title'], ['headings', 'Headings'], ['anchors', 'Internal link anchors'],
   ]));
   const size = el('select', { id: 'phrase-length' }, options(['1','2','3','4','5'].map(n => [n,n])));
   size.value = '2';
+  const section = el('select', { id: 'editorial-source' }, options([['body', 'Visible body sample'], ['headings', 'Headings']]));
+  const terms = el('input', { id: 'editorial-terms', maxlength: 512, placeholder: 'Words separated by commas', dir: 'auto', spellcheck: false });
+  const editorial = el('form', { class: 'investigation-stack' },
+    el('div', { class: 'investigation-filter-fields' }, field('Review text', section), field('Ignore words (optional)', terms),
+      el('button', { type: 'submit' }, 'Review selection')),
+    el('p', { class: 'muted' }, 'Local suggestions for common typos, repeated words and agreement in English, Persian and Portuguese. Only the declared language is checked. Mixed passages may be missed. The audit score stays unchanged.'));
   const reference = el('input', { type: 'url', placeholder: 'Optional selected URL', id: 'topic-url' });
   const threshold = el('input', { type: 'number', min: 0, max: 1, step: 0.01, value: '0.7', required: true, id: 'topic-threshold' });
   const semantic = el('form', { class: 'investigation-filter-fields' }, field('Compare with', reference), field('Cosine threshold', threshold),
@@ -442,8 +448,8 @@ function selectionEvidence(endpoint, selection) {
     el('button', { type: 'submit' }, 'Filter links'));
   const status = el('p', { role: 'status', class: 'muted' });
   const results = el('div');
-  const root = disclosure('Anchor text and segment findings', el('div', { class: 'investigation-stack' },
-    field('Evidence for selected URLs', view), controls, phrases, semantic, status, results), { id: 'selection-evidence' });
+  const root = disclosure('Content, links and segment findings', el('div', { class: 'investigation-stack' },
+    field('Evidence for selected URLs', view), controls, phrases, editorial, semantic, status, results), { id: 'selection-evidence' });
   let active;
   let topic;
   let previousScope;
@@ -460,6 +466,11 @@ function selectionEvidence(endpoint, selection) {
       query.set('textSource', source.value);
       query.set('n', size.value);
     }
+    editorial.hidden = view.value !== 'editorial';
+    if (!editorial.hidden) {
+      query.set('textSource', section.value);
+      if (terms.value.trim()) query.set('terms', terms.value.trim());
+    }
     semantic.hidden = view.value !== 'semantic';
     if (!semantic.hidden) {
       query.set('threshold', threshold.value);
@@ -468,7 +479,7 @@ function selectionEvidence(endpoint, selection) {
       previousScope = query.toString();
       if (topic) query.set('topic',topic);
     }
-    controls.hidden = !semantic.hidden || !phrases.hidden || view.value === 'findings';
+    controls.hidden = !editorial.hidden || !semantic.hidden || !phrases.hidden || view.value === 'findings';
     if (!controls.hidden) {
       if (quality.value) query.set('quality', quality.value);
       if (kind.value) query.set('linkType', kind.value);
@@ -485,7 +496,10 @@ function selectionEvidence(endpoint, selection) {
         status.textContent = count + 'This aggregate report has no exact page findings.';
         return;
       }
-      status.textContent = count + (!semantic.hidden ?
+      status.textContent = count + (!editorial.hidden ?
+        c.measured + ' reviewed, ' + c.unsupported + ' unsupported or unknown language, ' + c.mixedScript + ' with other scripts, ' +
+        c.limited + ' clipped, ' + c.missing + ' missing text. ' + (c.missing ? 'Enable “Save text for content analysis” before crawling. ' : '') +
+        'Review suggestions before applying them. ' : !semantic.hidden ?
         c.measured + ' embedded, ' + c.missing + ' missing text, ' + c.unsupported + ' unsupported or unknown language, ' + c.unmatched +
         ' without a usable vector, ' + c.limited + ' clipped. Local model SHA-256 ' + c.model + ' (' + c.languages + '). ' +
         'Cosine threshold ' + c.threshold + '. Focus uses the selected centroid. Topic numbers group similar samples and do not establish duplication or rank. ' :
@@ -505,7 +519,11 @@ function selectionEvidence(endpoint, selection) {
       }
       if (!data.total) return;
       query.set('export', 'csv');
-      const rows = data.rows.map((row) => row.map((cell, index) => !index && !semantic.hidden ? inventoryUrl(cell) : !index && !cell ? '(empty)' : cell));
+      const rows = data.rows.map((row) => row.map((cell, index) => {
+        if (!index && (!semantic.hidden || !editorial.hidden)) return inventoryUrl(cell);
+        if (!editorial.hidden && index >= 3) return el('bdi', {}, cell);
+        return !index && !cell ? '(empty)' : cell;
+      }));
       results.append(table(data.columns, rows, { label: view.selectedOptions[0].textContent }),
         el('div', { class: 'investigation-filter-actions' },
           button('Previous evidence', () => load(offset - limit), { disabled: !offset }),
@@ -518,7 +536,7 @@ function selectionEvidence(endpoint, selection) {
   const refresh = () => load();
   root.addEventListener('toggle', refresh);
   source.onchange = size.onchange = view.onchange = refresh;
-  semantic.onsubmit = controls.onsubmit = (event) => { event.preventDefault(); refresh(); };
+  editorial.onsubmit = semantic.onsubmit = controls.onsubmit = (event) => { event.preventDefault(); refresh(); };
   return { root, refresh };
 }
 

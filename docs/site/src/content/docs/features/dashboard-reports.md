@@ -178,7 +178,7 @@ Select the groups to include in **HTML preview**, then choose **Copy HTML**. Rep
 
 ### Review anchor text and findings
 
-Expand **Anchor text and segment findings**. **Anchor totals** groups recorded text by assessment and counts occurrences, distinct sources, destinations and nofollow links. **Link occurrences** includes the source URL, destination, relationship, scope and discovery method. Filter by text, URL, assessment or link type. Download the matching rows as CSV.
+Expand **Content, links and segment findings**. **Anchor totals** groups recorded text by assessment and counts occurrences, distinct sources, destinations and nofollow links. **Link occurrences** includes the source URL, destination, relationship, scope and discovery method. Filter by text, URL, assessment or link type. Download the matching rows as CSV.
 
 The segment selects source pages. A destination can be outside the segment or the site. Counts cover recorded HTTP(S) anchors and any recorded JavaScript links. Earlier reports may lack external links or language evidence. Text includes image alternatives when used as labels and is limited to 200 characters. The generic-label check uses the existing English rule. Empty text is reported for all languages.
 
@@ -189,6 +189,10 @@ The segment selects source pages. A destination can be outside the segment or th
 **Phrase frequencies** counts one to five consecutive words in stored titles (300 characters), internal link labels (200 characters), body text or headings. A phrase cannot cross two headings or links. The CSV gives total occurrences and distinct source URLs. Missing input and recorded samples with zero matches are separate. Unicode word boundaries and lowercase matching can split compounds and perform poorly in languages without spaces. There is no stemming or language-specific tokenizer.
 
 For body or heading analysis, enable **Save text for content analysis** before crawling. This adds the first 16 KiB of extracted visible body text, up to 64 headings of 256 characters each and up to 16 KiB of JSON-LD (32 entities, 24 levels) to the report for [content comparisons](../history-scheduling/#compare-content-by-url). CSS visibility and dynamically inserted text can differ from this HTTP sample. Treat exported reports as sensitive. Deleting separate private captures leaves these report samples intact.
+
+**Spelling and grammar** reviews the selected pages locally. Choose the visible body sample or headings, enter any words to ignore (up to 50 comma-separated words, 512 characters), and select **Review selection**. Open a source URL to check the excerpt before using a suggestion. The CSV contains excerpts, so treat it as site content.
+
+The built-in checks look for common misspellings, repeated words and selected pronoun–verb agreement patterns. They use the primary HTML language tag for English, Persian and Portuguese. Other or missing tags are counted separately. Script changes can indicate mixed content, but a second language using the same script may go undetected. Zero suggestions does not guarantee correct writing. Review up to 1,000 URLs, 2 MiB of text and 5,000 suggestions at a time. Narrow the segment for larger sites. Suggestions do not affect scoring.
 
 **Semantic similarity** uses a local word-vector model. Prepare a trusted UTF-8 word2vec text file with a vocabulary-size and dimension header, lowercase words and up to 512 dimensions. Index it once and start the dashboard with the index path.
 

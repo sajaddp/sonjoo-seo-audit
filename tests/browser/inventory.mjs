@@ -223,6 +223,12 @@ try {
   await evidence.locator('#phrase-source').selectOption('title');
   await evidence.locator('#phrase-length').selectOption('1');
   await evidence.getByRole('region', { name: 'Phrase frequencies' }).waitFor();
+  await evidence.locator('#selection-view').selectOption('editorial');
+  await evidence.getByLabel('Review text').selectOption('headings');
+  await evidence.getByLabel('Ignore words (optional)').fill('Sonjoo, نمونه');
+  await evidence.getByRole('button', { name: 'Review selection' }).click();
+  await evidence.getByRole('status').filter({ hasText: 'unsupported or unknown language' }).waitFor();
+  await checkAccessibility('editorial review');
   await evidence.locator('#selection-view').selectOption('findings');
   await evidence.getByText(/Exact page failures and warnings/).waitFor();
   await checkAccessibility('selection evidence');

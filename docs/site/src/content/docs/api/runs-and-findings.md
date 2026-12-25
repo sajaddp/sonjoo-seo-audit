@@ -83,6 +83,8 @@ Set `view=anchors` for totals, `view=links` for occurrences or `view=findings` f
 
 Use `view=phrases` with `n=1` through `5` and `textSource=body`, `title`, `headings` or `anchors`. The default is two words from body text. Set `config.crawler.record_text` to true before crawling to save body, heading and JSON-LD samples. For [local embeddings](../../features/dashboard-reports/#analyze-content-in-a-segment), use `view=semantic`, an optional selected `reference` URL and a cosine `threshold` between 0 and 1 (default 0.7). Both views support the inventory filters and `export=csv`.
 
+Use `view=editorial` with `textSource=body` (default) or `headings` and optional comma-separated `terms` to ignore. The response includes source URLs, excerpts, possible corrections and coverage counts for missing, unsupported, mixed-script and truncated samples. Inventory filters and `export=csv` apply. Keep private terms out of query strings.
+
 ### Compare saved evidence by URL
 
 Use `GET /api/audits/:id/compare?against=:baseline&view=findings` with optional `change` set to `new`, `persistent`, `resolved`, `unverified` or `unconfirmed`. The last two groups distinguish previous issues without a comparable recheck from current issues without a comparable baseline. Reports without individual indexed observations return `available: false`.

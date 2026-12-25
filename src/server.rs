@@ -1817,7 +1817,14 @@ fn crawl_inventory(
     let view = field(query, "view").filter(|v| {
         matches!(
             *v,
-            "anchors" | "links" | "redirects" | "findings" | "phrases" | "semantic" | "social"
+            "anchors"
+                | "links"
+                | "redirects"
+                | "findings"
+                | "phrases"
+                | "semantic"
+                | "social"
+                | "editorial"
         )
     });
     let source = match report.inventory_source(

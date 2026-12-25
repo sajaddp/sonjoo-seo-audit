@@ -1,5 +1,6 @@
 //! Disk-backed projections of one selection. Membership always refers to source URLs.
 mod content;
+mod editorial;
 mod semantic;
 pub(crate) mod social;
 use super::{InventoryQuery, Source, choice, safe_cell, text};
@@ -10,6 +11,7 @@ use std::io::Write;
 
 pub(crate) struct Filters<'a> {
     pub view: &'a str,
+    terms: &'a str,
     platform: Option<&'a str>,
     problem: Option<&'a str>,
     quality: Option<&'a str>,
@@ -33,8 +35,14 @@ impl<'a> Filters<'a> {
             (0.0..=1.0).contains(&threshold),
             "Use a cosine threshold from 0 to 1."
         );
+        let terms = get("terms").unwrap_or("");
+        ensure!(
+            terms.chars().count() <= 512,
+            "Use at most 512 characters for terminology."
+        );
         Ok(Self {
             view,
+            terms,
             threshold,
             topic: get("topic").map(str::parse).transpose()?,
             platform: choice("platform", get("platform"), &["og", "twitter"])?,
@@ -88,6 +96,9 @@ impl Insights {
         filters: &Filters<'_>,
         scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<bool>,
     ) -> Result<Self> {
+        if filters.view == "editorial" {
+            return editorial::analyze(source, selection, filters);
+        }
         if filters.view == "social" {
             return social::analyze(source, selection, filters);
         }
