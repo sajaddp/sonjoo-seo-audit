@@ -12,6 +12,7 @@ pub(in crate::server) const CALLBACK: &str = "/auth/chatgpt/callback";
 const ISSUER: &str = "https://auth.openai.com";
 const RESOURCE: &str = "https://api.openai.com/v1";
 const REGISTER: &str = "dynamic_agent_client";
+const BAD_TOKEN: &str = "Enter a valid ChatGPT plan access token or sign in with ChatGPT.";
 const SIGN_IN: &str = "Reconnect ChatGPT in Settings.";
 
 #[derive(Serialize, Deserialize)]
@@ -108,6 +109,27 @@ impl Pending {
 }
 
 pub(super) fn start(app: &App, session: &mut Session, input: &Value) -> Result<Value> {
+    session.pending = None;
+    ensure!(input.get("apiKey").is_none(), BAD_TOKEN);
+    if let Some(value) = input.get("accessToken") {
+        let token = value.as_str().context(BAD_TOKEN)?.trim();
+        ensure!(
+            token.len() <= 16384
+                && token.split('.').count() == 3
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)),
+            BAD_TOKEN
+        );
+        let client = client(12)?;
+        let keys = providers::response(client.get(format!("{ISSUER}/.well-known/jwks.json")))?;
+        let claims = verified_claims(token, &keys, RESOURCE)
+            .ok()
+            .context(BAD_TOKEN)?;
+        let tokens = Tokens::manual(token, &claims)?;
+        session.connection = Some(connection(&client, tokens, None, "")?);
+        return Ok(json!(session.connection));
+    }
     let host = Host::load(app)?;
     let registration = match input.get("account").filter(|v| !v.is_null()) {
         Some(id) => Some(
@@ -211,6 +233,16 @@ fn finish(app: &App, query: &str) -> Result<bool> {
         host.save(app)?;
         host.registrations.len() - 1
     };
+    session.connection = Some(connection(&client, tokens, Some(index), client_id)?);
+    Ok(first)
+}
+
+fn connection(
+    client: &Client,
+    tokens: Tokens,
+    index: Option<usize>,
+    client_id: &str,
+) -> Result<Connection> {
     let catalog = providers::response(
         client
             .get(format!("{RESOURCE}/models"))
@@ -229,7 +261,7 @@ fn finish(app: &App, query: &str) -> Result<bool> {
             ))
         })
         .collect();
-    session.connection = Some(Connection {
+    Ok(Connection {
         provider: Provider::Chatgpt,
         models,
         model: None,
@@ -242,11 +274,20 @@ fn finish(app: &App, query: &str) -> Result<bool> {
             client_id: client_id.into(),
             tokens,
         }),
-    });
-    Ok(first)
+    })
 }
 
 fn identity(jwt: &str, keys: &Value, client_id: &str, nonce: &str) -> Result<String> {
+    let claims = verified_claims(jwt, keys, client_id)?;
+    ensure!(
+        claims["nonce"] == nonce && claims.get("azp").is_none_or(|id| id == client_id),
+        SIGN_IN
+    );
+    let sub = claims["sub"].as_str().context(SIGN_IN)?;
+    Ok(hex::encode(Sha256::digest(sub.as_bytes())))
+}
+
+fn verified_claims(jwt: &str, keys: &Value, audience: &str) -> Result<Value> {
     let (signed, sig) = jwt.rsplit_once('.').context(SIGN_IN)?;
     let (header, payload) = signed.split_once('.').context(SIGN_IN)?;
     let header: Value = serde_json::from_slice(&B64.decode(header)?)?;
@@ -284,23 +325,18 @@ fn identity(jwt: &str, keys: &Value, client_id: &str, nonce: &str) -> Result<Str
         .as_secs();
     ensure!(
         claims["iss"] == ISSUER
-            && claims["nonce"] == nonce
-            && (aud == client_id
+            && claims["sub"].as_str().is_some_and(|s| !s.is_empty())
+            && (aud == audience
                 || aud
                     .as_array()
-                    .is_some_and(|ids| ids.iter().any(|id| id == client_id)))
-            && claims.get("azp").is_none_or(|id| id == client_id)
+                    .is_some_and(|ids| ids.iter().any(|id| id == audience)))
             && claims["exp"].as_u64().is_some_and(|exp| exp > now)
             && claims
                 .get("nbf")
                 .is_none_or(|v| v.as_u64().is_some_and(|t| t <= now)),
         SIGN_IN
     );
-    let sub = claims["sub"]
-        .as_str()
-        .filter(|v| !v.is_empty())
-        .context(SIGN_IN)?;
-    Ok(hex::encode(Sha256::digest(sub.as_bytes())))
+    Ok(claims)
 }
 
 fn form(
@@ -327,17 +363,45 @@ fn exchange(client: &Client, id: &str, fields: &[(&str, &str)]) -> Result<Value>
 
 struct Tokens {
     access: String,
-    refresh: String,
+    refresh: Option<String>,
     expires: Instant,
 }
 
+fn plan_scopes(scopes: &str) -> bool {
+    ["resource.invoke", "chatgpt.tokens.use.direct"]
+        .iter()
+        .all(|required| {
+            scopes
+                .split_ascii_whitespace()
+                .any(|scope| scope == *required)
+        })
+}
+
 impl Tokens {
+    // A pasted access token is short-lived. Sonjoo never imports a refresh token.
+    fn manual(access: &str, claims: &Value) -> Result<Self> {
+        ensure!(
+            claims["scope"].as_str().is_some_and(plan_scopes)
+                && claims["client_id"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty() && id != REGISTER),
+            BAD_TOKEN
+        );
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+        let remaining = Duration::from_secs(claims["exp"].as_u64().context(BAD_TOKEN)?)
+            .checked_sub(now)
+            .context(BAD_TOKEN)?;
+        Ok(Self {
+            access: access.into(),
+            refresh: None,
+            expires: Instant::now().checked_add(remaining).context(BAD_TOKEN)?,
+        })
+    }
+
     fn parse(grant: &Value) -> Result<Self> {
         let scopes = grant["scope"].as_str().context(SIGN_IN)?;
         ensure!(
-            ["resource.invoke", "chatgpt.tokens.use.direct"]
-                .iter()
-                .all(|s| scopes.split_ascii_whitespace().any(|v| v == *s))
+            plan_scopes(scopes)
                 && grant["token_type"]
                     .as_str()
                     .is_some_and(|s| s.eq_ignore_ascii_case("Bearer")),
@@ -356,7 +420,7 @@ impl Tokens {
             .context(SIGN_IN)?;
         Ok(Self {
             access: token("access_token")?,
-            refresh: token("refresh_token")?,
+            refresh: Some(token("refresh_token")?),
             expires: Instant::now()
                 .checked_add(Duration::from_secs(seconds))
                 .context(SIGN_IN)?,
@@ -366,7 +430,7 @@ impl Tokens {
 
 #[derive(Serialize)]
 pub(super) struct Account {
-    index: usize,
+    index: Option<usize>,
     labels: BTreeMap<String, String>,
     #[serde(skip)]
     client_id: String,
@@ -376,14 +440,15 @@ pub(super) struct Account {
 
 impl Account {
     pub(super) fn access_token(&mut self, client: &Client) -> Result<String> {
+        let Some(refresh) = &self.tokens.refresh else {
+            ensure!(self.tokens.expires > Instant::now(), BAD_TOKEN);
+            return Ok(self.tokens.access.clone());
+        };
         if self.tokens.expires <= Instant::now() + Duration::from_secs(30) {
             let grant = exchange(
                 client,
                 &self.client_id,
-                &[
-                    ("grant_type", "refresh_token"),
-                    ("refresh_token", &self.tokens.refresh),
-                ],
+                &[("grant_type", "refresh_token"), ("refresh_token", refresh)],
             )?;
             self.tokens = Tokens::parse(&grant)?;
         }
@@ -391,16 +456,16 @@ impl Account {
     }
 
     pub(super) fn revoke(self) -> Result<()> {
+        let Some(refresh) = &self.tokens.refresh else {
+            return Ok(());
+        };
         let client = client(5)?;
         let request = || {
             form(
                 &client,
                 "revoke",
                 &self.client_id,
-                &[
-                    ("token", &self.tokens.refresh),
-                    ("token_type_hint", "refresh_token"),
-                ],
+                &[("token", refresh), ("token_type_hint", "refresh_token")],
             )
         };
         for attempt in 0..2 {
@@ -514,12 +579,37 @@ mod tests {
         assert!(Tokens::parse(&grant).is_err());
         grant["scope"] = json!("resource.invoke chatgpt.tokens.use.direct");
         let account = Account {
-            index: 0,
+            index: Some(0),
             labels: BTreeMap::new(),
             client_id: "issued".into(),
             tokens: Tokens::parse(&grant).unwrap(),
         };
         assert_eq!(json!(account), json!({"index":0,"labels":{}}));
+    }
+
+    #[test]
+    fn manual_plan_tokens_expire_without_refresh_and_never_serialize() {
+        let mut claims = json!({"client_id":"test","scope":"resource.invoke chatgpt.tokens.use.direct","exp":4102444800u64});
+        let mut account = Account {
+            index: None,
+            labels: BTreeMap::new(),
+            client_id: String::new(),
+            tokens: Tokens::manual("private-access-token", &claims).unwrap(),
+        };
+        assert_eq!(json!(account), json!({"index":null,"labels":{}}));
+        let client = client(1).unwrap();
+        assert_eq!(
+            account.access_token(&client).unwrap(),
+            "private-access-token"
+        );
+        account.tokens.expires = Instant::now();
+        assert!(account.access_token(&client).is_err());
+        account.revoke().unwrap();
+        claims["scope"] = json!("resource.invoke");
+        assert!(Tokens::manual("token", &claims).is_err());
+        claims["scope"] = json!("resource.invoke chatgpt.tokens.use.direct");
+        claims["exp"] = json!(1);
+        assert!(Tokens::manual("token", &claims).is_err());
     }
 
     #[test]

@@ -43,10 +43,12 @@ const providers = {
 const lmHelp = 'In LM Studio, load a text model and start the local server in Developer on port 1234. No API key needed.';
 const planHelp = 'Use your ChatGPT plan without an API key. Plan limits apply. The token budget is an estimate.';
 const usageLink = () => el('a', { href: 'https://chatgpt.com/settings/usage', target: '_blank', rel: 'noopener noreferrer' }, t('Manage ChatGPT usage'));
-const accountName = index => t('ChatGPT account {number}', { number: index + 1 });
-const providerSelect = (manual = false) => el('select', {}, Object.entries(providers).map(([value, [name]]) =>
-  el('option', { value, hidden: manual && value === 'chatgpt' }, value === 'ollama' ? t('Ollama on this computer')
-    : value === 'openai' ? 'OpenAI API' : name)));
+const accountName = index => index === null ? t('ChatGPT access token') : t('ChatGPT account {number}', { number: index + 1 });
+const providerSelect = (manual = false) => el('select', {}, Object.entries(providers)
+  .filter(([value]) => manual || value !== 'openai')
+  .map(([value, [name]]) => el('option', { value, hidden: manual && value === 'chatgpt' },
+    value === 'ollama' ? t('Ollama on this computer') : value === 'chatgpt' ? 'ChatGPT / OpenAI'
+      : value === 'openai' ? 'OpenAI API' : name)));
 const setupRequest = (action, data) => api('/api/measurements', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...data }),
 });
@@ -57,14 +59,21 @@ const setupLink = () => el('a', { href: '/settings#ai', target: '_blank', rel: '
 export function aiSettings() {
   let connection;
   const provider = providerSelect();
+  const method = el('select', {},
+    el('option', { value: 'account' }, t('Sign in with ChatGPT')),
+    el('option', { value: 'token' }, t('ChatGPT access token')),
+    el('option', { value: 'api' }, t('OpenAI API key (separate billing)')));
+  const methodField = label('Connection method', method);
+  const selectedProvider = () => provider.value === 'chatgpt' && method.value === 'api' ? 'openai' : provider.value;
   const key = el('input', { type: 'password', autocomplete: 'off', dir: 'ltr', maxlength: 4096, spellcheck: false });
-  const keyField = label('API key', key);
+  const keyLabel = el('span');
+  const keyField = el('label', { class: 'field' }, keyLabel, key);
   const account = el('select');
   const accountField = label('ChatGPT', account);
   const usage = el('p', {}, t(planHelp), ' ', usageLink());
   const help = el('p', { class: 'muted' });
   const connect = el('button', { type: 'submit', class: 'button primary' }, t('Connect'));
-  const login = el('div', { class: 'stack' }, label('Provider', provider), keyField, accountField, help,
+  const login = el('div', { class: 'stack' }, label('Provider', provider), methodField, keyField, accountField, help,
     el('div', { class: 'row' }, connect));
   const model = el('select', { disabled: true, required: true, dir: 'ltr' });
   const rate = priceInput();
@@ -77,7 +86,7 @@ export function aiSettings() {
   const choices = el('div', { class: 'stack', hidden: true }, usage, label('Model', model), costs,
     el('div', { class: 'row' }, save, disconnect));
   const next = el('div', { class: 'stack', hidden: true },
-    el('p', {}, t('In a website crawl, save page text. Then open Pages → AI content review in the report.')),
+    el('p', {}, t('Open a crawl report and choose Pages → AI content review. Select pages, edit the questions and run the review.')),
     el('div', { class: 'row' }, el('a', { href: '/run?mode=crawl', class: 'button' }, t('New audit')),
       el('a', { href: '/history' }, t('Browse reports'))));
   const status = el('p', { role: 'status' });
@@ -85,15 +94,23 @@ export function aiSettings() {
   const form = el('form', { class: 'stack', autocomplete: 'off' }, status, controls, next);
   const section = el('section', { id: 'ai', 'aria-labelledby': 'ai-title' },
     el('div', {}, el('h2', { id: 'ai-title' }, t('AI content review')),
-      el('p', {}, t('Check how well a page answers a visitor’s question. Connecting only loads model names. You choose which text to send later.')),
+      el('p', {}, t('Ask a question about several pages, such as “How long do customers have to return an order?” Compare answers and check the quotes from each page.')),
+      el('p', {}, t('Connecting sends no page text. In a website crawl, enable “Save text for content analysis”. Then open Pages → AI content review.')),
       el('p', {}, el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/',
         target: '_blank', rel: 'noopener noreferrer' }, t('Use Sonjoo from an AI assistant with MCP')))), form);
 
+  const connectionName = () => connection.chatgpt ? accountName(connection.chatgpt.index) : providers[connection.provider][0];
+  const signingIn = () => provider.value === 'chatgpt' && method.value === 'account';
   async function describe() {
     const local = provider.value === 'ollama';
-    const [name, url, pricing] = providers[provider.value];
+    const [name, url, pricing] = providers[selectedProvider()];
+    methodField.hidden = provider.value !== 'chatgpt';
+    const token = !methodField.hidden && method.value === 'token';
     key.value = '';
-    keyField.hidden = key.disabled = !pricing;
+    key.maxLength = token ? 16384 : 4096;
+    key.required = token;
+    keyLabel.textContent = t(token ? 'ChatGPT access token' : 'API key');
+    keyField.hidden = key.disabled = !pricing && !token;
     accountField.hidden = true;
     connect.disabled = false;
     connect.textContent = t('Connect');
@@ -101,19 +118,23 @@ export function aiSettings() {
       help.textContent = t(lmHelp);
       return;
     }
-    if (provider.value === 'chatgpt') {
+    if (token) {
+      help.textContent = t('Use a short-lived OAuth access token for ChatGPT plan usage. Never paste a browser cookie or refresh token. Sign in if you do not have a token.');
+      return;
+    }
+    if (signingIn()) {
       connect.textContent = t('Continue with ChatGPT');
       help.textContent = t(planHelp);
       connect.disabled = true;
       try {
         const count = await setupRequest('prompt-accounts');
-        if (provider.value !== 'chatgpt') return;
+        if (!signingIn()) return;
         account.replaceChildren(...Array.from({ length: count }, (_, i) => el('option', { value: i }, accountName(i))),
           el('option', { value: '' }, t('Use another ChatGPT account')));
         accountField.hidden = !count;
         connect.disabled = false;
       } catch (error) {
-        if (provider.value === 'chatgpt') status.textContent = error.message;
+        if (signingIn()) status.textContent = error.message;
       }
       return;
     }
@@ -122,11 +143,15 @@ export function aiSettings() {
       local ? t('Start Ollama with cloud features off and install a local model. No API key needed.')
         : t('Paste your API key or leave blank to use a server key. Sonjoo keeps it in memory until you disconnect or quit.'));
   }
-  provider.onchange = () => { describe(); status.textContent = t('Not connected'); };
+  provider.onchange = method.onchange = event => {
+    if (event.target === provider) method.value = 'account';
+    describe();
+    status.textContent = t('Not connected');
+  };
   model.onchange = () => {
     rate.value = model.value === connection.model ? connection.ratePerMillion : '';
     next.hidden = true;
-    status.textContent = providers[connection.provider][0] + ' · ' + t('Choose a model to finish setup.');
+    status.textContent = connectionName() + ' · ' + t('Choose a model to finish setup.');
   };
   async function update(action, data) {
     controls.disabled = true;
@@ -138,6 +163,7 @@ export function aiSettings() {
         return;
       }
       connection = response;
+      key.disabled = true;
       const metered = Boolean(providers[connection?.provider]?.[2]);
       usage.hidden = connection?.provider !== 'chatgpt';
       login.hidden = Boolean(connection);
@@ -146,7 +172,7 @@ export function aiSettings() {
       rate.disabled = costs.hidden = !metered;
       next.hidden = !connection?.model;
       if (connection) {
-        const name = connection.chatgpt ? accountName(connection.chatgpt.index) : providers[connection.provider][0];
+        const name = connectionName();
         model.replaceChildren(el('option', { value: '' }, t('Choose a model')),
           ...connection.models.map(id => el('option', { value: id }, connection.chatgpt?.labels[id] || id)));
         if (connection.models.length === 1) model.value = connection.models[0];
@@ -171,9 +197,14 @@ export function aiSettings() {
     if (connection) {
       update('prompt-select', { connectionId: connection.connectionId, model: model.value, ratePerMillion: rate.valueAsNumber });
     } else {
-      update('prompt-connect', provider.value === 'chatgpt'
-        ? { provider: 'chatgpt', account: account.value === '' ? null : Number(account.value) }
-        : { provider: provider.value, apiKey: key.value });
+      const target = selectedProvider();
+      if (target !== 'chatgpt') {
+        update('prompt-connect', { provider: target, apiKey: key.value });
+      } else if (method.value === 'token') {
+        update('prompt-connect', { provider: target, accessToken: key.value.trim() });
+      } else {
+        update('prompt-connect', { provider: target, account: account.value === '' ? null : Number(account.value) });
+      }
       key.value = '';
     }
   };
@@ -258,7 +289,7 @@ export function promptReview(endpoint, selection) {
     external, el('div', { class: 'row' }, start));
   const setupAction = setupLink();
   const form = el('form', { class: 'stack prompt-review' },
-    el('p', {}, t('Review captured text without changing audit scores. Check quotes yourself. Results stay in this view unless downloaded.')),
+    el('p', {}, t('Select pages and ask the same questions about each one. Check the quotes against the saved text. Scores stay unchanged. Download results before leaving.')),
     el('div', { class: 'row' }, el('label', {}, enable, ' ', t('Enable AI review for this report')), setupAction),
     controls, status, cancel, output);
 

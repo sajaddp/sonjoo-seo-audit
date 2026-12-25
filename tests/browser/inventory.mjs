@@ -86,7 +86,7 @@ try {
   await page.goto(base + '/settings#ai');
   const ai = main.locator('#ai');
   await ai.getByText('Not connected').waitFor();
-  const apiKey = ai.getByLabel('API key');
+  const apiKey = ai.getByLabel('API key', { exact: true });
   assert(await apiKey.isHidden());
   await ai.getByLabel('Provider').selectOption('lmstudio');
   assert(await apiKey.isHidden());
@@ -114,6 +114,39 @@ try {
   await ai.getByLabel('Provider').selectOption('chatgpt');
   assert(await apiKey.isHidden());
   await ai.getByText('Continue with ChatGPT', { exact: true }).waitFor();
+  await ai.getByText(/How long do customers have to return an order/).waitFor();
+  const method = ai.getByRole('combobox', { name: 'Connection method' });
+  await method.selectOption('token');
+  const accessToken = ai.getByLabel('ChatGPT access token', { exact: true });
+  assert.equal(await accessToken.getAttribute('type'), 'password');
+  await accessToken.fill('invalid-token');
+  await ai.getByRole('button', { name: 'Connect', exact: true }).click();
+  await ai.getByText(/Enter a valid ChatGPT plan access token/).waitFor();
+  assert.equal(await accessToken.inputValue(), '');
+  await method.selectOption('api');
+  assert(await apiKey.isVisible());
+  await apiKey.fill('api-secret');
+  await method.selectOption('token');
+  assert.equal(await accessToken.inputValue(), '');
+  const planCalls = [];
+  await page.route('**/api/measurements', route => {
+    const body = route.request().postDataJSON();
+    planCalls.push(body);
+    return route.fulfill({ json: {
+      provider: 'chatgpt', connectionId: 'token-session', models: ['text-model'],
+      model: body.model, chatgpt: { index: null, labels: {} },
+    } });
+  });
+  await accessToken.fill('fixture-token');
+  await ai.getByRole('button', { name: 'Connect', exact: true }).click();
+  await ai.getByText('Use this model').waitFor();
+  assert(await ai.getByLabel('USD per million tokens').isHidden());
+  await ai.getByText('Use this model').click();
+  await ai.getByText(/Ready for review.*ChatGPT access token/).waitFor();
+  assert.deepEqual(planCalls[0], { action: 'prompt-connect', provider: 'chatgpt', accessToken: 'fixture-token' });
+  assert(!JSON.stringify(planCalls[1]).includes('fixture-token'));
+  assert(!await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('fixture-token')));
+  await page.unroute('**/api/measurements');
   const begin = await page.request.post(base + '/api/measurements', {
     data: { action: 'prompt-connect', provider: 'chatgpt' },
   });
