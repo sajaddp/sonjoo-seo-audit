@@ -385,11 +385,12 @@ impl RetainedReport {
         &self,
         store: &Store,
         links: bool,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<crate::explorer::Source<'_>>> {
         use crate::explorer::{Source, SourceRows};
         match self {
-            Self::Saved(id) => store.inventory_source(id, links),
-            Self::Temporary(file) => Source::archived(retained_reader(file), links),
+            Self::Saved(id) => store.inventory_source_until(id, links, cancelled),
+            Self::Temporary(file) => Source::archived(retained_reader(file), links, cancelled),
             #[cfg(test)]
             Self::InMemory(report) => Ok(Source::borrowed(&report["extras"]["crawlIndex"])),
             Self::Spooled(report) => Ok(match &report.inventory {
@@ -454,7 +455,7 @@ impl RetainedReport {
         match self {
             Self::Saved(id) => store.professional_report(id, rule, inventory),
             Self::Spooled(report) => {
-                let source = self.inventory_source(store, false)?;
+                let source = self.inventory_source(store, false, &|| false)?;
                 ExportReport::spooled(report, rule, inventory, source.as_ref())
             }
             Self::Temporary(file) => ExportReport::read(retained_reader(file), rule, inventory),
@@ -1603,7 +1604,7 @@ fn crawl_url_detail_response(result: Result<(Inventory, Findings)>, section: Sec
     }
 }
 
-async fn crawl_architecture(
+async fn crawl_projection(
     app: App,
     id: &str,
     retained: bool,
@@ -1625,6 +1626,43 @@ async fn crawl_architecture(
     } else {
         RetainedReport::Saved(id.to_owned())
     };
+    if field(&query, "view") != Some("architecture") {
+        static ANALYSIS: Semaphore = Semaphore::const_new(1);
+        let Ok(permit) = ANALYSIS.try_acquire() else {
+            return fail(
+                StatusCode::CONFLICT,
+                "busy",
+                "A text analysis is running. Try again when it finishes.",
+            );
+        };
+        let (active, _receiver) = tokio::sync::oneshot::channel::<()>();
+        let id = id.to_owned();
+        return tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let start = std::time::Instant::now();
+            let expired = || start.elapsed() >= std::time::Duration::from_secs(180);
+            let result = crawl_inventory(
+                &source,
+                &app.store,
+                &id,
+                &query,
+                Some(&|| active.is_closed() || expired()),
+            );
+            if expired() {
+                option_error("Text analysis exceeded three minutes. Narrow the selection.")
+            } else {
+                result
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "analysis-error",
+                "Text analysis was interrupted.",
+            )
+        });
+    }
     let key = match &source {
         RetainedReport::Saved(id) => ArchitectureKey::Saved(id.clone()),
         _ => ArchitectureKey::Retained(id.to_owned()),
@@ -1794,6 +1832,7 @@ fn crawl_inventory(
     store: &Store,
     id: &str,
     query: &[(String, String)],
+    cancelled: Option<&(dyn Fn() -> bool + Sync)>,
 ) -> Response {
     use crate::explorer::{InventoryExport, InventoryQuery};
     let budget = match report {
@@ -1817,7 +1856,14 @@ fn crawl_inventory(
     let view = field(query, "view").filter(|v| {
         matches!(
             *v,
-            "anchors" | "links" | "redirects" | "findings" | "phrases" | "semantic" | "social"
+            "anchors"
+                | "links"
+                | "redirects"
+                | "findings"
+                | "phrases"
+                | "semantic"
+                | "social"
+                | "editorial"
         )
     });
     let source = match report.inventory_source(
@@ -1826,6 +1872,7 @@ fn crawl_inventory(
             || kind == Some("broken-inlinks")
             || matches!(view, Some("anchors" | "links" | "redirects"))
             || (view == Some("phrases") && field(query, "textSource") == Some("anchors")),
+        cancelled.unwrap_or(&|| false),
     ) {
         Ok(Some(source)) => source,
         Ok(None) => return crawl_unavailable(),
@@ -1840,7 +1887,7 @@ fn crawl_inventory(
             Ok(v) => v,
             Err(e) => return option_error(e),
         };
-        let filters = match Filters::parse(view, |key| field(query, key)) {
+        let mut filters = match Filters::parse(view, |key| field(query, key)) {
             Ok(v) => v,
             Err(e) => return option_error(e),
         };
@@ -1852,11 +1899,22 @@ fn crawl_inventory(
             Ok(v) => v,
             Err(e) => return *e,
         };
-        let data = match Insights::build(&source, &selection, &filters, |visit| {
+        if let Some(cancelled) = cancelled {
+            filters.cancelled = cancelled;
+        } else if matches!(view, "semantic" | "editorial") {
+            return option_error("Use GET on the crawl endpoint for text analysis.");
+        }
+        let data = match Insights::build(source, &selection, &filters, |visit| {
             report.visit_findings(store, visit)
         }) {
             Ok(data) => data,
-            Err(e) => return error(e),
+            Err(e) => {
+                return if cancelled.is_some() {
+                    option_error(e)
+                } else {
+                    error(e)
+                };
+            }
         };
         if kind.is_none() {
             return data.page(offset, limit).map(good).unwrap_or_else(error);
@@ -3269,9 +3327,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         if let ["api", source @ ("audits" | "runs"), id, section] = seg.as_slice() {
             if *section == "crawl"
                 && method == "GET"
-                && field(&query, "view") == Some("architecture")
+                && matches!(
+                    field(&query, "view"),
+                    Some("architecture" | "semantic" | "editorial")
+                )
+                && field(&query, "against").is_none()
             {
-                return crawl_architecture(app, id, *source == "runs", query).await;
+                return crawl_projection(app, id, *source == "runs", query).await;
             }
             let format = if *section == "export"
                 && method == "POST"
@@ -3719,7 +3781,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if seg.get(3) == Some(&"crawl") {
                 let report = report.clone();
                 drop(s);
-                return crawl_inventory(&report, &app.store, id, &query);
+                return crawl_inventory(&report, &app.store, id, &query, None);
             }
             if seg.get(3) == Some(&"export") && method == "GET" {
                 return invalid_export(export_format);
@@ -3864,7 +3926,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         }
                     };
                 }
-                return crawl_inventory(&RetainedReport::Saved(id.into()), &app.store, id, &query);
+                return crawl_inventory(
+                    &RetainedReport::Saved(id.into()),
+                    &app.store,
+                    id,
+                    &query,
+                    None,
+                );
             }
             let comparing = seg.get(3) == Some(&"compare") && method == "GET";
             let against = field(&query, "against");

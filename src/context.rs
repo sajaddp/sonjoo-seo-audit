@@ -1017,13 +1017,25 @@ impl Context {
         self.url.join(h).ok()
     }
     pub fn body_text(&self) -> String {
-        self.normalized_body_text(false)
-    }
-    pub(crate) fn normalized_body_text(&self, break_blocks: bool) -> String {
         static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
             Selector::parse("script,style,noscript,template:not([shadowrootmode])").unwrap()
         });
-        normalize_whitespace(&self.visible_text(&EXCLUDED, break_blocks))
+        normalize_whitespace(&self.visible_text(&EXCLUDED, false))
+    }
+
+    pub(crate) fn analysis_sample(root: ElementRef<'_>) -> String {
+        static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse("script,style,noscript,template:not([shadowrootmode]),[hidden],[aria-hidden=true i]").unwrap()
+        });
+        if EXCLUDED.matches(&root) {
+            return String::new();
+        }
+        let mut out = String::new();
+        Self::visit_visible_text(root, &EXCLUDED, true, &|_| false, &mut |fragment| {
+            out.push_str(fragment.unwrap_or(" "));
+            true
+        });
+        normalize_whitespace(&out)
     }
     pub fn main_text(&self) -> String {
         static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {

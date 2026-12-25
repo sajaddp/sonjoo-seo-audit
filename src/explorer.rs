@@ -49,8 +49,18 @@ impl<'a> Source<'a> {
     pub(crate) fn archived(
         input: impl std::io::Read,
         links: bool,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<Source<'static>>> {
-        history::archived(input, links)
+        struct Checked<'a, R>(R, &'a dyn Fn() -> bool);
+        impl<R: std::io::Read> std::io::Read for Checked<'_, R> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if (self.1)() {
+                    return Err(std::io::Error::other("Inventory read cancelled."));
+                }
+                self.0.read(buf)
+            }
+        }
+        history::archived(Checked(input, cancelled), links)
     }
     pub(crate) fn budget(&self) -> crate::resource::MemoryBudget {
         match &self.rows {
@@ -802,27 +812,32 @@ fn media_type(value: &str) -> Option<&str> {
 }
 
 fn analysis_text(page: &Context) -> Value {
-    let mut body = page.normalized_body_text(true);
+    let mut body = page
+        .first("body")
+        .map(Context::analysis_sample)
+        .unwrap_or_default();
     let clipped = body.len() > 16384;
     if clipped {
         body.truncate(body.floor_char_boundary(16384));
     }
-    let nodes = page.select("h1,h2,h3,h4,h5,h6");
-    let mut limited = nodes.len() > 64;
-    let headings: Vec<_> = nodes
+    let mut limited = false;
+    let headings: Vec<_> = page
+        .select("h1,h2,h3,h4,h5,h6")
         .into_iter()
-        .take(64)
-        .map(|node| {
-            let text = crate::context::trimmed_text(node);
-            limited |= text.chars().nth(256).is_some();
-            compact_text(&text, 256)
+        .map(Context::analysis_sample)
+        .filter(|text| !text.is_empty())
+        .take(65)
+        .enumerate()
+        .filter_map(|(i, text)| {
+            limited |= i == 64 || text.chars().nth(256).is_some();
+            (i < 64).then(|| compact_text(&text, 256))
         })
         .collect();
     let topics = topics::rank(
         &page.main_text_with_block_boundaries(),
         &page.attr("html", "lang").unwrap_or_default(),
     );
-    json!({"topics":topics,"jsonLd":history::schema_sample(page),"body":body,"bodyMethod":"blocks","bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
+    json!({"topics":topics,"jsonLd":history::schema_sample(page),"body":body,"bodyMethod":"visible-blocks","bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
         "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 

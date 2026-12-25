@@ -814,3 +814,24 @@ button.investigation-filter-tag:not(.icon-button) {
 .tool-panel [role="status"]:empty { display: none; }
 .campaign-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 .distribution-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; }
+
+.content-evidence th { overflow-wrap: normal; }
+.content-evidence td { overflow-wrap: normal; }
+.content-evidence td:first-child { min-width: 10rem; overflow-wrap: anywhere; }
+.content-evidence td:last-child { min-width: 14rem; overflow-wrap: anywhere; }
+.content-evidence .evidence-label { display: none; }
+@media (max-width: 920px) {
+  .content-evidence thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .content-evidence :is(table, tbody, tr) { display: block; }
+  .content-evidence tr { padding-block: 10px; border-top: 1px solid var(--line); }
+  .content-evidence tr td {
+    display: grid;
+    grid-template-columns: 38% minmax(0, 1fr);
+    gap: 6px;
+    min-width: 0;
+    padding: 3px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .content-evidence .evidence-label { display: block; color: var(--muted); font-weight: 600; }
+}
