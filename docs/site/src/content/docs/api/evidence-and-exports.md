@@ -141,6 +141,7 @@ Use authenticated `POST /api/measurements` with a JSON body. Run one action per 
 | Action | Setup and scope |
 | --- | --- |
 | `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. The session is separate from Search Console. |
+| `prompt` | [Optional content review](../../features/dashboard-reports/#review-page-content-with-an-optional-model) requires explicit enablement, selected page samples and a bounded plan. External models require per-batch consent. Preview without model access by adding `promptSource=body&limit=10` or `promptSource=extract:NAME&limit=10` to the filtered crawl inventory route. |
 | `backlinks` | Set `SONJOO_MAJESTIC_KEY`. Majestic Fresh receives up to 50 reviewed public `urls` and charges API units. Review the returned URL metrics before importing. You can also import provider CSV files offline. |
 | `rank` | Set `SONJOO_SERPAPI_KEY`. Each check sends a `keyword`, `location` and `device` to SerpApi. Sonjoo matches the host of `url` against the first organic results page. A site outside that range has no known position. |
 | `psi` | Enable PageSpeed Insights and set `SONJOO_PSI_API_KEY`. Google receives the full public URL, including its query. Requests consume quota. |

@@ -75,6 +75,46 @@ try {
   };
   await navigate();
   await matchResult('Showing 1–25 of 68 URLs');
+  // Filtered samples are local until an explicit, per-batch submission.
+  const review = main.locator('#ai-content-review');
+  const sent = [];
+  await page.route('**/api/measurements', async route => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    await route.fulfill({ json: { plan: body.plan, presetVersion: 1, reservedTokens: 2000, reservedCents: 2,
+      results: [{ ...body.pages[0], observations: [{ id: 1, answer: '<img src=x onerror=alert(1)>', state: 'review' }] }] } });
+  });
+  await review.locator('summary').first().click();
+  const enabled = review.getByLabel('Enable AI review');
+  const submit = review.getByText('Review selected pages');
+  assert(await submit.isHidden());
+  await enabled.check();
+  await review.getByText('Preview filtered pages').click();
+  await review.locator('input[type=checkbox]:enabled').nth(1).check();
+  await review.getByLabel('Provider').selectOption('openai');
+  await review.getByLabel('Model', { exact: true }).fill('example');
+  await review.getByLabel('USD per million tokens').fill('12');
+  await review.getByLabel('Search intent').fill('What does the visitor need?');
+  const consent = review.getByLabel('I authorize');
+  assert(await submit.isDisabled());
+  await consent.check();
+  await review.getByLabel('Token budget').fill('26000');
+  assert(!await consent.isChecked());
+  assert.equal(sent.length, 0);
+  await consent.check();
+  await submit.click();
+  await review.getByText('Needs human review').waitFor();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].plan.questions[0], 'What does the visitor need?');
+  assert.equal(sent[0].pages.length, 1);
+  assert.equal(sent[0].pages[0].source, 'body');
+  assert.equal(sent[0].consent, 'openai/example');
+  assert.equal(await review.locator('img').count(), 0);
+  assert(await review.getByText('<img src=x onerror=alert(1)>').isVisible());
+  assert(!await consent.isChecked());
+  await enabled.uncheck();
+  await review.locator('summary').first().click();
+  await page.unroute('**/api/measurements');
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
   await analytics.click();
   const ga = analytics.locator('..').locator('form');

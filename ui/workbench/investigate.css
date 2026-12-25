@@ -835,3 +835,11 @@ button.investigation-filter-tag:not(.icon-button) {
   }
   .content-evidence .evidence-label { display: block; color: var(--muted); font-weight: 600; }
 }
+
+.prompt-review { overflow-wrap: anywhere; }
+.prompt-review fieldset { margin: 0; padding: 0; border: 0; }
+.prompt-review legend { font-weight: 650; }
+.prompt-review summary { cursor: pointer; color: var(--accent-strong); }
+.prompt-review blockquote { margin: 6px 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--line); }
+.prompt-questions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 12px; }
+.prompt-questions textarea { resize: vertical; }

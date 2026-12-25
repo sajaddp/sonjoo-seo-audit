@@ -19,6 +19,7 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
             "rank" => rankings(&input),
             "local-check" => crate::browser::lighthouse::run(None, cancel),
             "local" => local(&input, &app.store, cancel),
+            "prompt" => prompts::review(input, &cancel),
             "psi" => pagespeed(&input, &app.store),
             _ => bail!("Choose a measurement."),
         }
@@ -31,7 +32,7 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
     }
 }
 
-fn response(request: reqwest::blocking::RequestBuilder) -> Result<Value> {
+pub(super) fn response(request: reqwest::blocking::RequestBuilder) -> Result<Value> {
     let reply = request
         .send()
         .ok()

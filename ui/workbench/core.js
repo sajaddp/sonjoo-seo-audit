@@ -266,9 +266,9 @@ export function affectedReach(fix) {
     return `Site-wide · ${affected} · ${checked}`;
   }
   const destinations = destinationCounts(fix);
-  const pages = counted(fix.affectedUrls, sharedTarget(fix) || destinations ? t('referring page') : t('observed URL'));
+  const pages = counted(fix.affectedUrls, sharedTarget(fix) || destinations ? 'referring page' : 'observed URL');
   if (!destinations) return pages;
-  return counted(destinations.observed, t('broken destination')) + (destinations.sampled ? ' in sample' : '') + ' · ' + pages;
+  return counted(destinations.observed, 'broken destination') + (destinations.sampled ? ' in sample' : '') + ' · ' + pages;
 }
 
 export function sharedDestination(fix) {

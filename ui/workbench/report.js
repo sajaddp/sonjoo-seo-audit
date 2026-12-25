@@ -137,7 +137,7 @@ function brandingDialog(context, restoreFocus) {
     ['advisory', 'E-E-A-T and GEO evidence']].map(([value, name]) =>
     el('label', {}, el('input', { type: 'checkbox', name: 'sections', value, checked: true }), name));
   const preview = el('button', { type: 'submit' }, t('Preview PDF'));
-  const openPreview = el('a', { target: '_blank', rel: 'noopener', hidden: true }, 'Open PDF preview');
+  const openPreview = el('a', { target: '_blank', rel: 'noopener', hidden: true }, t('Open PDF preview'));
   function clearPreview() {
     if (openPreview.href) URL.revokeObjectURL(openPreview.href);
     openPreview.removeAttribute('href');
@@ -146,16 +146,16 @@ function brandingDialog(context, restoreFocus) {
   }
   const field = (label, input) => el('div', { class: 'field' }, el('label', { for: input.id }, label), input);
   const form = el('form', { class: 'report-branding-form' },
-    field('Agency name', agency), field('Client name', client), field('Agency logo', logo),
-    el('p', { id: 'pdf-logo-hint', class: 'muted' }, 'PNG, up to 256 KB. Branding applies to this download.'),
-    el('label', { class: 'pdf-choice' }, whiteLabel, 'White label · Remove Sonjoo branding'),
-    el('fieldset', { class: 'pdf-sections' }, el('legend', {}, 'Include in the PDF'), sections,
+    field(t('Agency name'), agency), field(t('Client name'), client), field(t('Agency logo'), logo),
+    el('p', { id: 'pdf-logo-hint', class: 'muted' }, t('PNG, up to 256 KB. Branding applies to this download.')),
+    el('label', { class: 'pdf-choice' }, whiteLabel, t('White label · Remove Sonjoo branding')),
+    el('fieldset', { class: 'pdf-sections' }, el('legend', {}, t('Include in the PDF')), sections,
       [['coverage', t('Rule coverage')], ['outcomes', t('Check outcomes')]].map(([key, title]) =>
         el('div', { class: 'pdf-distribution' }, el('span', {}, title),
           ['Chart', 'Table'].map(part => el('label', {}, el('input', {
             type: 'checkbox', name: 'sections', value: key + part, 'aria-label': title + ' ' + t(part),
           }), t(part))))),
-      el('p', { class: 'muted' }, 'Summary, scope and score limits are always included. Sections without data are omitted.')),
+      el('p', { class: 'muted' }, t('Summary, scope and score limits are always included. Sections without data are omitted.'))),
     feedback, openPreview, el('div', { class: 'row' }, download, preview, close));
   const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },
     el('h2', { id: 'report-branding-title' }, 'Brand the PDF report'), form);
@@ -711,7 +711,7 @@ function reportSummary(host, context, entries, fixes) {
   const failures = recordedOutcomeCount(result, 'measured', 'fail');
   const warnings = recordedOutcomeCount(result, 'measured', 'warn');
   const attempted = result.coverage?.attempted;
-  const metrics = [[t('Pages checked'), [pages ?? '—', Number.isFinite(attempted) && el('small', {}, `${attempted} attempted`)]]];
+  const metrics = [[t('Pages checked'), [pages ?? '—', Number.isFinite(attempted) && el('small', {}, persian ? `${attempted} درخواست` : `${attempted} attempted`)]]];
   for (const [label, outcome, scored] of [[t('Failed rules'), 'fail', failures], [t('Rules with warnings'), 'warn', warnings]]) {
     const total = count(outcome);
     const diagnostic = recordedOutcomeCount(result, 'diagnostic', outcome);
@@ -774,7 +774,7 @@ function reportSummary(host, context, entries, fixes) {
   }
   if (reliability?.state) {
     const qualifier = {
-      incomplete: withheld ? 'The available evidence cannot support an overall headline score.'
+      incomplete: withheld ? t('The available evidence cannot support an overall headline score.')
         : lowerScore != null ? 'The summary shows the minimum score supported by this audit. Missing measurements may raise it.'
         : 'Unresolved measurements may change the final result.',
       unavailable: 'A score could not be calculated from the available evidence.',
@@ -788,17 +788,17 @@ function reportSummary(host, context, entries, fixes) {
       reliability.crawlScopeLimited === true
         ? el('p', { class: 'muted' }, 'Coverage is limited to the recorded crawl.') : null,
       descriptionList([
-        ['Pages measured for scoring', reliability.measuredPages],
-        ['Pages with verified eligibility blockers', reliability.blockedPages],
-        ['Pages missing required measurements', reliability.unmeasuredPages],
-        ['Pages with unknown applicability', reliability.unknownApplicabilityPages],
-        ['Pages outside scoring scope', reliability.notApplicablePages],
-        ['Measured category weight', reliability.measuredCategoryWeight],
-        ['Applicable category weight', reliability.applicableCategoryWeight],
-        ['Nominal category weight', reliability.nominalCategoryWeight],
-        ['Provisional measured subset', provisional && Number.isFinite(score) ? `${score} / 100` : null],
+        [t('Pages measured for scoring'), reliability.measuredPages],
+        [t('Pages with verified eligibility blockers'), reliability.blockedPages],
+        [t('Pages missing required measurements'), reliability.unmeasuredPages],
+        [t('Pages with unknown applicability'), reliability.unknownApplicabilityPages],
+        [t('Pages outside scoring scope'), reliability.notApplicablePages],
+        [t('Measured category weight'), reliability.measuredCategoryWeight],
+        [t('Applicable category weight'), reliability.applicableCategoryWeight],
+        [t('Nominal category weight'), reliability.nominalCategoryWeight],
+        [t('Provisional measured subset'), provisional && Number.isFinite(score) ? `${score} / 100` : null],
       ], 'report-small-facts'),
-      categoryCoverage.length ? disclosure('Coverage by category', descriptionList(categoryCoverage, 'report-small-facts')) : null));
+      categoryCoverage.length ? disclosure(t('Coverage by category'), descriptionList(categoryCoverage, 'report-small-facts')) : null));
   }
   const focusAreas = result.reportSummary?.focusAreas ?? [];
   if (focusAreas.length) {
@@ -826,7 +826,7 @@ function reportSummary(host, context, entries, fixes) {
   const rendering = run.renderingProfile;
   const categories = (run.categories ?? []).map((id) => context.categoryNames.get(id) ?? id).join(', ');
   const setup = descriptionList([
-    [t('Scope'), scope === 'sitemap' ? t('XML sitemap') : scope === 'list' ? t('URL list') : typeof run.crawl === 'boolean' ? run.crawl ? 'Linked pages' : t('Single page') : null],
+    [t('Scope'), scope === 'sitemap' ? t('XML sitemap') : scope === 'list' ? t('URL list') : typeof run.crawl === 'boolean' ? run.crawl ? t('Linked pages') : t('Single page') : null],
     [t('Crawl profile'), run.siteProfile?.name],
     [t('Page limit'), run.crawl ? run.maxPages : null], ['Request timeout', run.timeout ? `${run.timeout} ms` : null],
     [t('Crawl depth limit'), run.crawl && Number.isInteger(run.maxDepth) ? run.maxDepth : null],
@@ -861,7 +861,7 @@ function reportSummary(host, context, entries, fixes) {
   }
   if (!context.retained) host.append(historyPanel(context));
   if (!context.retained && safeAddress(result.url)) host.append(rankHistory(result.url));
-  if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
+  if (setup.childElementCount) host.append(disclosure(t('Audit setup'), setup));
   const simulation = result.extras?.crawl?.robotsSimulation;
   if (simulation) {
     const policy = (name, text, group) => el('section', {}, el('h4', {}, name + ' · group ' + (group ?? 'unknown')),
@@ -889,7 +889,7 @@ function reportSummary(host, context, entries, fixes) {
         value.fail_ci && 'Required in CI',
       ].filter(Boolean).join(' · ')]),
     ], 'report-small-facts');
-    host.append(disclosure('Recorded rule and CI settings', settings));
+    host.append(disclosure(t('Recorded rule and CI settings'), settings));
   }
   const membership = result.extras?.crawl?.sitemapAudit;
   if (membership) {
@@ -1569,7 +1569,9 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     items.replaceChildren();
     const label = fixQueue ? fixes.some(needsReview) ? 'issues' : 'fixes' : 'rules';
     const noun = matching.length === 1 ? label === 'issues' ? 'issue' : 'fix' : label;
-    count.textContent = matching.length > pageSize
+    const visible = persian && matching.length > pageSize ? `${offset + 1}–${offset + showing.length} از ` : '';
+    count.textContent = persian ? visible + matching.length + (fixQueue ? ' مورد اولویت‌دار' : ` از ${entries.length} قاعده`)
+      : matching.length > pageSize
       ? `${offset + 1}–${offset + showing.length} of ${matching.length} ${label}`
       : fixQueue ? `${matching.length} prioritized ${noun}`
         : `${matching.length} of ${entries.length} rules shown`;

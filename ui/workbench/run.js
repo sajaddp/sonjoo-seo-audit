@@ -770,7 +770,7 @@ export function renderSetup(main, { url, welcome = false }) {
   }
 }
 
-const preparingReport = t('Preparing the report…');
+const preparingReport = 'Preparing the report…';
 
 function resourceLines(sample) {
   if (!sample) return [];
@@ -807,7 +807,7 @@ function displayProgress(run) {
 
 const terminal = {
   complete: [t('Audit complete'), t('Report ready')],
-  cancelled: [t('Audit cancelled'), 'Cancelled'],
+  cancelled: [t('Audit cancelled'), t('Cancelled')],
   error: [t('Audit failed'), t('Failed')],
 };
 const validationTerminal = {
@@ -926,7 +926,7 @@ export function renderActivity(main, { url }) {
       address.hidden = !run.url;
       address.replaceChildren(siteMark(run.url), el('bdi', {}, run.url));
     }
-    if (message.textContent !== messageText) message.textContent = messageText;
+    if (message.textContent !== t(messageText)) message.textContent = t(messageText);
     const lines = resourceLines(run.resources);
     resources.hidden = !lines.length;
     resources.replaceChildren(...lines.map(line => el('p', {}, line)));
@@ -964,7 +964,7 @@ export function renderActivity(main, { url }) {
     const collecting = run.phase === 'crawling';
     const total = run.pages?.total ?? 0;
     const completed = run.pages?.completed ?? 0;
-    const cancelling = cancellation || run.activity?.startsWith(t('Cancelling'));
+    const cancelling = cancellation || run.activity?.startsWith('Cancelling');
     meter.hidden = !active || collecting || cancelling || !(total > 0 && (completed > 0 || run.lastCheckedCategory));
     scan.hidden = !active || !meter.hidden;
     scan.classList.toggle('is-cancelling', !!cancelling);
@@ -1000,7 +1000,7 @@ export function renderActivity(main, { url }) {
       setMessage(feedback, '');
       if (losingCancel) reopen.focus();
     } else if (previous?.runId !== run.runId) setMessage(feedback, '');
-    cancel.disabled = cancellation || run.activity?.startsWith(t('Cancelling'));
+    cancel.disabled = cancellation || run.activity?.startsWith('Cancelling');
     cancel.textContent = cancel.disabled ? t('Cancelling…') : (validation ? t('Cancel validation') : t('Cancel audit'));
 
     const recent = run.recentRules?.slice(-10).reverse() ?? [];

@@ -71,7 +71,7 @@ export function performancePanel(context, selection, urlLink) {
     const groups = new Map();
     const [label, good, poor] = metrics[key];
     for (const row of records) {
-      const label = row.state || (row.error
+      const label = t(row.state) || (row.error
         ? t('Unavailable')
         : row.unavailableRequests
           ? 'Partial local run'
@@ -96,7 +96,7 @@ export function performancePanel(context, selection, urlLink) {
             r.unavailableRequests ? 'Partial local run · ' + counted(r.unavailableRequests, 'unavailable request')
               : r.scope || sources[r.source],
             r.state ? '—' : (r.at || t('Unknown')) + ' · ' + (r.version || 'Version unavailable'),
-            r.state || r.error || el('details', {}, el('summary', {}, 'Evidence'), el('pre', {}, JSON.stringify(r, null, 2))),
+            t(r.state) || r.error || el('details', {}, el('summary', {}, 'Evidence'), el('pre', {}, JSON.stringify(r, null, 2))),
           ]),
           { label: metrics[key][0] }
         )
@@ -202,7 +202,7 @@ export function performancePanel(context, selection, urlLink) {
     controller = new AbortController();
     const { signal } = controller;
     const batch = targets.map(({url}) => ({
-      url, source: source.value, device: source.value === 'browser' ? 'Recorded profile' : device.value, state: t('Pending')
+      url, source: source.value, device: source.value === 'browser' ? 'Recorded profile' : device.value, state: 'Pending'
     }));
     records = batch;
     draw();

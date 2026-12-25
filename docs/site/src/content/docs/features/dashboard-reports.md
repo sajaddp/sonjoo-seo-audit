@@ -213,6 +213,20 @@ Declare only languages sharing the model’s vector space. Sonjoo matches the pr
 
 Topics use the nearest qualifying seed in URL order. A page below the threshold starts a new topic. Focus compares each page with the normalized mean of the selected page vectors. It needs at least two usable vectors and a nonzero mean. Narrow the selection when it exceeds 64 topics, two million input words for embeddings or two million phrase occurrences. Frequency, topic and focus results are diagnostics. They do not establish duplication or affect the score.
 
+### Review page content with an optional model
+
+1. Enable **Save text for content analysis** before crawling, or configure a named **Custom extraction**. In the report, filter **Pages** and open **AI content review**. It starts off.
+2. Enable the review and select **Visible body sample** or enter the exact extraction name. **Preview filtered pages** reads the local report. Inspect the samples and check the pages to send. Changing the filters, input or preview page clears the selection. Missing values cannot be submitted.
+3. Edit the four questions about intent, directness, specificity and the next action. Clear any question to omit it. For your own prompt, replace the first question and clear the others.
+4. Choose a provider and enter a model ID. For local use, start Ollama on this computer with cloud features disabled and choose an installed local model. Sonjoo uses the loopback address on port 11434. It does not install models.
+5. Set the request and token limits, then choose **Review selected pages**. Download the JSON before leaving or running another review. It includes the questions, preset version, model, input source, URL, truncation status and observations. It can contain private excerpts.
+
+For external processing, set the corresponding environment variable before launching Sonjoo. OpenAI uses `SONJOO_OPENAI_API_KEY`, Gemini uses `SONJOO_GEMINI_API_KEY`, and Anthropic uses `SONJOO_ANTHROPIC_API_KEY`. Never paste a key into a question. Enter the higher of the model's input and output prices in whole US dollars per million tokens, rounded up, and a spending limit in US cents. Confirm the destination for each batch. Selected text and questions can contain personal data, URLs and secrets. Review them before consenting.
+
+Each batch accepts up to ten pages, one request per page, with up to 4,096 UTF-8 bytes per sample and 1,024 output tokens per page. Before sending, Sonjoo reserves one token per byte of instructions and serialized input plus 256 tokens for framing and the full output allowance. The estimate uses your price and rounds up to whole cents. Provider billing and tokenization can differ. Cancellation stops further requests but cannot recall a sample already sent.
+
+Observations never affect scores or validation. Verify each quote and interpretation. Conflicting evidence and supported answers based on truncated samples need human review. Insufficient evidence and inapplicable questions are separate outcomes. Empty or malformed answers and invented quotations remain unassessed.
+
 ### Import local URL evidence
 
 In a saved crawl report, open **Pages → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.

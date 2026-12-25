@@ -1,4 +1,5 @@
-import { t } from './locale.js';
+import { promptReview } from './prompts.js';
+import { persian, t } from './locale.js';
 import { performancePanel } from './performance.js';
 import { redirectPanel } from './redirects.js';
 import { analyticsPanel, backlinkLookup, disavowEditor } from './enrichment.js';
@@ -26,8 +27,8 @@ const discoveryMeasurements = {
   'robots-blocked': 'Blocked by robots.txt',
   nofollow: 'Only discovered through nofollow links',
 };
-const canonicalStates = { self: 'Self-referencing', other: 'Points elsewhere', missing: 'Missing', unmeasured: 'Unmeasured' };
-const metadataStates = { present: 'Present', missing: 'Missing', unmeasured: 'Unmeasured' };
+const canonicalStates = { self: 'Self-referencing', other: 'Points elsewhere', missing: 'Missing', unmeasured: t('Unmeasured') };
+const metadataStates = { present: 'Present', missing: 'Missing', unmeasured: t('Unmeasured') };
 const pageSizes = [25, 50, 100];
 const pageSizeKey = 'sonjoo.inventory.page-size';
 
@@ -395,8 +396,8 @@ function socialMetadata(context, selection, remember) {
       });
       results.append(table(data.columns, rows, { label: t('Social meta tags') }),
         el('div', { class: 'investigation-filter-actions' },
-          button('Previous URLs', () => load(offset - limit), { disabled: !offset }),
-          button('Next URLs', () => load(end), { disabled: end >= data.total }),
+          button(t('Previous URLs'), () => load(offset - limit), { disabled: !offset }),
+          button(t('Next URLs'), () => load(end), { disabled: end >= data.total }),
           el('a', { class: 'investigation-download', href: endpoint + '?' + query }, 'Download all matching tags CSV')));
     } catch (error) {
       if (active === request && !request.signal.aborted) status.textContent = error.message;
@@ -631,7 +632,7 @@ export function renderInventory(host, context) {
     'Discovery and links': [
       ['Discovery source', source],
       ['Discovery measurement', select('measurement', 'crawl-measurement', 'Any outcome', {
-        ...discoveryMeasurements, unmeasured: 'Unmeasured',
+        ...discoveryMeasurements, unmeasured: t('Unmeasured'),
       })],
       ['Max. scheduling depth', numberFilter('maxDepth', 'crawl-max-depth')],
       ['Min. inlinking pages', numberFilter('minInlinks', 'crawl-min-inlinks')],
@@ -668,9 +669,9 @@ export function renderInventory(host, context) {
   const notice = el('p', { id: 'crawl-notice', class: 'investigation-result-status', role: 'status' });
   const retry = button('Retry loading URLs', null, { id: 'crawl-retry', hidden: true });
   const rowsArea = el('div', { id: 'crawl-table-wrap', class: 'investigation-table' });
-  const previous = button('Previous URLs', () => changePage(offset - limit),
+  const previous = button(t('Previous URLs'), () => changePage(offset - limit),
     { id: 'crawl-previous', disabled: true });
-  const next = button('Next URLs', () => changePage(offset + limit),
+  const next = button(t('Next URLs'), () => changePage(offset + limit),
     { id: 'crawl-next', disabled: true });
   const sizeSelect = el('select', { id: 'crawl-rows-per-page', onchange: () => changeSize() }, options(pageSizes.map((size) => [size, size])));
   const pageNumber = el('input', { id: 'crawl-page-number', type: 'number', min: 1, step: 1, inputmode: 'numeric' });
@@ -722,6 +723,7 @@ export function renderInventory(host, context) {
   const toolbar = el('div', { class: 'inventory-controls-bar' }, searchForm,
     el('div', { class: 'inventory-actions' }, filterToggle, grid.controls));
   const insights = selectionEvidence(endpoint, () => applied);
+  const prompts = promptReview(endpoint, () => applied);
   const social = socialMetadata(context, () => applied, rememberList);
   const related = el('div', { class: 'inventory-links' });
   if (!context.retained) related.append(el('a', { href: '#crawl-comparison' }, icon('compare', 16), t('Compare crawl URLs')));
@@ -730,6 +732,7 @@ export function renderInventory(host, context) {
   crawlHeading.append(related);
   const charts = distributions(endpoint, () => applied, inventoryUrl);
   const utilities = el('div', { class: 'inventory-tools' }, insights.root, social.root);
+  utilities.append(disclosure(t('AI content review'), prompts.form, { id: 'ai-content-review' }));
   utilities.append(redirectPanel(endpoint,()=>applied,context.result.url || context.audit?.startUrl || location.origin));
   if (!context.retained) utilities.append(performancePanel(context,()=>applied,inventoryUrl));
   if (!context.retained) utilities.append(analyticsPanel(endpoint, () => applied, inventoryUrl));
@@ -923,7 +926,7 @@ export function renderInventory(host, context) {
       titleState: (value) => `Title · ${metadataStates[value]}`,
       descriptionState: (value) => `Meta description · ${metadataStates[value]}`,
       h1State: (value) => `H1 · ${metadataStates[value]}`,
-      measurement: (value) => discoveryMeasurements[value] ?? 'Unmeasured',
+      measurement: (value) => discoveryMeasurements[value] ?? t('Unmeasured'),
       contentType: (value) => `Content type contains ${value}`,
       maxDepth: (value) => `Crawl scheduling depth ≤ ${value}`,
       minInlinks: (value) => `Inlinking pages ≥ ${value}`,
@@ -958,14 +961,14 @@ export function renderInventory(host, context) {
     if (rows.length) empty?.remove();
     else {
       const message = [...applied.keys()].some((key) => key !== 'sort' && key !== 'order')
-        ? 'No URLs match this search and filters.' : 'No URLs were recorded for this crawl.';
+        ? t('No URLs match this search and filters.') : t('No URLs were recorded for this crawl.');
       if (empty) empty.textContent = message;
       else rowsArea.append(el('p', { class: 'inventory-empty investigation-empty' }, message));
     }
     const end = offset + rows.length;
     const first = offset + 1;
     const range = first === end ? quantity(first) : `${quantity(first)}–${quantity(end)}`;
-    notice.textContent = total ? `Showing ${range} of ${quantity(total)} ${total === 1 ? 'URL' : t('URLs')}` : '0 URLs';
+    notice.textContent = persian ? (total ? `نمایش ${range} از ${quantity(total)} نشانی` : '۰ نشانی') : total ? `Showing ${range} of ${quantity(total)} ${total === 1 ? 'URL' : t('URLs')}` : '0 URLs';
     membership.hidden = data.population == null || ![...applied.keys()].some((key) => key !== 'sort' && key !== 'order');
     membership.textContent = membership.hidden ? '' :
       quantity(total) + ' of ' + quantity(data.population) + ' inventory URLs selected, ' + quantity(data.measured) + ' measured';
@@ -1032,16 +1035,16 @@ export function renderInventory(host, context) {
       if (listController !== controller) return;
       if (total == null) {
         coverage = data.coverage;
-        const scope = { sitemap: t('XML sitemap'), list: 'Submitted URLs', linked: 'Linked pages' }[data.scope?.mode] ?? t('Unknown');
+        const scope = { sitemap: t('XML sitemap'), list: 'Submitted URLs', linked: t('Linked pages') }[data.scope?.mode] ?? t('Unknown');
         source.append(...options(items(data.sources).map((value) => [value, discoveryNames[value] ?? value])));
         source.value = query.get('source') ?? '';
         dimensions.replaceChildren(definitionList([
-          ['Crawl scope', scope],
+          [t('Crawl scope'), scope],
           [t('Pages checked'), quantity(coverage?.measured)],
-          ['Pages attempted', quantity(coverage?.attempted)],
-          ['In-scope pages not fetched', quantity(coverage?.notFetched)],
+          [t('Pages attempted'), quantity(coverage?.attempted)],
+          [t('In-scope pages not fetched'), quantity(coverage?.notFetched)],
         ], 'investigation-scope-values'), el('p', { class: 'muted investigation-coverage-note' },
-          'The URL inventory can include discovered URLs outside the checked scope.'));
+          t('The URL inventory can include discovered URLs outside the checked scope.')));
         if (coverage?.resourceMismatches?.length) {
           dimensions.append(el('details', {}, el('summary', {}, 'Resource MIME mismatches'),
             el('p', { class: 'muted' }, 'Crawl sample of up to 24 resources and five referring paths each. Resources with hidden queries are excluded.'),
@@ -1061,7 +1064,7 @@ export function renderInventory(host, context) {
           if (discovery.javascript.pagesUnmeasured > 0) {
             notes.push(`JavaScript discovery was unavailable on ${quantity(discovery.javascript.pagesUnmeasured)} eligible pages.`);
           }
-          discoveryCoverage.replaceChildren(table(['Discovery coverage', 'Eligible', 'Measured', 'Unmeasured'],
+          discoveryCoverage.replaceChildren(table([t('Discovery coverage'), t('Eligible'), 'Measured', t('Unmeasured')],
             rows.map(([name, counts]) => [name, quantity(counts?.eligible), quantity(counts?.measured), quantity(counts?.unmeasured)]),
             { label: 'URL discovery coverage' }),
             ...notes.map((note) => el('p', { class: 'muted investigation-coverage-note' }, note)));
@@ -1086,6 +1089,7 @@ export function renderInventory(host, context) {
       markSelected();
       if (changed) {
         insights.refresh();
+        prompts.reset();
         if (!savedSocial) social.refresh();
         context.crawlSelection = applied;
         context.refreshComparison?.();
@@ -1337,7 +1341,7 @@ function profileDifferences(settings) {
 function coverageComparison(before, after) {
   return table(['Crawl coverage', t('Previous'), 'Current'], [
     [t('Pages checked'), quantity(before?.measured), quantity(after?.measured)],
-    ['Pages attempted', quantity(before?.attempted), quantity(after?.attempted)],
+    [t('Pages attempted'), quantity(before?.attempted), quantity(after?.attempted)],
     [t('Not fetched'), quantity(before?.notFetched), quantity(after?.notFetched)],
   ], { label: 'Crawl coverage comparison' });
 }

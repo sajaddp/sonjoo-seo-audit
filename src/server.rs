@@ -1,5 +1,6 @@
 //! Loopback-only audit dashboard and HTTP API.
 mod crux;
+mod prompts;
 mod providers;
 use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
@@ -1743,7 +1744,15 @@ fn inventory_window(
         Err(error) => return *error,
     };
     let mut retained = crate::resource::OwnedDocument::new(budget);
-    match selection.listing(offset, limit, &mut retained, scan) {
+    let preview = field(query, "promptSource");
+    if preview.is_some_and(|s| limit > 10 || (s != "body" && !s.starts_with("extract:"))) {
+        return option_error("Preview up to ten pages from body text or a named extraction.");
+    }
+    let project = |row: &Value| match preview {
+        Some(source) => prompts::preview(row, source),
+        None => crate::explorer::inventory_listing_row(row),
+    };
+    match selection.listing(offset, limit, &mut retained, project, scan) {
         Ok(Some(value)) => good(value),
         Ok(None) => crawl_unavailable(),
         Err(error) => fail(
@@ -2892,6 +2901,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/architecture-graph.js" => {
             (include_bytes!("../ui/workbench/architecture-graph.js"), JS)
         }
+        "/workbench/prompts.js" => (include_bytes!("../ui/workbench/prompts.js"), JS),
         "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
         "/workbench/extraction-results.js" => {
             (include_bytes!("../ui/workbench/extraction-results.js"), JS)

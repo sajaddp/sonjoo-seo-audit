@@ -127,7 +127,7 @@ export function matchTarget(value, target) {
   const wanted = tokens(target);
   if (!wanted.length || !words.length) return 'Missing input';
   if (words.some((_, index) => wanted.every((part,i) => words[index+i] === part))) return 'Full phrase';
-  return wanted.some(word => words.includes(word)) ? t('Partial') : 'Absent';
+  return wanted.some(word => words.includes(word)) ? 'Partial' : 'Absent';
 }
 
 function projectNotes(domain, url, status) {
@@ -178,7 +178,7 @@ export function targetEditor(row, context) {
     if (!input.value.trim()) return;
     for (const [label,value] of [[t('Title'),row.title],[t('Meta description'),row.metaDescription],['H1',row.h1],['Path',path]]) {
       const match = label === 'Path' && path === '/' ? 'Homepage without a slug' : matchTarget(value,input.value);
-      result.append(el('p', {}, el('strong', {}, label + ' · ' + match), ' ', el('bdi', {}, value || '—')));
+      result.append(el('p', {}, el('strong', {}, label + ' · ' + t(match)), ' ', el('bdi', {}, value || '—')));
     }
   }
   const notes = projectNotes(domain, url.href, status);
@@ -224,10 +224,10 @@ export function checklist(domain) {
     notes.save(items);
   }
   function add(topic, title) {
-    items.push({topic,title,state:t('Pending'),priority:'Normal',reference:'',notes:''});
+    items.push({topic,title,state:'Pending',priority:'Normal',reference:'',notes:''});
   }
   function draw(activeTask, activeField) {
-    summary.textContent = 'Manual review · ' + progress(items);
+    summary.textContent = t('Manual review') + ' · ' + progress(items);
     task.disabled = addTask.disabled = items.length >= 500;
     limit.hidden = !task.disabled;
     body.replaceChildren();
@@ -235,14 +235,14 @@ export function checklist(domain) {
       add('Editorial','Verify authorship and factual claims');
       add('Editorial','Check the main search intent');
       add('Usability','Try the main conversion on mobile');
-      add(t('Accessibility'),'Complete the main task using only the keyboard');
+      add('Accessibility','Complete the main task using only the keyboard');
       save();draw();
     }},'Use starter checklist'));
     for (const topic of new Set(items.map(item=>item.topic))) {
       const tasks = items.filter(t=>t.topic===topic);
       body.append(el('h3',{},topic+' · '+progress(tasks)));
       for (const task of tasks) {
-        const edit = el('details', {class:'stack'},el('summary',{},[task.priority,task.title,task.state].join(' · ')));
+        const edit = el('details', {class:'stack'},el('summary',{},[t(task.priority),task.title,t(task.state)].join(' · ')));
         for (const [name,label,choices] of [['title','Task'],['topic','Topic'],['state',t('Status'),['Pending','Completed','Not applicable']],
           ['priority',t('Priority'),['High','Normal','Low']],['reference','URL or finding ID'],['notes','Review notes']]) {
           const control = choices ? el('select',{},choices.map(c=>el('option',{value:c},t(c)))) : el(name==='notes'?'textarea':'input',{maxlength:2000,dir:'auto'});
@@ -256,12 +256,12 @@ export function checklist(domain) {
             notes.changed();
             clearTimeout(timer);
             timer = setTimeout(save, 350);
-            summary.textContent = 'Manual review · ' + progress(items);
+            summary.textContent = t('Manual review') + ' · ' + progress(items);
           };
           control.onchange = () => {
             if (timer !== undefined) save();
             if (name==='topic' || name==='state') draw(task, name);
-            else edit.firstChild.textContent = [task.priority,task.title,task.state].join(' · ');
+            else edit.firstChild.textContent = [t(task.priority),task.title,t(task.state)].join(' · ');
           };
           edit.append(field(label,control));
         }

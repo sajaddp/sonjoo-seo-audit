@@ -80,7 +80,7 @@ export function renderLogs(main) {
     event.preventDefault();
     run('import');
   } }, el('h2', {}, t('Access logs')),
-  el('p', { class: 'muted' }, 'Place files, ZIPs or folders in ', el('code', {}, '~/.sonjoo/log-input'), ' or the log-input folder of your custom Sonjoo home. Enter one name per line, oldest first.'),
+  el('p', { class: 'muted' }, t('Place files, ZIPs or folders in '), el('code', {}, '~/.sonjoo/log-input'), t(' or the log-input folder of your custom Sonjoo home. Enter one name per line, oldest first.')),
   field(t('Access log filenames'), files),
   el('details', {}, el('summary', {}, t('Log format and resource limits')),
     el('p', { class: 'muted' }, 'If your log omits the site name, enter its domain in Fallback host, for example shop.example.'),
@@ -1053,7 +1053,7 @@ function evidenceViews(project, field, drill, goToImport) {
         el('p', { class: 'muted' }, 'Show private paths to select inventory URLs on this page. Only unambiguous addresses with a known protocol and no hidden query can be audited.'), audit,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Coverage results' }, table),
         el('div', { class: 'row' }, exportPage(data, 'log-coverage.json'), data.next &&
-          el('button', { type: 'button', onclick: () => load(data.next) }, 'Next URLs')));
+          el('button', { type: 'button', onclick: () => load(data.next) }, t('Next URLs'))));
     } catch (error) {
       if (pending.isConnected) output.replaceChildren(el('p', { role: 'alert' }, error.message));
     } finally { submit.disabled = false; }

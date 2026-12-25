@@ -1396,6 +1396,7 @@ impl<'a> InventoryQuery<'a> {
         offset: usize,
         limit: usize,
         retained: &mut crate::resource::OwnedDocument,
+        project: impl Fn(&Value) -> Value,
         scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<Option<Value>>,
     ) -> Result<Option<Value>> {
         let mut selected = Vec::new();
@@ -1431,10 +1432,10 @@ impl<'a> InventoryQuery<'a> {
                 stmt.execute(rusqlite::params![
                     key,
                     text(row, "url"),
-                    serde_json::to_string(&inventory_listing_row(row))?
+                    serde_json::to_string(&project(row))?
                 ])?;
             } else if total >= offset && selected.len() < limit {
-                let item = inventory_listing_row(row);
+                let item = project(row);
                 serde_json::to_writer(&mut *retained, &item)?;
                 selected.push(item);
             }

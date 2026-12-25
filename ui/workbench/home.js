@@ -35,8 +35,9 @@ export async function priorities(host, audit) {
     if (fixes.length) {
       const [first] = fixes;
       const action = fix => href + '#fix-' + encodeURIComponent(fix.ruleId);
+      const advice = persian ? t(issueAdvice(first, first.recommendation)) : first.recommendation;
       const main = el('div', { class: 'stack' }, el('h2', {}, repairName(first)),
-        el('p', { class: 'muted' }, persian ? t(issueAdvice(first, first.recommendation)) : first.recommendation),
+        advice && el('p', { class: 'muted' }, advice),
         el('div', { class: 'row' }, el('a', { href: action(first), class: 'button primary' }, t('Review fix'), icon('arrow', 17)),
           detailLink(href + '#fix-queue', t('All issues'))));
       host.replaceChildren(main, sharedDestination(first) ?? (fixes.length > 1
@@ -115,7 +116,7 @@ function runCard(host, run) {
   }[run.status] : { running: run.source === 'schedule' ? t('Scheduled crawl running') : t('Audit running'),
     complete: run.auditId ? t('Report saved') : expired ? t('Temporary report expired') : t('Temporary report ready'),
     cancelled: t('Audit cancelled'), error: t('Audit failed') }[run.status];
-  const progress = run.activity || (run.pages?.completed ? `${run.pages.completed} pages checked` : t('Starting…'));
+  const progress = t(run.activity) || (run.pages?.completed ? `${run.pages.completed} pages checked` : t('Starting…'));
   host.replaceChildren(...[el('span', { class: `pill ${run.status === 'error' ? 'danger' : running ? 'info' : 'ok'}` }, label ?? t('Audit activity')),
     el('strong', {}, run.url ?? t('Audit')),
     running && el('p', { class: 'muted' }, progress),
