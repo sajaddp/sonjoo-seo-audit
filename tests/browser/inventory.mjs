@@ -182,6 +182,23 @@ try {
   await review.getByText('Preview filtered pages').click();
   await review.locator('input[type=checkbox]:enabled').nth(1).check();
   await review.getByText('Manual model setup').click();
+  await review.getByLabel('Provider').selectOption('lmstudio');
+  await review.getByLabel('Model', { exact: true }).fill('local/model');
+  // Hold the request in the browser until cancellation. No model server is needed.
+  const pending = Promise.withResolvers();
+  await page.route('**/api/measurements', async route => {
+    await pending.promise;
+    await route.abort();
+  }, { times: 1 });
+  try {
+    await Promise.all([page.waitForRequest('**/api/measurements'), submit.click()]);
+    await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await review.getByText('Review cancelled.', { exact: true }).waitFor();
+    assert.equal(await review.locator('.prompt-samples input:checked').count(), 1);
+    assert(await submit.isEnabled());
+  } finally {
+    pending.resolve();
+  }
   await review.getByLabel('Provider').selectOption('openai');
   await review.getByLabel('Model', { exact: true }).fill('example');
   await review.getByLabel('USD per million tokens').fill('12');

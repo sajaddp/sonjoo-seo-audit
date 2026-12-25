@@ -138,13 +138,20 @@ fn completion(provider: Provider, response: &Value) -> (&str, bool) {
             finish == Some(limit) || finish == Some("model_context_window_exceeded"),
         );
     }
-    (
-        response
-            .pointer(text)
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        false,
-    )
+    let content = response
+        .pointer(text)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    // Some local instruction models wrap the entire JSON document in Markdown.
+    // Unwrap only one complete block. The ordinary JSON and quotation checks still apply.
+    if provider == Provider::Lmstudio
+        && let Some((language, body)) = content.trim().split_once('\n')
+        && language.trim_end() == "```json"
+        && let Some(json) = body.strip_suffix("\n```")
+    {
+        return (json, false);
+    }
+    (content, false)
 }
 
 fn local_model(info: &Value) -> bool {
@@ -612,6 +619,38 @@ pub(super) fn review(app: &App, input: Value, cancel: &AtomicBool) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lmstudio_accepts_only_complete_json_with_verbatim_evidence() {
+        let sample = Sample {
+            url: "https://example.test/".into(),
+            source: "body".into(),
+            origin: None,
+            text: "مهلت مرجوعی ۱۴ روز است.".into(),
+            limited: false,
+        };
+        let answer = r#"{"observations":[{"id":1,"answer":"14 days","excerpt":"۱۴ روز","state":"supported"}]}"#;
+        let assess = |content: &str, finish: &str| {
+            let reply = json!({"choices":[{"finish_reason":finish,"message":{"content":content}}]});
+            let (text, truncated) = completion(Provider::Lmstudio, &reply);
+            assert_eq!(truncated, finish == "length");
+            observations(text, &sample, 1)[0]["state"].clone()
+        };
+        let fenced = format!("```json\n{answer}\n```");
+        assert_eq!(assess(answer, "stop"), "supported");
+        assert_eq!(assess(&fenced, "stop"), "supported");
+        assert_eq!(assess(&fenced.replace('\n', "\r\n"), "stop"), "supported");
+        assert_eq!(assess(&fenced, "length"), "unassessed");
+        for invalid in [
+            format!("Here is the result:\n{fenced}"),
+            format!("{fenced}\nExtra text"),
+            format!("{fenced}\n{fenced}"),
+            format!("```json\n{answer}"),
+            fenced.replace("۱۴", "۳۰"),
+        ] {
+            assert_eq!(assess(&invalid, "stop"), "unassessed");
+        }
+    }
 
     #[test]
     fn keyless_models_use_the_right_catalog_and_consent_boundary() {

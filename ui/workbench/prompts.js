@@ -439,7 +439,7 @@ export function promptReview(endpoint, selection) {
   load.onclick = () => preview(0);
   previous.onclick = () => preview(offset - 10);
   next.onclick = () => preview(offset + 10);
-  cancel.onclick = () => { reset(); status.textContent = t('Review cancelled.'); };
+  cancel.onclick = () => active?.abort();
   form.onsubmit = async event => {
     event.preventDefault();
     if (active || !enable.checked || start.disabled) return;
@@ -458,7 +458,7 @@ export function promptReview(endpoint, selection) {
     try {
       const data = await api('/api/measurements', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body, signal: task.signal });
-      if (active !== task) return;
+      if (active !== task || task.signal.aborted) return;
       output.replaceChildren(showReview(data));
       const unassessed = data.results.some(page => page.observations.some(row => row.state === 'unassessed'));
       status.textContent = data.results.at(-1)?.error ? t('Review stopped. Check the last result.')
@@ -467,6 +467,7 @@ export function promptReview(endpoint, selection) {
       if (active === task) status.textContent = error.message;
     } finally {
       if (active === task) {
+        if (task.signal.aborted) status.textContent = t('Review cancelled.');
         active = null;
         controls.disabled = consent.checked = false;
         cancel.hidden = true;
