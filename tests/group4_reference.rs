@@ -193,6 +193,7 @@ fn scoring_evidence(name: &str, rule: &str) -> Option<serde_json::Map<String, Va
         "a11y-aria-labels" => json!({
             "inspectedAdditionalControls":0,"unnamedAdditionalControls":0
         }),
+        "a11y-table-headers" if name != "tables-media" => json!({"dataTables":0}),
         "a11y-list-structure" => json!({"inspectedLists":usize::from(name == "invalid-lists")}),
         "a11y-button-name" => {
             let buttons = match name {

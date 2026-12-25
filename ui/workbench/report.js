@@ -13,10 +13,16 @@ const statusLabels = {
   warn: 'Warning',
   pass: 'Passed',
   'not-measured': 'Not measured',
+  'not-applicable': 'Not applicable',
+  'unknown-applicability': 'Unknown applicability',
   advisory: 'Advisory',
 };
 const reasons = {
   'needs-browser': t('Browser rendering required'),
+  'needs-render': t('Browser rendering required'),
+  'probe-failed': t('Measurement failed'),
+  'resources-blocked': t('The rendering profile blocked requests needed for verification.'),
+  'render-unverified': t('The rendered page did not provide enough evidence to verify this check.'),
   'needs-crawl': t('Crawl required'),
   'manual-review': t('Manual review required'),
   'could-not-verify': t('Could not verify'),
@@ -31,9 +37,21 @@ const link = (href, text, className) => el('a', { href, ...(className ? { class:
 const button = (text, action, className = 'button') =>
   el('button', { type: 'button', class: className, onClick: action }, text);
 const ruleStatus = (row) => {
-  if (['not-applicable', 'unmeasured', 'unknown-applicability'].includes(row.scoringRole)) return 'not-measured';
+  if (row.scoringRole === 'unmeasured') return 'not-measured';
+  if (['not-applicable', 'unknown-applicability'].includes(row.scoringRole)) return row.scoringRole;
+  if (row.status === 'not-measured') {
+    if (['not-applicable', 'needs-crawl', 'needs-render'].includes(row.reason)) return 'not-applicable';
+    if (row.reason === 'unknown-applicability') return row.reason;
+  }
   return row.advisory && row.status !== 'not-measured' ? 'advisory' : row.status;
 };
+function findingMessage(row) {
+  if (row.status === 'pass' && row.scoringRole === 'unmeasured') {
+    if (row.reason === 'resources-blocked' || row.reason === 'render-unverified') return null;
+    if (row.details?.renderedEvidence === 'unmeasured') return reasons['render-unverified'];
+  }
+  return t(row.message);
+}
 const scoringRoleLabels = {
   measured: t('Scored'),
   mixed: t('Scored and diagnostic evidence'),
@@ -704,10 +722,10 @@ function reportSummary(host, context, entries, fixes) {
   const insufficient = withheld || (reliability?.state === 'unavailable' && bounds != null) || bounds?.uninformative || provisional && !bounds;
   const measured = !withheld && !provisional && !bounds && Number.isFinite(score);
   const lowerScore = insufficient ? null : bounds?.lower;
-  const scoreLabel = lowerScore != null ? t('Minimum audit score') : t('Audit score');
+  const scoreLabel = t('Audit score');
   const status = result.completionState === 'completed-with-gaps' ? t('Completed with gaps') : null;
   const overview = el('section', { class: 'report-snapshot' });
-  const scoreLine = el('div', { class: 'report-score-main', title: lowerScore != null ? scoreLabel : null },
+  const scoreLine = el('div', { class: 'report-score-main', title: lowerScore != null ? t('Minimum audit score') : null },
     el('span', { class: 'report-fact-label' }, scoreLabel),
     measured || lowerScore != null
       ? el('div', { dir: 'ltr' }, el('strong', { class: 'report-score' }, lowerScore ?? score), ' / 100')
@@ -729,17 +747,16 @@ function reportSummary(host, context, entries, fixes) {
   }
   overview.append(scoreLine, descriptionList(metrics, 'report-metrics'));
   if (lowerScore != null && bounds.lower !== bounds.upper) {
-    const missing = entries.filter(entry => ['unmeasured', 'unknown-applicability'].includes(entry.row.scoringRole));
-    const note = el('p', { class: 'report-snapshot-note' },
-      el('strong', {}, t('Estimated range'), ' ', el('bdi', { dir: 'ltr' }, `${bounds.lower}–${bounds.upper} / 100`), '. '),
-      missing.length ? t('The score depends on missing measurements including ')
-        : t('The score depends on missing measurements or checks with unknown applicability.'));
-    missing.slice(0, 3).forEach((entry, index) => {
-      if (index) note.append(', ');
-      note.append(link(findingHash(entry.id), entry.name));
-    });
-    if (missing.length) note.append('.');
-    overview.append(note);
+    const details = disclosure(t('Score details'),
+      el('strong', {}, t('Estimated range'), ' ', el('bdi', { dir: 'ltr' }, `${bounds.lower}–${bounds.upper} / 100`), '.'),
+      el('p', { class: 'muted' }, t('The summary shows the minimum score supported by this audit. Missing measurements may raise it.')));
+    const links = el('div', { class: 'row' });
+    for (const status of ['not-measured', 'unknown-applicability']) {
+      const total = count(status);
+      if (total) links.append(link('#report-findings?status=' + status, t(statusLabels[status]) + ' (' + total + ')'));
+    }
+    if (links.childElementCount) details.append(links);
+    overview.append(details);
   }
   const browser = result.coverage?.browser;
   if (browser?.notice) {
@@ -783,7 +800,7 @@ function reportSummary(host, context, entries, fixes) {
   if (reliability?.state) {
     const qualifier = {
       incomplete: withheld ? t('The available evidence cannot support an overall headline score.')
-        : lowerScore != null ? t('The summary shows the minimum score supported by this audit. Missing measurements may raise it.')
+        : lowerScore != null ? null
         : t('Unresolved measurements may change the final result.'),
       unavailable: t('A score could not be calculated from the available evidence.'),
       'not-applicable': t('No scoring criterion applies to this evidence.'),
@@ -1055,7 +1072,7 @@ function reportEntries(context) {
       });
     }
   }
-  const rank = ['fail', 'warn', 'advisory', 'not-measured', 'pass'];
+  const rank = ['fail', 'warn', 'advisory', 'not-measured', 'unknown-applicability', 'pass', 'not-applicable'];
   return entries.sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status)
     || (b.row.priority ?? 0) - (a.row.priority ?? 0) || a.name.localeCompare(b.name));
 }
@@ -1068,6 +1085,10 @@ function structuredEvidence(details, translate = t) {
     ['Google Search AI control', details.googleSearchAiControl], ['Direct /llms.txt', details.direct?.state],
   ], 'report-small-facts');
   if (facts.childElementCount) evidence.append(facts);
+  if (Array.isArray(details.review?.targets) && details.review.targets.length) {
+    evidence.append(el('h4', {}, translate('Elements to review')),
+      el('ul', {}, ...details.review.targets.slice(0, 5).map(target => el('li', {}, el('code', { dir: 'ltr' }, target)))));
+  }
   const structured = details.structuredData;
   if (structured) {
     const { jsonParsed, jsonErrors } = structured.syntax;
@@ -1165,7 +1186,8 @@ function evidencePages(context, entry, fixQueue, referring = false) {
         inspectPageLink(context, entry, page.pageUrl, fixQueue)));
       const scoringRole = scoringRoleLabels[page.scoringRole];
       if (scoringRole) item.append(el('small', { class: 'muted' }, scoringRole));
-      if (page.message) item.append(el('p', { class: 'muted', dir: 'auto' }, t(page.message)));
+      const message = findingMessage(page);
+      if (message) item.append(el('p', { class: 'muted', dir: 'auto' }, message));
       if (page.reason) item.append(el('p', { class: 'muted' }, reasons[page.reason] ?? page.reason.replaceAll('-', ' ')));
       const evidence = structuredEvidence(page.details);
       if (evidence.childElementCount) item.append(evidence);
@@ -1217,7 +1239,7 @@ function evidencePages(context, entry, fixQueue, referring = false) {
     return list;
   }
   const samples = row.samplePages?.length ? row.samplePages
-    : row.details?.pageUrl ? [{ pageUrl: row.details.pageUrl, status: row.status, advisory: row.advisory, reason: row.reason }] : [];
+    : row.details?.pageUrl ? [{ pageUrl: row.details.pageUrl, status: row.status, scoringRole: row.scoringRole, advisory: row.advisory, reason: row.reason }] : [];
   renderPages(samples);
   if (samples.length) status.textContent = samples.length < (row.totalPages ?? samples.length)
     ? t(samples.length === 1 ? '{count} example page' : '{count} example pages', { count: samples.length }) : t('Page results');
@@ -1349,7 +1371,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     else if (entry.status === 'fail') architectureFilter = { issue: 'orphan' };
   }
   const examplePage = example ?? ((row.measuredPages ?? row.totalPages) > 1 ? row.details?.pageUrl : null);
-  const message = row.message ?? fix?.evidence ?? entry.metadata?.description;
+  const message = row.message ? findingMessage(row) : t(fix?.evidence ?? entry.metadata?.description);
   const brokenLinkFix = entry.id === 'links-broken-internal' && entry.status === 'fail'
     ? 'Update each source link to a working internal URL, or restore the missing target. Rerun the same audit to verify the fix.' : '';
   const performanceAdvice = {
@@ -1379,7 +1401,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   if (destinations?.sampled) panel.append(el('p', { class: 'muted' },
     t('Only some link targets were recorded. The total number of broken destinations is unknown.')));
   if (fix?.priorityReason) panel.append(el('p', { dir: 'auto' }, t(fix.priorityReason)));
-  if (recommendation && entry.status !== 'pass' && (!evidenceOnly || row.reason !== 'not-applicable')) {
+  if (recommendation && !['pass', 'not-applicable'].includes(entry.status)) {
     panel.append(el('section', { class: 'report-recommendation suggested-fix' },
       el('h4', {}, needsReview(fix) ? t('What to check') : evidenceOnly ? t('Guidance') : t('Suggested fix')), el('p', { dir: 'auto' }, t(recommendation))));
   }
@@ -1414,7 +1436,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     }[entry.status];
     if (explanation) observation.append(el('p', {}, entry.name, ' — ', explanation));
   }
-  if (message) observation.append(el('p', { class: 'report-issue-message', dir: 'auto' }, t(message)));
+  if (message) observation.append(el('p', { class: 'report-issue-message', dir: 'auto' }, message));
   if (row.reason) {
     observation.append(el('p', { class: 'muted' }, reasons[row.reason] ?? row.reason.replaceAll('-', ' ')));
   }
@@ -1516,7 +1538,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   const status = el('select', {}, ...(fixQueue
     ? [['all', t('All outcomes')], ['fail', t('Failures')], ['warn', t('Warnings')]] : [
     ['issues', t('Failed or warned')], ['all', t('All rules')], ['fail', t('Failures')], ['warn', t('Warnings')],
-    ['pass', t('Passed')], ['not-measured', t('Not measured')], ['advisory', t('Advisory')],
+    ...['pass', 'not-measured', 'not-applicable', 'unknown-applicability', 'advisory'].map(value => [value, t(statusLabels[value])]),
   ]).map(([value, name]) => el('option', { value }, name)));
   const defaultStatus = 'all';
   status.value = defaultStatus;
@@ -1775,7 +1797,7 @@ function reportSection(hash) {
   if (hash === 'fix-queue' || hash === 'fix-queue?all') return ['fix-queue', ''];
   if (hash === 'fix-validation') return ['fix-validation', ''];
   if (hash.startsWith('fix-')) return ['fix-queue', hash.slice(4)];
-  if (/^report-findings(\?(status=(fail|warn|issues)(&category=[a-zA-Z0-9_-]+)?|classification=(issue|warning|opportunity)))?$/.test(hash)) return ['report-findings', ''];
+  if (/^report-findings(\?(status=(fail|warn|issues|not-measured|not-applicable|unknown-applicability)(&category=[a-zA-Z0-9_-]+)?|classification=(issue|warning|opportunity)))?$/.test(hash)) return ['report-findings', ''];
   if (hash.startsWith('finding-')) return ['report-findings', hash.slice(8)];
   if (hash === 'crawl-explorer' || hash.startsWith('crawl-explorer?') || hash.startsWith('crawl-url=')) return ['crawl-explorer', ''];
   if (hash === 'site-architecture' || hash.startsWith('site-architecture?')) return ['site-architecture', ''];

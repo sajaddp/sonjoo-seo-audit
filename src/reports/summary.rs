@@ -51,6 +51,16 @@ impl RuleCoverage {
         }
         let role = row["scoringRole"].as_str();
         self.explicit_scoring_roles |= role.is_some();
+        // Advisory rules keep their advisory scoring role even when out of scope.
+        let role = if role == Some("advisory") && row["status"] == "not-measured" {
+            match row["reason"].as_str() {
+                Some("not-applicable" | "needs-render" | "needs-crawl") => Some("not-applicable"),
+                Some("unknown-applicability") => Some("unknown-applicability"),
+                _ => role,
+            }
+        } else {
+            role
+        };
         match role {
             Some("not-applicable") => {
                 self.not_applicable += 1;
@@ -1597,6 +1607,24 @@ pub(super) fn finding_scope(row: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn advisory_coverage_separates_scope_from_unavailable_evidence() {
+        let mut coverage = RuleCoverage::new(4, Some(4));
+        for reason in [
+            "not-applicable",
+            "needs-crawl",
+            "unknown-applicability",
+            "could-not-verify",
+        ] {
+            coverage.record(&json!({"scoringRole":"advisory","advisory":true,"status":"not-measured","reason":reason}));
+        }
+        let counts = coverage.finish();
+        assert_eq!(counts["notApplicableResults"], 2);
+        assert_eq!(counts["unknownApplicabilityResults"], 1);
+        assert_eq!(counts["notMeasuredResults"], 1);
+        assert_eq!(counts["unmeasuredReasons"], json!({"could-not-verify":1}));
+    }
 
     #[test]
     fn optional_absences_and_length_heuristics_keep_their_evidence_outside_the_repair_queue() {

@@ -3575,14 +3575,27 @@ fn unsized_reason(n: usize, noun: &str) -> String {
     )
 }
 fn asset_size(a: &Value) -> Option<usize> {
-    a["headers"]["content-length"]
+    if a["statusCode"] == 206 || a["failed"] == true {
+        return None;
+    }
+    let headers = &a["headers"];
+    if let Some(size) = headers["content-length"]
         .as_str()
-        .filter(|s| !s.is_empty())
-        .and_then(|s| {
-            compiled_regex(r"^\s*(\d+)")
-                .captures(s)
-                .and_then(|c| c[1].parse().ok())
-        })
+        .and_then(|s| s.trim().parse().ok())
+    {
+        return Some(size);
+    }
+    // Chromium receives decoded bodies. Only an identity body also gives the
+    // transfer size. A zero capture can be a HEAD response.
+    if headers["content-encoding"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case("identity"))
+    {
+        return None;
+    }
+    usize::try_from(a["bodyBytes"].as_u64()?)
+        .ok()
+        .filter(|n| *n > 0)
 }
 fn asset_ok(a: &Value) -> bool {
     a["statusCode"]
@@ -4335,6 +4348,30 @@ mod tests {
         let r = minify(&c, true);
         assert_eq!(r["status"], "warn");
         assert!(r["details"]["blockCommentBytes"].as_u64().unwrap() > 0);
+    }
+    #[test]
+    fn asset_size_uses_complete_identity_bodies_without_a_length_header() {
+        let mut c = ctx("<p>Fixture</p>");
+        let mut script =
+            json!({"resourceType":"script","statusCode":200,"headers":{},"bodyBytes":2049});
+        c.assets = Some(vec![script.clone()]);
+        assert_eq!(
+            result(&asset_rules(&c), "perf-asset-compression")["status"],
+            "warn"
+        );
+        script["bodyBytes"] = json!(2048);
+        c.assets = Some(vec![script.clone()]);
+        assert_eq!(
+            result(&asset_rules(&c), "perf-asset-compression")["status"],
+            "pass"
+        );
+        script["statusCode"] = json!(206);
+        assert_eq!(asset_size(&script), None);
+        script["statusCode"] = json!(200);
+        script["headers"]["content-encoding"] = json!("br");
+        assert_eq!(asset_size(&script), None);
+        script["headers"]["content-length"] = json!("512");
+        assert_eq!(asset_size(&script), Some(512));
     }
     #[test]
     fn assets_missing_length_are_not_read_as_small() {

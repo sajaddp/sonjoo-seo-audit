@@ -34,7 +34,6 @@ struct Rule {
     warned: usize,
     worst_rank: u8,
     worst: Value,
-    max_reason: Option<String>,
     samples: Vec<(u8, Value)>,
 }
 
@@ -80,12 +79,6 @@ impl Rules {
         if projection == Projection::Comparison {
             return;
         }
-        if rule.measured == 0
-            && let Some(reason) = row["reason"].as_str()
-            && rule.max_reason.as_deref().is_none_or(|old| reason > old)
-        {
-            rule.max_reason = Some(reason.to_owned());
-        }
         // Insert after equal severities to preserve the original stable sort.
         let position = rule
             .samples
@@ -95,6 +88,11 @@ impl Rules {
             let mut sample = json!({
                 "pageUrl":details["pageUrl"],"status":status,"message":row["message"],
             });
+            for key in ["scoringRole", "reason"] {
+                if let Some(value) = row[key].as_str() {
+                    sample[key] = json!(value);
+                }
+            }
             if ["pageType", "access", "direct"]
                 .iter()
                 .any(|key| details.get(key).is_some())
@@ -144,16 +142,6 @@ impl Rules {
                     } else {
                         1
                     });
-                }
-                if rule.measured == 0 {
-                    if let Some(reason) = rule.max_reason {
-                        worst["reason"] = json!(reason);
-                    }
-                } else {
-                    worst
-                        .as_object_mut()
-                        .expect("finding object")
-                        .remove("reason");
                 }
                 worst["totalPages"] = json!(rule.total);
                 worst["measuredPages"] = json!(rule.measured);
@@ -700,6 +688,23 @@ fn crawl_index(index: &Value) -> Value {
 mod tests {
     use super::*;
     use crate::storage::detail;
+
+    #[test]
+    fn dashboard_keeps_reasons_paired_with_their_own_page() {
+        let mut rules = Rules::default();
+        for (role, reason) in [
+            ("unmeasured", "could-not-verify"),
+            ("not-applicable", "needs-crawl"),
+        ] {
+            let row = json!({"status":"not-measured","scoringRole":role,"reason":reason,
+                "message":reason,"details":{"pageUrl":format!("https://example.test/{role}")}});
+            rules.record("schema-entity-conflict", &row, Projection::Dashboard);
+        }
+        let result = rules.finish(Projection::Dashboard);
+        assert_eq!(result[0]["reason"], "could-not-verify");
+        assert_eq!(result[0]["samplePages"][0]["scoringRole"], "unmeasured");
+        assert_eq!(result[0]["samplePages"][1]["reason"], "needs-crawl");
+    }
 
     #[test]
     fn dashboard_keeps_site_targets_separate_from_page_samples() {

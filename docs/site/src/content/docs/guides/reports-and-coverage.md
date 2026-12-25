@@ -34,6 +34,8 @@ In JSON, `coverage.browser` records the state, attempted pages and usable render
 
 **Sitemap validation** can run with URL discovery off. Read `coverage.sitemapComplete` when present for inventory completeness and `coverage.sitemapGaps` for recorded gaps in collecting or parsing that inventory. Valid sitemap entries remain available when another document fails. For each gap, check its `kind` and any accompanying URL, HTTP status, or reason.
 
+In **Issues → All checks**, filter by **Not measured** when a check lacks reliable evidence. Open the check to see the recorded reason. For example, a background image can prevent an automatic contrast check from determining the text contrast. **Not applicable** covers checks outside the selected scope, such as comparing Schema identities in a one-page audit. **Unknown applicability** means there was too little evidence to determine whether the check applies.
+
 **Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. `unmeasuredReasons` explains measurement gaps. When `inferred` is true, Sonjoo derived the selection from recorded rule IDs. Inspect the rule evidence to identify a simulated reading.
 
 A crawl can reach its requested page or depth limit and still have a measurable score for that scope. A limited crawl describes the URLs it recorded. Check for gaps within that scope separately, such as unfinished collection or missing requested browser measurements.
@@ -46,7 +48,7 @@ Measured outcomes contribute to the score. Diagnostic findings can still warrant
 
 ## Understand score reliability
 
-A measured score describes technical audit health within the recorded scope. When measurements are incomplete but support a useful minimum, the dashboard shows that minimum rounded down to two decimal places. For example, a lower bound of 69.859 appears as **69.85 / 100**. When both bounds are informative, the estimated range also shows how far the score could move as missing evidence becomes available. Open **Score coverage** to see which measurements are missing and how much of the audit was measured. If the evidence cannot support a headline score, the dashboard shows **Insufficient evidence**.
+A measured score describes technical audit health within the recorded scope. When measurements are incomplete but support a useful minimum, the dashboard shows that minimum rounded down to two decimal places. For example, a lower bound of 69.859 appears as **69.85 / 100**. Expand **Score details** to see the estimated range and open the relevant checks. **Score coverage** shows how much evidence contributed to scoring. If the evidence cannot support a headline score, the dashboard shows **Insufficient evidence**.
 
 A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Open **Issues → All checks** to see results beyond the repair queue. Check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
 

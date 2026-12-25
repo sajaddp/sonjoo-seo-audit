@@ -259,6 +259,7 @@
 .rule-total { text-decoration-thickness: 1px; color: var(--danger); }
 .report-metrics > div:last-child .rule-total { color: var(--warning); }
 .rule-total:hover { color: var(--accent); }
+.report-snapshot > .report-disclosure { grid-column: 1 / -1; border: 0; }
 .report-snapshot-note {
   grid-column: 1 / -1;
   padding: 8px 11px;

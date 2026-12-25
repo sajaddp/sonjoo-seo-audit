@@ -107,7 +107,7 @@ fn whole_near_duplicate_rule_matches_eligibility_thresholds_and_twenty_url_limit
                     active["status"] = json!("not-measured");
                     active["score"] = json!(50);
                     active["weight"] = json!(0);
-                    active["reason"] = json!("could-not-verify");
+                    active["reason"] = json!("not-compared");
                 }
                 Some("Content is sufficiently unique") => {
                     active["message"] =
