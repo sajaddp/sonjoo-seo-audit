@@ -1,14 +1,14 @@
-# Sonjoo: Free, open-source SEO audit tool and website crawler
+# Sonjoo — Technical SEO audits, website crawling and log analysis
 
 [![Development checks](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml)
 [![M8ven Score](https://m8ven.ai/badge/mcp/sajaddp/sonjoo-seo-audit)](https://m8ven.ai/mcp/sajaddp/sonjoo-seo-audit?s=readme)
 [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/sajaddp-sonjoo-audit/badge)](https://www.skillsdirectory.com/skills/sajaddp-sonjoo-audit)
 
-**Find what is wrong. Know what to fix. Verify the repair.**
+**Find SEO issues, see which pages they affect and verify your fixes.**
 
-Sonjoo is a free, open-source technical SEO audit tool and website crawler for website owners, SEO professionals, agencies, developers, and AI agents. It turns audit findings into a prioritized repair plan backed by affected URLs, recorded evidence, and guidance you can verify.
+Sonjoo is a free, open-source SEO crawler and server log analyzer built in Rust. Crawl your site to find broken links, duplicate content and indexing issues. Explore how the crawler reached each page and use server logs to see which URLs search bots actually requested.
 
-**Run audits on your own machine.** Use the dashboard without writing code, or automate your workflow through the command-line interface (CLI), authenticated HTTP API, and Model Context Protocol (MCP) server. Built in Rust and released under the MIT License, Sonjoo requires no account, subscription, third-party API key, or AI service for core audits.
+**Run audits on your own machine.** Use the dashboard in six languages to prioritize repairs by impact and estimated effort, inspect the evidence and recheck affected URLs. Automate audits with the command-line interface (CLI), authenticated HTTP API or Model Context Protocol (MCP) server. Core audits require no account, subscription, API key or AI service. Sonjoo is released under the MIT License.
 
 **[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · [Quick start](#quick-start) · [See a sample report](#sample-reports) · [Capabilities](#what-sonjoo-measures) · [AI agents](#use-audit-reports-with-an-ai-assistant) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
