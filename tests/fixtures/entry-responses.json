@@ -485,6 +485,17 @@
       "page": {
         "title": "Entry response fixture",
         "og": {},
+        "openGraph": "Absent · og:title missing, og:type missing, og:image missing, og:url missing\nog:description recommended",
+        "socialMeta": {},
+        "canonicalEvidence": {
+          "state": "Missing",
+          "sources": [],
+          "truncated": false
+        },
+        "contentStats": {
+          "titles": 1,
+          "descriptions": 0
+        },
         "headings": [
           {
             "level": 1,
@@ -667,6 +678,17 @@
       "page": {
         "title": "Entry response fixture",
         "og": {},
+        "openGraph": "Absent · og:title missing, og:type missing, og:image missing, og:url missing\nog:description recommended",
+        "socialMeta": {},
+        "canonicalEvidence": {
+          "state": "Missing",
+          "sources": [],
+          "truncated": false
+        },
+        "contentStats": {
+          "titles": 1,
+          "descriptions": 0
+        },
         "headings": [
           {
             "level": 1,
@@ -877,6 +899,17 @@
       "page": {
         "title": "Entry response fixture",
         "og": {},
+        "openGraph": "Absent · og:title missing, og:type missing, og:image missing, og:url missing\nog:description recommended",
+        "socialMeta": {},
+        "canonicalEvidence": {
+          "state": "Missing",
+          "sources": [],
+          "truncated": false
+        },
+        "contentStats": {
+          "titles": 1,
+          "descriptions": 0
+        },
         "headings": [
           {
             "level": 1,
@@ -1059,6 +1092,17 @@
       "page": {
         "title": "Entry response fixture",
         "og": {},
+        "openGraph": "Absent · og:title missing, og:type missing, og:image missing, og:url missing\nog:description recommended",
+        "socialMeta": {},
+        "canonicalEvidence": {
+          "state": "Missing",
+          "sources": [],
+          "truncated": false
+        },
+        "contentStats": {
+          "titles": 1,
+          "descriptions": 0
+        },
         "headings": [
           {
             "level": 1,
@@ -1241,6 +1285,17 @@
       "page": {
         "title": "Entry response fixture",
         "og": {},
+        "openGraph": "Absent · og:title missing, og:type missing, og:image missing, og:url missing\nog:description recommended",
+        "socialMeta": {},
+        "canonicalEvidence": {
+          "state": "Missing",
+          "sources": [],
+          "truncated": false
+        },
+        "contentStats": {
+          "titles": 1,
+          "descriptions": 0
+        },
         "headings": [
           {
             "level": 1,
@@ -1423,6 +1478,17 @@
       "page": {
         "title": "Entry response fixture",
         "og": {},
+        "openGraph": "Absent · og:title missing, og:type missing, og:image missing, og:url missing\nog:description recommended",
+        "socialMeta": {},
+        "canonicalEvidence": {
+          "state": "Missing",
+          "sources": [],
+          "truncated": false
+        },
+        "contentStats": {
+          "titles": 1,
+          "descriptions": 0
+        },
         "headings": [
           {
             "level": 1,
@@ -1605,6 +1671,17 @@
       "page": {
         "title": "Entry response fixture",
         "og": {},
+        "openGraph": "Absent · og:title missing, og:type missing, og:image missing, og:url missing\nog:description recommended",
+        "socialMeta": {},
+        "canonicalEvidence": {
+          "state": "Missing",
+          "sources": [],
+          "truncated": false
+        },
+        "contentStats": {
+          "titles": 1,
+          "descriptions": 0
+        },
         "headings": [
           {
             "level": 1,
@@ -1861,6 +1938,17 @@
       "page": {
         "title": "Entry response fixture",
         "og": {},
+        "openGraph": "Absent · og:title missing, og:type missing, og:image missing, og:url missing\nog:description recommended",
+        "socialMeta": {},
+        "canonicalEvidence": {
+          "state": "Missing",
+          "sources": [],
+          "truncated": false
+        },
+        "contentStats": {
+          "titles": 1,
+          "descriptions": 0
+        },
         "headings": [
           {
             "level": 1,
