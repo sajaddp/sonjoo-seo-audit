@@ -234,6 +234,24 @@ test('mobile sidebar and table of contents work without viewport overflow', { ti
   }
 });
 
+test('long code samples stay within the mobile page even with report evidence open', { timeout: 30_000 }, async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 700 }, isMobile: true });
+  try {
+    for (const route of ['', 'ai/mcp/', 'cli/configuration/', 'api/evidence-and-exports/',
+      'contribute/crawl-benchmark/', 'features/log-import/', 'features/log-activity/']) {
+      await page.goto(docs(route));
+      const width = await page.evaluate(async () => {
+        await document.fonts.ready;
+        for (const details of document.querySelectorAll('main details:has(pre)')) details.open = true;
+        return document.documentElement.scrollWidth;
+      });
+      assert.equal(width, 320, `Unexpected page width at /${route}`);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 test('homepage installation actions and API use descriptions fit even at 320 CSS px', { timeout: 30_000 }, async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 700 }, isMobile: true, deviceScaleFactor: 1 });
   try {

@@ -51,7 +51,7 @@ to clear it without editing your site profile.
 
 ## Control link discovery and URL scope
 
-A linked crawl queues eligible internal links and same-host HTML canonical targets. Discovery uses the effective entry hostname after a successful entry redirect. Sonjoo records crawl depth, link, canonical, and redirect discovery where available. It does not queue links marked `nofollow` or URLs excluded by the crawl policy. Common image, document, archive, script, or stylesheet URLs are not queued as pages; individual rules can still inspect relevant resources.
+A linked crawl queues eligible internal links and same-host HTML canonical targets. Discovery uses the effective entry hostname after a successful entry redirect. Sonjoo records crawl depth, link, canonical, and redirect discovery where available. It does not queue links marked `nofollow` or URLs excluded by the crawl policy. Sonjoo skips common images, documents, archives, scripts and stylesheets when queuing pages. This includes Markdown copies (`.md` and `.markdown`), so they do not consume the HTML page budget. Individual rules can still inspect linked resources.
 
 Linked crawls discover eligible XML sitemap URLs by default. Clear **Discover URLs from XML sitemaps** in the dashboard or pass `--no-discover-sitemaps` to skip this expansion. Sonjoo uses the [sitemap checks](../technical-seo/#robotstxt-and-xml-sitemaps) to collect XML URL sets and sitemap indexes, including gzip-compressed files. Discovery is limited to the effective site's origin, up to 10 root documents, 10 child documents, and 50,000 sitemap entries. Sitemap seeds start at scheduling depth 0. With discovery off, the audit still checks sitemaps without adding their URLs to the crawl.
 

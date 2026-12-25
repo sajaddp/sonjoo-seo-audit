@@ -768,7 +768,7 @@ fn eligible_resource(input: &str, hostname: &str) -> bool {
                 [
                     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip", "rar", "tar", "gz",
                     "jpg", "jpeg", "png", "gif", "svg", "webp", "ico", "mp3", "mp4", "avi", "mov",
-                    "wmv", "css", "js", "json", "xml",
+                    "wmv", "css", "js", "json", "xml", "md", "markdown",
                 ]
                 .iter()
                 .any(|blocked| extension.eq_ignore_ascii_case(blocked))
@@ -3166,6 +3166,22 @@ mod journal_render_tests {
         io::{BufRead, BufReader, Write},
         net::TcpListener,
     };
+
+    #[test]
+    fn markdown_alternates_do_not_consume_html_crawl_slots() {
+        for path in ["guide.md", "guide.MD?raw=1", "guide.markdown#usage"] {
+            assert!(!eligible_resource(
+                &format!("https://example.com/{path}"),
+                "example.com"
+            ));
+        }
+        for path in ["guide/", "guide.md/index.html", "guide?file=guide.md"] {
+            assert!(eligible_resource(
+                &format!("https://example.com/{path}"),
+                "example.com"
+            ));
+        }
+    }
 
     #[test]
     fn selector_occurrences_precede_render_deduplication() -> Result<()> {

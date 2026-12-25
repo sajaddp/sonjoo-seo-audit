@@ -1,6 +1,6 @@
 ---
 title: Dashboard, scoring and report exports
-description: Investigate audit evidence, match Search Console and GA4 data to URLs, compare sites and export reports to PDF, Excel or Google Sheets.
+description: Match Search Console and GA4 data to URLs, review audit evidence, compare sites and export to PDF, Excel or Google Sheets.
 ---
 
 On your first visit, **Home** shows the audit form. Enter a URL to start without creating a project. Once you save an audit, Home shows recent reports, the latest audit’s page check results and suggested repairs. Select **Review fix** for evidence or **Open report** for the full summary. With multiple sites, use the site filter to narrow the overview. Your selection stays in the URL.
