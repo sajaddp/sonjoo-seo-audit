@@ -171,14 +171,45 @@ try {
       provider: 'gemini', model: 'gemini-example', connectionId: 'session', ratePerMillion: 5,
     } });
     sent.push(body);
-    return route.fulfill({ json: { plan: body.plan, results: [] } });
+    return route.fulfill({ json: { plan: body.plan, reservedTokens: 2000, reservedCents: 2, presetVersion: 1,
+      results: body.pages.map(({ url, source }) => ({ url, source, observations: [] })) } });
   });
+  const previews = url => url.pathname === new URL(endpoint).pathname && url.searchParams.has('promptSource');
+  await page.route(previews, route => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get('offset'));
+    return route.fulfill({ json: { total: 20, rows: Array.from({ length: 10 }, (_, i) => ({
+      url: fixture('/sample-' + (offset + i)), source: params.get('promptSource'),
+      text: 'Sample ' + (offset + i), limited: false,
+    })) } });
+  });
+  const sample = i => review.getByRole('checkbox', { name: fixture('/sample-' + i), exact: true });
+  const selected = n => review.getByText('Selected pages: ' + n, { exact: true }).waitFor();
+  const turn = async forward => {
+    await review.getByRole('button', { name: forward ? 'Next' : 'Previous', exact: true }).click();
+    await sample(forward ? 10 : 0).waitFor();
+  };
   await review.locator('summary').first().click();
   await enabled.check();
   await review.getByText('Gemini / gemini-example', { exact: true }).waitFor();
   assert(await consent.isDisabled());
   assert(await review.getByLabel('USD per million tokens').isHidden());
-  await review.getByRole('checkbox', { name: /https?:\/\// }).first().check();
+  await sample(0).check();
+  await sample(1).check();
+  await turn(true);
+  await sample(10).check();
+  await selected(3);
+  await turn(false);
+  assert(await sample(0).isChecked() && await sample(1).isChecked());
+  await consent.check();
+  await sample(0).uncheck();
+  await selected(2);
+  assert(!await consent.isChecked());
+  const limit = review.getByLabel('Request limit', { exact: true });
+  await limit.fill('1');
+  assert(await review.getByText(/Request limit: 1/).isVisible());
+  assert(await consent.isDisabled() && await submit.isDisabled());
+  await limit.fill('3');
   assert(await submit.isDisabled());
   assert.equal(sent.length, 2);
   await consent.check();
@@ -188,9 +219,60 @@ try {
   assert.equal(sent[2].consent, 'gemini/gemini-example');
   assert.equal(sent[2].plan.ratePerMillion, 5);
   assert(!('apiKey' in sent[2]));
+  const reviewUrls = [fixture('/sample-1'), fixture('/sample-10')];
+  assert.deepEqual(sent[2].pages.map(row => row.url), reviewUrls);
+  // Exercise the real preflight with the mock connection ID. No provider is connected.
+  for (const [options, reason] of [[{ requestLimit: 1 }, /request limit/],
+    [{ tokenLimit: 1 }, /Token budget exceeded/], [{ costCents: 1, ratePerMillion: 100000 }, /Cost budget exceeded/]]) {
+    const rejected = await page.request.post(base + '/api/measurements', {
+      data: { ...sent[2], plan: { ...sent[2].plan, ...options } },
+    });
+    assert.equal(rejected.status(), 400);
+    assert.match((await rejected.json()).error.message, reason);
+  }
+  await turn(true);
+  assert(await sample(10).isChecked());
+  await turn(false);
+  await review.getByText('Clear selection').click();
+  await selected(0);
+  assert(!await sample(1).isChecked());
+  const download = page.waitForEvent('download');
+  await review.getByText('Download review JSON').click();
+  const json = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  assert.deepEqual(json.results.map(row => row.url), reviewUrls);
+  await limit.fill('10');
+  for (let i = 0; i < 10; i++) await sample(i).check();
+  await turn(true);
+  await sample(10).click();
+  assert(!await sample(10).isChecked());
+  await selected(10);
+  await consent.check();
+  await review.getByLabel('Input source').selectOption('extract');
+  await selected(0);
+  assert(!await consent.isChecked());
+  await review.getByLabel('Extraction name').fill('title');
+  await review.getByText('Preview filtered pages').click();
+  await sample(0).check();
+  await consent.check();
+  await review.getByLabel('Extraction name').fill('summary');
+  await selected(0);
+  assert(!await consent.isChecked());
+  await review.getByText('Preview filtered pages').click();
+  await sample(0).check();
+  await consent.check();
+  await search.fill('inventory-no-matching-page-fixture');
+  await matchResult('0 URLs');
+  await selected(0);
+  assert(!await consent.isChecked());
+  assert(await review.getByText('Download review JSON').isVisible());
+  await search.fill('');
+  await matchResult('Showing 1–25 of 68 URLs');
+  await page.unroute(previews);
+  assert.equal(sent.length, 3);
   await enabled.uncheck();
   await review.locator('summary').first().click();
   await page.unroute('**/api/measurements');
+  await main.getByText('Performance, GA4 and local files', { exact: true }).click();
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
   await analytics.click();
   const ga = analytics.locator('..').locator('form');

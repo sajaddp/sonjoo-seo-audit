@@ -71,7 +71,7 @@ function errorPanel(title, error, retry) {
 function gridTable(label, labels, rows, className = '') {
   const heads = labels.map(([title, className]) => el('th', { scope: 'col', class: className || '' }, title));
   const body = rows.map((row) => el('tr', {}, ...row.map((cell, index) => el('td', { class: labels[index][1] || '' }, cell))));
-  return el('div', { class: 'table-scroll lib-table-wrap', role: 'region', 'aria-label': `${label} scroll area`, tabindex: '0' },
+  return el('div', { class: 'table-scroll lib-table-wrap', role: 'region', 'aria-label': t('{label} scroll area', { label }), tabindex: '0' },
     el('table', { class: ('lib-table ' + className).trim(), 'aria-label': label },
       el('thead', {}, el('tr', {}, ...heads)), el('tbody', {}, ...body)));
 }
@@ -364,11 +364,11 @@ function reportRows(reports) {
 
 async function loadTrend(domain, trend) {
   trend.setAttribute('aria-busy', 'true');
-  trend.replaceChildren(loading('Loading score history…'));
+  trend.replaceChildren(loading(t('Loading score history…')));
   try {
     const recorded = await api(domainTrendPath(domain, 100));
     if (!recorded.length) {
-      trend.replaceChildren(el('p', { class: 'lib-state muted' }, 'No completed audits with a recorded score.'));
+      trend.replaceChildren(el('p', { class: 'lib-state muted' }, t('No completed audits with a recorded score.')));
       return;
     }
     const latest = recorded.at(-1);
@@ -384,10 +384,10 @@ async function loadTrend(domain, trend) {
     const detail = el('div', { class: 'lib-trend-details' },
       el('div', {}, el('span', { class: 'lib-meta' }, t('Latest audit')), historyScoreNote(latest, true) ?? score(latest.score),
         el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
-      Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
-        el('strong', {}, `${magnitude(difference)} points`)),
-      modelChanged && el('p', { class: 'muted' }, 'Scoring model changed since the previous audit.'),
-      previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, 'Compare last two audits', 'button lib-small-button') :
+      Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, t('Difference from previous audit')),
+        el('strong', {}, t(Math.abs(difference) === 1 ? '{value} point' : '{value} points', { value: magnitude(difference) }))),
+      modelChanged && el('p', { class: 'muted' }, t('Scoring model changed since the previous audit.')),
+      previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, t('Compare last two audits'), 'button lib-small-button') :
         localLink(reportHref(latest.auditId), t('Open latest report'), 'button lib-small-button'));
     const records = recorded.filter((point) => Number.isFinite(point.score) || conservativeScoreBounds(point)).reverse().map((point) => [
       localLink(reportHref(point.auditId), auditStamp(point.auditId, point.date), 'lib-strong-link'), historyScoreNote(point, true) ?? score(point.score),
@@ -399,10 +399,10 @@ async function loadTrend(domain, trend) {
     if (records.length) {
       trend.append(el('details', { class: 'lib-history-detail' }, el('summary', {},
         t(records.length === 1 ? 'View {count} recorded score' : 'View {count} recorded scores', { count: records.length })),
-        gridTable('Recorded scores', [[t('Date and time')], [t('Score')], [t('Scoring model')], ['Engine version']], records)));
+        gridTable(t('Recorded scores'), [[t('Date and time')], [t('Score')], [t('Scoring model')], [t('Engine version')]], records)));
     }
   } catch (error) {
-    trend.replaceChildren(errorPanel('Could not load score history.', error, () => loadTrend(domain, trend)));
+    trend.replaceChildren(errorPanel(t('Could not load score history.'), error, () => loadTrend(domain, trend)));
   } finally {
     trend.setAttribute('aria-busy', 'false');
   }
@@ -415,11 +415,11 @@ export async function renderLibrary(main, { url }) {
   const picker = options(t('Domain'), [['', t('All domains')], ...(domain ? [[domain, domain]] : [])], domain);
   const range = el('p', { class: 'lib-results-count muted', role: 'status' });
   const archive = el('div', { 'aria-busy': 'true' }, loading('Loading saved audits…'));
-  const trend = el('div', {}, loading('Loading score history…'));
+  const trend = el('div', {}, loading(t('Loading score history…')));
   const domainRetry = el('div');
   const filter = el('div', { class: 'lib-toolbar' }, labeled(t('Domain'), picker),
     domain ? localLink(pathFor('/schedules', { domain }), t('Schedules for this domain'), 'button lib-small-button') : null);
-  main.append(pageHeader({ title: t('Reports'), description: domain ? `Saved reports and score history for ${domain}.` : t('Find saved audits and follow how results change over time.'),
+  main.append(pageHeader({ title: t('Reports'), description: domain ? t('Saved reports and score history for {domain}.', { domain }) : t('Find saved audits and follow how results change over time.'),
     actions: localLink('/run', t('New audit'), 'button primary') }));
   if (domain) main.append(el('section', { class: 'panel lib-panel lib-trend', 'aria-labelledby': 'history-trend-title' },
     el('div', { class: 'lib-panel-head' }, el('h2', { id: 'history-trend-title' }, t('Score history')),

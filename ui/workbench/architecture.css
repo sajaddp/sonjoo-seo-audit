@@ -78,7 +78,9 @@
 .architecture-search input { width: 100%; }
 .architecture-toolbar > button span:empty { display: none; }
 .architecture-toolbar > button[aria-expanded=true] svg { transform: rotate(180deg); }
-.architecture-mode { gap: 3px; }
+.architecture-mode { gap: 3px; padding: 3px; border-radius: 6px; background: var(--subtle); }
+.architecture-mode button[aria-pressed=false]:not(.icon-button) { border-color: transparent; background: transparent; }
+.architecture-mode button[aria-pressed=false]:enabled:hover { background: var(--surface); color: var(--accent-strong); }
 .architecture-mode button { padding-inline: 9px; font-size: .81rem; }
 .architecture-filter-fields {
   display: grid;

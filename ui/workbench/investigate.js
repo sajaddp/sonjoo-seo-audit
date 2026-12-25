@@ -734,10 +734,13 @@ export function renderInventory(host, context) {
   const utilities = el('div', { class: 'inventory-tools' },
     disclosure(t('AI content review'), prompts.form, { id: 'ai-content-review' }), insights.root, social.root);
   utilities.append(redirectPanel(endpoint,()=>applied,context.result.url || context.audit?.startUrl || location.origin));
-  if (!context.retained) utilities.append(performancePanel(context,()=>applied,inventoryUrl));
-  if (!context.retained) utilities.append(analyticsPanel(endpoint, () => applied, inventoryUrl));
-  if (!context.retained) utilities.append(disclosure(t('URL evidence · Local files'),
-    () => localEvidence(context.base,()=>applied), { id: 'crawl-evidence' }));
+  if (!context.retained) {
+    utilities.append(disclosure(t('Performance, GA4 and local files'), [
+      performancePanel(context, () => applied, inventoryUrl),
+      analyticsPanel(endpoint, () => applied, inventoryUrl),
+      disclosure(t('URL evidence · Local files'), () => localEvidence(context.base, () => applied), { id: 'crawl-evidence' }),
+    ]));
+  }
   const tablePanel = el('section', { class: 'investigation-results', 'aria-labelledby': 'crawl-results-title' },
     toolbar, grid.settings, filters, activeFilters, utilities, charts,
     el('div', { class: 'investigation-results-head' },

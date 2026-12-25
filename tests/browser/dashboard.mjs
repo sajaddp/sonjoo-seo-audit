@@ -461,6 +461,28 @@ try {
       assert.deepEqual(placeholders(translations[code]), placeholders(key), code + ' placeholders in ' + key);
     }
   }
+  await anotherTab.route('**/api/domains/*/trend?limit=8', route => route.fulfill({ json: [
+    { date: '2026-01-01T12:00:00Z', score: 71.5 }, { date: '2026-01-02T12:00:00Z', score: 82.25 },
+  ] }));
+  async function checkScoreHistory(code, dir) {
+    await anotherTab.goto(base);
+    const chart = anotherTab.locator('.health-plot');
+    const title = await chart.locator('h3').textContent();
+    const domain = await anotherTab.locator('.health-identity h2').textContent();
+    const name = dir === 'rtl' ? '\u2066' + domain + '\u2069' : domain;
+    const message = key => catalog.messages[key][code] ?? key;
+    assert.equal(title, message('{domain} · {count} scored audits').replace('{domain}', name).replace('{count}', '2'));
+    const one = await anotherTab.evaluate(async domain =>
+      (await import('/workbench/home.js')).scoreHistoryTitle(domain, 1), domain);
+    assert.equal(one, message('{domain} · {count} scored audit').replace('{domain}', name).replace('{count}', '1'));
+    assert.equal(await chart.locator('p').textContent(),
+      message('Each point is a saved audit. Check scope and measurement settings before comparing scores.'));
+    const captions = await chart.locator('circle title').allTextContents();
+    assert(captions[0].includes('71.5') && captions[1].includes('82.25'));
+    assert.equal(await chart.getByRole('img').getAttribute('aria-label'),
+      message('Audit score over time on a scale from 0 to 100. {points}').replace('{points}', captions.join(' · ')));
+    assert.equal(await chart.locator('.lib-chart-times').getAttribute('dir'), 'ltr');
+  }
   for (const [code, dir, heading] of [
     ['ar', 'rtl', 'الإعدادات'], ['zh-CN', 'ltr', '设置'], ['ru', 'ltr', 'Настройки'], ['tr', 'ltr', 'Ayarlar'],
     ['fa', 'rtl', 'تنظیمات'],
@@ -471,15 +493,13 @@ try {
     assert.equal(await anotherTab.locator('html').getAttribute('lang'), code);
     assert.equal(await anotherTab.locator('html').getAttribute('dir'), dir);
     assert(await usesVazirmatn(), code);
-    if (['ar', 'fa', 'tr'].includes(code)) {
-      await anotherTab.goto(base);
-      const horizontalSign = selector => anotherTab.locator(selector).evaluate(svg => Math.sign(svg.getScreenCTM().a));
-      const forward = dir === 'rtl' ? -1 : 1;
-      assert.equal(await horizontalSign('.health-current .button svg'), forward, code + ' report arrow');
-      assert.equal(await horizontalSign('.path-separator svg'), forward, code + ' breadcrumb');
-      assert.equal(await horizontalSign('[aria-controls="project-picker"] svg'), 1, code + ' dropdown');
-      await anotherTab.goto(base + '/settings');
-    }
+    await checkScoreHistory(code, dir);
+    const horizontalSign = selector => anotherTab.locator(selector).evaluate(svg => Math.sign(svg.getScreenCTM().a));
+    const forward = dir === 'rtl' ? -1 : 1;
+    assert.equal(await horizontalSign('.health-current .button svg'), forward, code + ' report arrow');
+    assert.equal(await horizontalSign('.path-separator svg'), forward, code + ' breadcrumb');
+    assert.equal(await horizontalSign('[aria-controls="project-picker"] svg'), 1, code + ' dropdown');
+    await anotherTab.goto(base + '/settings');
   }
   await anotherTab.setViewportSize({ width: 390, height: 844 });
   await anotherTab.locator('.appearance summary').click();
@@ -503,6 +523,7 @@ try {
   await anotherTab.reload();
   await anotherTab.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
   assert.equal(await language.inputValue(), 'en');
+  await checkScoreHistory('en', 'ltr');
   await anotherTab.evaluate(() => localStorage.removeItem('sonjoo-language'));
   await anotherTab.close();
 

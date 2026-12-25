@@ -140,7 +140,7 @@ Use authenticated `POST /api/measurements` with a JSON body. Run one action per 
 
 | Action | Setup and scope |
 | --- | --- |
-| `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. The session is separate from Search Console. |
+| `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Performance, GA4 and local files → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. The session is separate from Search Console. |
 | `prompt-connect` | Supply `provider` (`ollama`, `openai`, `gemini` or `anthropic`) and an optional `apiKey` in the request body. Retrieves model names without submitting samples. External providers use a server key if the field is blank. Returns a `connectionId` and `models`. |
 | `prompt-select` | Supply `connectionId`, a listed `model` and, for external models, `ratePerMillion` in whole US dollars. |
 | `prompt-status`, `prompt-disconnect` | Read or clear the in-memory connection shared by this running server. The key is never returned. |
@@ -162,7 +162,7 @@ export SONJOO_LIGHTHOUSE_ROOT="$HOME/.sonjoo-lighthouse"
 npm install --prefix "$SONJOO_LIGHTHOUSE_ROOT" --ignore-scripts lighthouse@13 puppeteer-core@26
 ```
 
-Open **Pages → Performance lab and field data**, choose **Local Lighthouse** and click **Check local runner**. Choose measured public pages on the audit origin. Document navigation is limited to the selected URL and its recorded, unredacted redirect hops. Only same-origin GET requests are served through Sonjoo's restricted fetcher. A run allows up to 200 requests and 90 seconds per URL. Blocked requests, including third-party assets, can change timings and scores. Inspect the evidence before comparing with remote results.
+Open **Pages → Performance, GA4 and local files → Performance lab and field data**, choose **Local Lighthouse** and click **Check local runner**. Choose measured public pages on the audit origin. Document navigation is limited to the selected URL and its recorded, unredacted redirect hops. Only same-origin GET requests are served through Sonjoo's restricted fetcher. A run allows up to 200 requests and 90 seconds per URL. Blocked requests, including third-party assets, can change timings and scores. Inspect the evidence before comparing with remote results.
 
 ### Scheduled Looker Studio delivery
 

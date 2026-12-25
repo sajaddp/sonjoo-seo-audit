@@ -424,9 +424,11 @@ export function scoreChart(points) {
     for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
     return element;
   };
-  const description = points.map(point => formatDate(point.date) + ' · ' + point.score).join(', ');
+  const captions = points.map(point => t('{date} · {score} / 100', {
+    date: formatDate(point.date), score: point.score,
+  }));
   const axis = draw('svg', { viewBox: '0 0 640 160', role: 'img', preserveAspectRatio: 'none',
-    'aria-label': 'Audit score over time on a scale from 0 to 100. ' + description });
+    'aria-label': t('Audit score over time on a scale from 0 to 100. {points}', { points: captions.join(' · ') }) });
   const span = 626;
   const firstTime = Date.parse(points[0].date);
   const duration = Date.parse(points.at(-1).date) - firstTime;
@@ -444,15 +446,15 @@ export function scoreChart(points) {
   coordinates.forEach(({ x, y }, i) => {
     const point = draw('circle', { cx: x, cy: y, r: coordinates.length > 40 ? 2 : 4, class: 'lib-chart-point' });
     const label = draw('title', {});
-    label.textContent = formatDate(points[i].date) + ' · ' + points[i].score + ' / 100';
+    label.textContent = captions[i];
     point.append(label);
     axis.append(point);
   });
   const labels = el('div', { class: 'lib-chart-labels', 'aria-hidden': 'true' }, el('span', {}, '100'), el('span', {}, '50'), el('span', {}, '0'));
-  const times = el('div', { class: 'lib-chart-times' }, el('span', {}, formatDate(points[0].date)),
+  const times = el('div', { class: 'lib-chart-times', dir: 'ltr' }, el('span', {}, formatDate(points[0].date)),
     points.length > 1 && el('span', {}, formatDate(points.at(-1).date)));
-  view.append(el('div', { class: 'lib-chart-axes' }, labels, axis), times,
+  view.append(el('div', { class: 'lib-chart-axes', dir: 'ltr' }, labels, axis), times,
     points.length > 1 && el('p', { class: 'muted lib-meta' },
-      'Each point is a saved audit. Check scope and measurement settings before comparing scores.'));
+      t('Each point is a saved audit. Check scope and measurement settings before comparing scores.')));
   return view;
 }

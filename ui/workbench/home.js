@@ -6,6 +6,12 @@ const addAudit = () => el('a', { class: 'button primary', href: '/run' }, icon('
 const detailLink = (href, label) => el('a', { class: 'inline-action', href }, label, icon('arrow', 16));
 const reportTitle = (audit) => audit.startUrl || audit.domain || t('Saved audit');
 
+export function scoreHistoryTitle(domain, count) {
+  return t(count === 1 ? '{domain} · {count} scored audit' : '{domain} · {count} scored audits', {
+    domain: document.documentElement.dir === 'rtl' ? `\u2066${domain}\u2069` : domain, count,
+  });
+}
+
 function renderTable(rows) {
   return table([t('Website'), t('Date'), t('Pages'), t('Score')], rows.map((audit) => {
     const time = auditStamp(audit.auditId, audit.startedAt);
@@ -175,7 +181,7 @@ export function renderHome(main) {
   let generation = 0;
   let domainGeneration = 0;
   let latest;
-  let activityKey;
+  let activityKey, latestAuditId, savedRunId;
   let outcome;
 
   function showError(host, title, action) {
@@ -246,6 +252,10 @@ export function renderHome(main) {
       const identity = JSON.stringify([rows, audit]);
       if (identity === latest) return;
       latest = identity;
+      latestAuditId = audit?.auditId;
+      if (savedRunId && !activity.contains(document.activeElement)) {
+        activity.parentElement.hidden = savedRunId === latestAuditId;
+      }
       recent.hidden = !rows.length;
       counts.hidden = !rows.length || !!domain;
       allReports.href = '/history' + (domain ? '?domain=' + encodeURIComponent(domain) : '');
@@ -264,7 +274,7 @@ export function renderHome(main) {
       }
       if (!audit) {
         if (domain && !rows.length) {
-          health.replaceChildren(emptyState('No saved audits for ' + domain,
+          health.replaceChildren(emptyState(t('No saved audits for {domain}', { domain }),
             t('Choose another site or start an audit.'), detailLink('/', t('All sites'))));
           suggestions.replaceChildren();
           board.hidden = false;
@@ -299,7 +309,7 @@ export function renderHome(main) {
         const eligible = chartPoints(points);
         if (eligible.length > 1) {
           trend.replaceChildren(el('div', { class: 'overview-subhead' },
-            el('h3', {}, audit.domain + ' · ' + eligible.length + ' scored audits'), history, compare), scoreChart(eligible));
+            el('h3', {}, scoreHistoryTitle(audit.domain, eligible.length)), history, compare), scoreChart(eligible));
         } else {
           health.append(el('div', { class: 'row health-links' }, history, compare));
         }
@@ -329,7 +339,8 @@ export function renderHome(main) {
     if (key !== activityKey) {
       activityKey = key;
       const retainFocus = activity.contains(document.activeElement);
-      activity.parentElement.hidden = !run?.runId;
+      savedRunId = run?.status === 'complete' ? run.auditId : null;
+      activity.parentElement.hidden = !run?.runId || Boolean(savedRunId && savedRunId === latestAuditId && !retainFocus);
       const urgent = run?.status === 'running' || (run?.status === 'complete' && !run.auditId);
       operations.classList.toggle('has-live-run', urgent);
       runCard(activity, run);

@@ -157,7 +157,7 @@ Segments may overlap. The same URL can count in several segments, so their total
 
 - In **Page distributions**, compare recorded HTML and rendered robots tags, canonical links, titles, descriptions, internal links and external links. Missing, failed and incomplete captures are outside the comparable count. A change to links can include additions and removals together. Select a band to review examples or export the selection.
 - Open **Page budgets · bytes** to set optional limits on decoded response bodies. The total includes the final document, captured frame documents and observed subresource responses, including repeats and redirect bodies. It excludes headers and cache hits with no request. A partial sum can prove an overrun but cannot establish a pass.
-- **Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, select up to five and choose the source. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
+- **Performance, GA4 and local files → Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, select up to five and choose the source. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
 - **Redirecting links and rules** shows observed source and destination pairs. Update links at the source where possible. Review mappings, choose a server and status and preview rules before download. Test in staging. Sonjoo never changes the server.
 - Open a URL and choose **Keyphrases** for English or Persian text recorded during the crawl. Suggestions use up to 16 KiB and 2,048 words. Repeated two- and three-word phrases rank by frequency and length. **JSON-LD editor** prepares an editable draft from available evidence. Verify facts before publishing. Validation cannot guarantee a rich result.
 
@@ -167,13 +167,13 @@ Open **Score and coverage history** in a saved summary or **Affected page histor
 
 For a keyword check, open **Summary → Google rank history**. Enter the keyword, location and device. Each lookup uses SerpApi quota and checks the first organic results page for the site's host. If the host is absent, its position is unknown. This browser retains the latest 200 observations per site. Use **Clear site history** to remove them.
 
-In **URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
+In **Performance, GA4 and local files → URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
 
 Review [Google access by feature](../../api/evidence-and-exports/#google-access) and [optional measurement setup](../../api/evidence-and-exports/#optional-measurements) for provider credentials, quotas and local Lighthouse installation.
 
 ### Google Analytics 4
 
-Use **Pages → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
+Use **Pages → Performance, GA4 and local files → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
 
 1. Enable **Google Analytics Data API** in the project that owns your Desktop OAuth client. You can reuse the [Search Console client JSON](#connect-to-google-search-console). Choose the file under **Desktop OAuth client**, select **Authorize Google Analytics**, grant read-only access and return to **Check access**.
 2. In Google Analytics, select the property and open **Admin → Property settings → Property details**. Copy the numeric **Property ID**. A stream ID can also be numeric. Use the ID from Property details, never a stream ID, measurement ID (`G-…`) or Tag Manager container ID (`GTM-…`).
@@ -239,7 +239,7 @@ To have a model review page text **inside Sonjoo**, start in **Settings → AI c
    - **OpenAI, Gemini or Anthropic** requires a provider API key. Use the key link in Settings. A chat subscription alone does not provide API access.
 2. Choose a model. For external models, open **Model pricing** and enter the higher of the input and output prices in US dollars per million tokens, rounded up to a whole dollar. Select **Use this model**.
 3. Start a **Website crawl** with **Save text for content analysis** enabled, or configure a named **Custom extraction**. Only save text you are authorized to keep. Crawling does not send anything to a model.
-4. In the report, filter **Pages**, open **AI content review** and enable review. If you just connected in another tab, choose **Refresh connection**. Inspect the local samples and select pages. For extracted text, choose **Custom extraction**, enter its exact name and select **Preview filtered pages**. Changing filters, input or preview page clears the selection.
+4. In the report, filter **Pages**, open **AI content review** and enable review. If you just connected in another tab, choose **Refresh connection**. Inspect the local samples and select pages. For extracted text, choose **Custom extraction**, enter its exact name and select **Preview filtered pages**. Select up to ten pages across previews. **Clear selection**, a filter change or a change to the input source or extraction clears the selection. Paging keeps your selections, completed review and JSON download.
 5. Optionally edit the four questions or clear any you want to skip. Check the request and token limits. For an external model, check the spending limit in US cents and confirm the destination for this batch. Samples and questions can contain personal data, URLs and secrets.
 6. Select **Review selected pages**. Download the JSON before leaving or running another review. It includes the questions, preset version, model, input source, URL, truncation status and observations. It can contain private excerpts.
 
@@ -253,7 +253,7 @@ Observations never affect scores or validation. Verify each quote and interpreta
 
 ### Import local URL evidence
 
-In a saved crawl report, open **Pages → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved crawl report, open **Pages → Performance, GA4 and local files → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders

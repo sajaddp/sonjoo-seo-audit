@@ -597,7 +597,7 @@ function categoryIssues(entries) {
 }
 
 function reportPriorities(entries, fixes) {
-  const heading = fixes.slice(0, 3).some(needsReview) ? 'Start here' : t('Start with these fixes');
+  const heading = fixes.slice(0, 3).some(needsReview) ? t('Start here') : t('Start with these fixes');
   const actions = el('div', { class: 'report-priorities' },
     el('div', { class: 'report-priority-head' }, el('h3', { tabindex: '-1' }, heading),
       fixes.length > 0 && el('div', {}, el('small', { class: 'muted' }, fixes.length + t(fixes.length === 1 ? ' priority' : ' priorities')), link('#fix-queue?all', [t('All issues'), icon('arrow', 15)]))));
@@ -1316,7 +1316,7 @@ function copyBrief(context, fix, examplePage, recommendation, row) {
     } finally {
       copy.disabled = false;
     }
-  });
+  }, 'inline-action');
   wrapper.append(copy, feedback, output);
   return wrapper;
 }
@@ -1550,7 +1550,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     status.value = defaultStatus;
     applyFilters();
     search.focus();
-  });
+  }, 'inline-action');
   pages.append(previous, next);
 
   function applyFilters() {

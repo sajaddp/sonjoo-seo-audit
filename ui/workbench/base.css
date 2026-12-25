@@ -195,6 +195,7 @@ dialog::backdrop { background: color-mix(in srgb, #101b2c 46%, transparent); }
 :where(tbody tr:hover) { background: var(--subtle); }
 :where(.stack, .row, .table-scroll) { min-width: 0; }
 :where(.inline-action) { display: inline-flex; gap: 5px; align-items: center; text-decoration: none; font-weight: 650; }
+button.inline-action:not(.icon-button) { padding-inline: 4px; background: transparent; border-color: transparent; color: var(--accent-strong); }
 :where(.inline-action:hover) { text-decoration: underline; }
 .workbench { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100dvh; }
 .sidebar {

@@ -203,6 +203,14 @@
   padding-inline: clamp(12px, 2cqi, 25px);
   border-radius: 6px;
 }
+#report-overview > .report-disclosure > summary {
+  justify-content: flex-end;
+  min-height: 34px;
+  padding-block: 4px;
+  color: var(--accent-strong);
+  font-size: .8125rem;
+  font-weight: 600;
+}
 .summary-layout {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -714,7 +722,7 @@
   .report-pagination { padding-inline: 7px; }
 }
 @container (max-width: 25rem) {
-  .report-issue-filter { padding: 10px; grid-template-columns: minmax(0, 1fr); }
+  .report-issue-filter { padding: 10px; gap: 7px; }
   #fix-queue .report-issue-row { grid-template: "rank name" auto "rank status" auto "rank points" auto / 1rem minmax(0, 1fr); }
   #fix-queue .report-issue-row > :is(.report-chip, .report-issue-distribution, .report-issue-points) { text-align: start; justify-self: start; max-width: none; }
 }

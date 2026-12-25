@@ -156,11 +156,15 @@ export function promptReview(endpoint, selection) {
   const next = el('button', { type: 'button' }, t('Next'));
   const range = el('span');
   const pagination = el('div', { class: 'row', hidden: true }, previous, range, next);
-  const samples = el('div', { class: 'stack' });
+  const samples = el('div', { class: 'prompt-samples' });
+  const count = el('strong', { 'aria-live': 'polite' });
+  const clear = el('button', { type: 'button', class: 'inline-action' }, t('Clear selection'));
+  const limitHint = el('span', { class: 'muted', 'aria-live': 'polite' });
   const questions = presets.map(([, question]) => el('textarea', { rows: 2, maxlength: 256, dir: 'auto' }, t(question)));
   const provider = providerSelect();
   const model = el('input', { required: true, dir: 'ltr', maxlength: 100, placeholder: 'llama3.2' });
-  const requests = number(3, 10);
+  const maxPages = 10;
+  const requests = number(3, maxPages);
   const tokens = number(25000, 100000);
   const rate = priceInput();
   const cents = number(25, 10000);
@@ -178,13 +182,14 @@ export function promptReview(endpoint, selection) {
   const status = el('p', { role: 'status' });
   const output = el('div');
   const current = el('strong');
-  const refresh = el('button', { type: 'button' }, t('Refresh connection'));
+  const refresh = el('button', { type: 'button', class: 'inline-action' }, t('Refresh connection'));
   const manage = setupLink();
   const manual = el('details', {}, el('summary', {}, t('Manual model setup')),
     fields(label('Provider', provider), label('Model', model)), setup);
   const controls = el('fieldset', { class: 'stack', hidden: true, disabled: true },
     el('div', { class: 'row' }, current, manage, refresh), manual,
     fields(label('Input source', source), extraction, load),
+    el('div', { class: 'row' }, count, clear, limitHint),
     samples, pagination,
     el('details', {}, el('summary', {}, t('Questions · preset v1')),
       el('p', { class: 'muted' }, t('Edit any question or clear it to skip it. The model receives only these questions and each selected sample.')),
@@ -202,7 +207,6 @@ export function promptReview(endpoint, selection) {
   async function connect() {
     const task = active = new AbortController();
     controls.disabled = true;
-    output.replaceChildren();
     consent.checked = false;
     status.textContent = t('Loading…');
     try {
@@ -239,18 +243,23 @@ export function promptReview(endpoint, selection) {
   refresh.onclick = connect;
 
   let active, offset = 0;
-  const selected = new Set();
+  const selected = new Map();
+  function clearSelection() {
+    selected.clear();
+    consent.checked = false;
+    for (const check of samples.querySelectorAll('input')) check.checked = false;
+    settings();
+  }
+  clear.onclick = clearSelection;
   function reset() {
     active?.abort();
     active = null;
-    consent.checked = false;
-    selected.clear();
     samples.replaceChildren();
-    output.replaceChildren();
+    clearSelection();
+    if (!enable.checked) output.replaceChildren();
     pagination.hidden = start.disabled = cancel.hidden = true;
     controls.disabled = controls.hidden = !enable.checked;
     status.textContent = '';
-    settings();
   }
   enable.onchange = () => {
     reset();
@@ -267,7 +276,13 @@ export function promptReview(endpoint, selection) {
     else setup.replaceChildren(t('Before starting Sonjoo, set'), ' ', el('code', {}, 'SONJOO_' + provider.value.toUpperCase() + '_API_KEY'));
     permission.textContent = t('I authorize sending the selected samples and questions to') + ' ' +
       provider.selectedOptions[0].textContent + ' / ' + model.value.trim() + ' (' + selected.size + ').';
-    consent.disabled = !selected.size || !model.value.trim();
+    count.textContent = t('Selected pages: {count}', { count: selected.size });
+    clear.disabled = !selected.size;
+    const overLimit = selected.size > requests.valueAsNumber;
+    limitHint.textContent = overLimit ? t('Request limit: {limit}. Change it under “{settings}”.', {
+      limit: requests.value, settings: t('Request and token limits'),
+    }) : selected.size === maxPages ? t('Maximum 10 pages per review.') : '';
+    consent.disabled = Boolean(active) || !selected.size || overLimit || !model.value.trim();
     start.disabled = consent.disabled || (!local && !consent.checked);
   }
   controls.oninput = event => {
@@ -276,19 +291,22 @@ export function promptReview(endpoint, selection) {
   };
   settings();
   async function preview(page) {
-    reset();
     if (!extraction.hidden && !name.value.trim()) {
       status.textContent = t('Enter an extraction name.'); name.focus(); return;
     }
+    active?.abort();
+    const task = active = new AbortController();
+    consent.checked = false;
+    settings();
     const query = new URLSearchParams(selection());
     query.set('promptSource', extraction.hidden ? 'body' : 'extract:' + name.value.trim());
     query.set('limit', 10);
     query.set('offset', page);
-    const task = active = new AbortController();
     status.textContent = t('Loading…');
     try {
       const data = await api(endpoint + '?' + query, { signal: task.signal });
       if (active !== task) return;
+      samples.replaceChildren();
       offset = page;
       status.textContent = data.rows.length ? '' : t('No matching pages');
       if (data.rows.length && !data.rows.some(row => row.text.trim())) {
@@ -300,18 +318,28 @@ export function promptReview(endpoint, selection) {
       previous.disabled = !offset;
       next.disabled = offset + 10 >= data.total;
       for (const row of data.rows) {
-        const check = el('input', { type: 'checkbox', disabled: !row.text.trim() });
+        const saved = selected.get(row.url);
+        if (saved && saved.text !== row.text) selected.delete(row.url);
+        const check = el('input', { type: 'checkbox', disabled: !row.text.trim(), checked: selected.has(row.url) });
         check.onchange = () => {
-          if (check.checked) selected.add(row); else selected.delete(row);
+          if (!check.checked) selected.delete(row.url);
+          else if (selected.size < maxPages) selected.set(row.url, row);
+          else check.checked = false;
+          consent.checked = false;
           settings();
         };
         samples.append(el('div', {}, el('label', {}, check, ' ', el('bdi', { dir: 'ltr' }, row.url)),
           row.text.trim() ? el('details', {}, el('summary', {}, t('Inspect sample'), row.limited && t(' · Truncated sample')),
-            el('p', { dir: 'auto' }, row.text)) : el('small', {}, ' · ', t('No captured value'))));
+            el('p', { dir: 'auto' }, row.text)) : el('small', {}, t('No captured value'))));
       }
     } catch (error) {
       if (active === task) status.textContent = error.message;
-    } finally { if (active === task) active = null; }
+    } finally {
+      if (active === task) {
+        active = null;
+        settings();
+      }
+    }
   }
   load.onclick = () => preview(0);
   previous.onclick = () => preview(offset - 10);
@@ -327,12 +355,11 @@ export function promptReview(endpoint, selection) {
       ratePerMillion: external.hidden ? 0 : rate.valueAsNumber, costCents: external.hidden ? 0 : cents.valueAsNumber,
     };
     const task = active = new AbortController();
-    const body = JSON.stringify({ action: 'prompt', connectionId: connection?.connectionId, enabled: true, plan, pages: [...selected],
+    const body = JSON.stringify({ action: 'prompt', connectionId: connection?.connectionId, enabled: true, plan, pages: [...selected.values()],
       consent: !external.hidden && consent.checked ? plan.provider + '/' + plan.model : null });
     controls.disabled = true;
     cancel.hidden = false;
     status.textContent = t('Reviewing selected pages…');
-    output.replaceChildren();
     try {
       const data = await api('/api/measurements', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body, signal: task.signal });

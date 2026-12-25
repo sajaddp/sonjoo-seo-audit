@@ -33,7 +33,7 @@ Each crawl allows up to 25 mobile attempts in addition to the desktop renders. E
 
 ## Choose a performance source
 
-In a saved crawl, filter **Pages**, expand **Performance lab and field data**, then choose **Load filtered URLs**. Choose a source, select up to five eligible URLs and choose **Measure selected URLs**. Pick a device for a new measurement. The recorded crawl retains its original profile.
+In a saved crawl, filter **Pages**, expand **Performance, GA4 and local files → Performance lab and field data**, then choose **Load filtered URLs**. Choose a source, select up to five eligible URLs and choose **Measure selected URLs**. Pick a device for a new measurement. The recorded crawl retains its original profile.
 
 | Source | Use it to answer | Requirements |
 | --- | --- | --- |
