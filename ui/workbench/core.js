@@ -262,15 +262,16 @@ export function destinationCounts(fix) {
 }
 
 export function affectedReach(fix, formatCount = counted) {
+  const label = formatCount === counted ? t : text => text;
   if (fix.targetScope === 'site') {
-    const affected = fix.affectedUrls == null ? 'Affected targets unknown' : formatCount(fix.affectedUrls, 'affected target');
-    const checked = fix.checkedUrls == null ? 'URLs checked unknown' : formatCount(fix.checkedUrls, 'URL') + ' checked';
-    return `Site-wide · ${affected} · ${checked}`;
+    const affected = fix.affectedUrls == null ? label('Affected targets unknown') : formatCount(fix.affectedUrls, 'affected target');
+    const checked = fix.checkedUrls == null ? label('URLs checked unknown') : formatCount(fix.checkedUrls, 'URL') + label(' checked');
+    return `${label('Site-wide')} · ${affected} · ${checked}`;
   }
   const destinations = destinationCounts(fix);
   const pages = formatCount(fix.affectedUrls, sharedTarget(fix) || destinations ? 'referring page' : 'observed URL');
   if (!destinations) return pages;
-  return formatCount(destinations.observed, 'broken destination') + (destinations.sampled ? ' in sample' : '') + ' · ' + pages;
+  return formatCount(destinations.observed, 'broken destination') + (destinations.sampled ? label(' in sample') : '') + ' · ' + pages;
 }
 
 export function sharedDestination(fix) {
@@ -288,7 +289,7 @@ export function sharedDestination(fix) {
 
 export function boundLabel(report, bounds) {
   if (scoreHeadlineWithheld(report) || bounds.uninformative) return t('Insufficient evidence');
-  return provisionalScore(report) ? 'Provisional' : 'Score unavailable';
+  return provisionalScore(report) ? t('Provisional') : t('Score unavailable');
 }
 
 export function historyScoreNote(report, compact = false) {
@@ -297,9 +298,9 @@ export function historyScoreNote(report, compact = false) {
   if (insufficient) return t('Insufficient evidence');
   if (bounds) {
     if (compact) return provisionalScore(report)
-      ? el('span', {}, el('span', {}, `${bounds.lower} / 100`), ' minimum')
+      ? el('span', {}, el('bdi', { dir: 'ltr' }, `${bounds.lower} / 100`), t(' minimum'))
       : boundLabel(report, bounds);
-    return `${boundLabel(report, bounds)} · Conservative lower bound ${bounds.lower} / 100`;
+    return `${boundLabel(report, bounds)} · ${t('Conservative lower bound')} ${bounds.lower} / 100`;
   }
   if (provisionalScore(report)) return t('Insufficient evidence');
   return null;
@@ -328,11 +329,11 @@ export function safeAddress(value) {
 }
 
 export const crawlReachability = {
-  reachable: 'Observed path from the starting URL',
-  'unreachable-linked': 'Linked, but no observed path from the starting URL',
+  reachable: t('Observed path from the starting URL'),
+  'unreachable-linked': t('Linked, but no observed path from the starting URL'),
   'orphan-candidate': t('Orphan candidate'),
-  excluded: 'Excluded from crawl or indexing',
-  unknown: 'Unknown from this audit',
+  excluded: t('Excluded from crawl or indexing'),
+  unknown: t('Unknown from this audit'),
 };
 
 export function recordedCrawlDepth(row) {

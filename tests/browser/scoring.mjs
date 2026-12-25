@@ -269,6 +269,12 @@ try {
   await page.goto(base);
   await exact(main.locator('.overview-reports'), '69.85 / 100').waitFor();
   await exact(main.locator('.overview-reports'), '69.85 / 100 minimum').waitFor();
+  await page.evaluate(() => localStorage.setItem('sonjoo-language', 'fa'));
+  await page.reload();
+  const minimum = exact(main.locator('.overview-reports'), '69.85 / 100 حداقل');
+  await minimum.waitFor();
+  assert.equal(await minimum.locator('bdi').getAttribute('dir'), 'ltr');
+  await page.evaluate(() => localStorage.removeItem('sonjoo-language'));
   await page.unroute(base + recentPath);
 
   const narrowAudit = await audit(labels, 'geo-semantic-html\ngeo-pay-per-crawl');

@@ -25,6 +25,8 @@ assert.equal(check('[old-action]')[0][1], 'Missing action ID');
 assert.equal(check('[time response: 1250s]')[0][1], 'Contradiction');
 assert.equal(check('[core-title-missing effort: Large]')[0][2], '[core-title-missing effort: Small]');
 assert.equal(check('Traffic will increase 50%.')[0][1], 'Unverifiable');
+assert.equal(check('[security-https:]')[0][1], 'Unverifiable');
+assert.deepEqual(check('Summary\n[pages: 2] will rank.'), [['[pages: 2] will rank.', 'Unverifiable']]);
 assert.equal(check('[pages: 2%]')[0][1], 'Unverifiable');
 
 const distribution = summarize();

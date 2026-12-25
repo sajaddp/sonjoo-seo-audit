@@ -323,7 +323,7 @@ export function renderArchitecture(host, context) {
     if (mode === 'force') notes.push('Spacing reflects the visible links only. It is not a measure of page importance.');
     if (unknown) notes.push('No internal-link graph was recorded for this audit. Recorded URL and HTTP data are still available.');
     else if (data.coverage.limited) notes.push(t('Crawl coverage is incomplete. Orphan candidates reflect only checked pages.'));
-    else notes.push('Link evidence covers checked pages only.');
+    else notes.push(t('Link evidence covers checked pages only.'));
     if (!distance) notes.push('This saved report shows the depth recorded during scheduling. Shortest link distance is unavailable.');
     else if (data.scope?.mode === 'list') notes.push('A URL list has no single starting page for measuring click distance.');
     else notes.push(t('Link distance counts the shortest observed path from the starting URL.'));
@@ -344,14 +344,14 @@ export function renderArchitecture(host, context) {
         edge.nofollow ? `${quantity(edge.nofollow)} nofollow` : '',
         Number.isInteger(edge.brokenLinkStatus) ? `Recorded link check HTTP ${edge.brokenLinkStatus}` : '',
       ].filter(Boolean).join(' · ');
-      return el('li', {}, button(address(neighbor), () => selectUrl(neighbor.url, true)),
+      return el('li', {}, button(address(neighbor), () => selectUrl(neighbor.url, true), { dir: 'ltr' }),
         kinds && el('span', { class: 'muted' }, kinds));
     });
     const unavailable = !data.coverage.graphAvailable;
-    const description = unavailable ? 'Link evidence is unavailable.'
-      : Number.isFinite(total) ? `${quantity(entries.length)} of ${quantity(total)} recorded connections shown`
-        : entries.length ? 'Recorded connections to URLs in this view' : 'No connections to other URLs in this view';
-    return el('div', { class: 'architecture-relationship' }, el('h4', {}, incoming ? 'Links to this URL' : 'Links from this URL'),
+    const description = unavailable ? t('Link evidence is unavailable.')
+      : Number.isFinite(total) ? t('{shown} of {total} recorded connections shown', { shown: quantity(entries.length), total: quantity(total) })
+        : entries.length ? t('Recorded connections to URLs in this view') : t('No connections to other URLs in this view');
+    return el('div', { class: 'architecture-relationship' }, el('h4', {}, incoming ? t('Links to this URL') : t('Links from this URL')),
       el('p', { class: 'muted' }, description), entries.length ? el('ul', {}, entries) : null);
   }
 
@@ -391,7 +391,7 @@ export function renderArchitecture(host, context) {
     for (let at = node; at; at = nodes.get(at.pathParent)) path.unshift(at);
     return el('section', { class: 'discovery-path' },
       el('h4', {}, start ? t('Exploratory path') : t('First discovery')),
-      el('ol', {}, path.map(at => el('li', {}, el('a', { href: urlDetailHref(at.url, renderedHash ?? scopeHash) },
+      el('ol', {}, path.map(at => el('li', {}, el('a', { dir: 'ltr', href: urlDetailHref(at.url, renderedHash ?? scopeHash) },
         address(at)), ' · ', at.pathSource))),
       el('div', { class: 'architecture-actions' },
         button(t('Start here'), () => changeRoot(node.url), { disabled: start === node.url || !data.coverage.graphAvailable }),
@@ -409,15 +409,15 @@ export function renderArchitecture(host, context) {
     const score = Number.isFinite(node.linkScore) ? `${quantity(node.linkScore)}/100` : t('Unavailable');
     const facts = [
       [t('HTTP status'), status(node)], [t('Indexability'), indexabilityNames[node.indexability] ?? t('Unavailable')],
-      ['Shortest observed link distance', quantity(node.linkDistance)],
-      ['Crawl scheduling depth', quantity(recordedCrawlDepth(node))],
-      ['Link reachability', crawlReachability[node.reachability] ?? (node.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
-      ['Evidence', measured],
+      [t('Shortest observed link distance'), quantity(node.linkDistance)],
+      [t('Crawl scheduling depth'), quantity(recordedCrawlDepth(node))],
+      [t('Link reachability'), crawlReachability[node.reachability] ?? (node.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
+      [t('Evidence'), measured],
       [t('Internal link score'), el('span', { title: 'Relative internal link strength in this audit' }, score)],
-      ['Recorded URLs linking in', count(node.inlinkCount)], ['Internal destinations', count(node.internalOutlinkCount)],
+      [t('Recorded URLs linking in'), count(node.inlinkCount)], [t('Internal destinations'), count(node.internalOutlinkCount)],
     ];
     const linkCheck = Number.isInteger(node.brokenLinkStatus);
-    if (linkCheck) facts.splice(1, 0, ['Recorded link check', `HTTP ${node.brokenLinkStatus}`]);
+    if (linkCheck) facts.splice(1, 0, [t('Recorded link check'), `HTTP ${node.brokenLinkStatus}`]);
     const notes = [
       node.brokenInlinkCount > 0 && (linkCheck
         ? 'A recorded link check observed an error on an incoming link.'
@@ -435,12 +435,12 @@ export function renderArchitecture(host, context) {
     ];
     inspector.replaceChildren(
       el('h3', { tabindex: '-1' }, t('URL and links')),
-      el('p', { class: 'architecture-inspector-url', title: address(node) }, address(node)),
+      el('p', { class: 'architecture-inspector-url', dir: 'ltr', title: address(node) }, address(node)),
       ...(node.queryRedacted ? [el('p', { class: 'muted' }, 'Query withheld')] : []),
       ...(node.title ? [el('p', { class: 'architecture-inspector-title', dir: 'auto' }, node.title)] : []),
       el('div', { class: 'architecture-actions' },
-        el('a', { href: urlDetailHref(node.url, renderedHash ?? scopeHash) }, 'Open URL details'),
-        button('Explore this URL’s links', () => explore(node.url), { disabled: !data.coverage.graphAvailable || focusedUrl === node.url })),
+        el('a', { href: urlDetailHref(node.url, renderedHash ?? scopeHash) }, t('Open URL details')),
+        button(t('Explore this URL’s links'), () => explore(node.url), { disabled: !data.coverage.graphAvailable || focusedUrl === node.url })),
       ...(isCrawl() ? [discoveryPath(node)] : []),
       el('dl', { class: 'architecture-facts' }, facts.map(([key, value]) => el('div', {}, el('dt', {}, key), el('dd', {}, value)))),
       ...notes.filter(Boolean).map((note) => el('p', { class: 'architecture-note' }, note)),
@@ -459,7 +459,7 @@ export function renderArchitecture(host, context) {
       ...(lens ? [button('Browse all matching URLs', refreshView)] : []),
       table(['URL', hierarchy.textContent, t('HTTP status'), t('Indexability'), t('URLs linking in'), t('Link score')], rows.map((node) => [
         button(address(node), () => selectUrl(node.url, true), {
-          class: 'architecture-result-url', 'aria-pressed': String(selected === node), dataset: { architectureUrl: node.url },
+          class: 'architecture-result-url', dir: 'ltr', 'aria-pressed': String(selected === node), dataset: { architectureUrl: node.url },
         }), quantity(observedDistances === false ? node.depth : node.linkDistance), status(node), indexabilityNames[node.indexability] ?? t('Unavailable'),
         data.coverage.graphAvailable ? quantity(node.inlinkCount) : t('Unavailable'), quantity(node.linkScore),
       ]), { label: 'Recorded URL evidence' }));

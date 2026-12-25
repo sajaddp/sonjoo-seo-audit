@@ -160,7 +160,7 @@ function brandingDialog(context, restoreFocus) {
       el('p', { class: 'muted' }, t('Summary, scope and score limits are always included. Sections without data are omitted.'))),
     narrative.element, feedback, openPreview, el('div', { class: 'row' }, download, preview, close));
   const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },
-    el('h2', { id: 'report-branding-title' }, 'Brand the PDF report'), form);
+    el('h2', { id: 'report-branding-title' }, t('Brand the PDF report')), form);
   form.addEventListener('input', clearPreview);
   dialog.addEventListener('close', () => { clearPreview(); restoreFocus.focus(); });
   dialog.addEventListener('cancel', (event) => { if (download.disabled) event.preventDefault(); });
@@ -187,7 +187,7 @@ function brandingDialog(context, restoreFocus) {
     const body = { agency: agency.value, client: client.value, whiteLabel: whiteLabel.checked, sections: selected };
     if (narrative.draft.value.trim()) body.narrative = narrative.draft.value;
     for (const input of form.querySelectorAll('input, textarea, select')) input.disabled = true;
-    feedback.textContent = 'Preparing PDF…';
+    feedback.textContent = t('Preparing PDF…');
     try {
       if (file) {
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -207,7 +207,7 @@ function brandingDialog(context, restoreFocus) {
         clearPreview();
         openPreview.href = url;
         openPreview.hidden = false;
-        feedback.textContent = 'Preview ready. Opens in a new tab.';
+        feedback.textContent = t('Preview ready. Opens in a new tab.');
         return;
       }
       const filename = response.headers.get('Content-Disposition')?.match(/filename="([a-z0-9.-]+)"/i)?.[1];
@@ -704,13 +704,13 @@ function reportSummary(host, context, entries, fixes) {
   const insufficient = withheld || (reliability?.state === 'unavailable' && bounds != null) || bounds?.uninformative || provisional && !bounds;
   const measured = !withheld && !provisional && !bounds && Number.isFinite(score);
   const lowerScore = insufficient ? null : bounds?.lower;
-  const scoreLabel = lowerScore != null ? 'Minimum audit score' : t('Audit score');
+  const scoreLabel = lowerScore != null ? t('Minimum audit score') : t('Audit score');
   const status = result.completionState === 'completed-with-gaps' ? t('Completed with gaps') : null;
   const overview = el('section', { class: 'report-snapshot' });
   const scoreLine = el('div', { class: 'report-score-main', title: lowerScore != null ? scoreLabel : null },
     el('span', { class: 'report-fact-label' }, scoreLabel),
     measured || lowerScore != null
-      ? el('div', {}, el('strong', { class: 'report-score' }, lowerScore ?? score), ' / 100')
+      ? el('div', { dir: 'ltr' }, el('strong', { class: 'report-score' }, lowerScore ?? score), ' / 100')
       : el('strong', { class: 'score-state' }, insufficient ? t('Insufficient evidence') : t('No score')));
   if (measured) {
     const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': scoreLabel });
@@ -731,9 +731,9 @@ function reportSummary(host, context, entries, fixes) {
   if (lowerScore != null && bounds.lower !== bounds.upper) {
     const missing = entries.filter(entry => ['unmeasured', 'unknown-applicability'].includes(entry.row.scoringRole));
     const note = el('p', { class: 'report-snapshot-note' },
-      el('strong', {}, `Estimated range ${bounds.lower}–${bounds.upper} / 100. `),
-      'The score depends on missing measurements',
-      missing.length ? ' including ' : ' or checks with unknown applicability.');
+      el('strong', {}, t('Estimated range'), ' ', el('bdi', { dir: 'ltr' }, `${bounds.lower}–${bounds.upper} / 100`), '. '),
+      missing.length ? t('The score depends on missing measurements including ')
+        : t('The score depends on missing measurements or checks with unknown applicability.'));
     missing.slice(0, 3).forEach((entry, index) => {
       if (index) note.append(', ');
       note.append(link(findingHash(entry.id), entry.name));
@@ -783,10 +783,10 @@ function reportSummary(host, context, entries, fixes) {
   if (reliability?.state) {
     const qualifier = {
       incomplete: withheld ? t('The available evidence cannot support an overall headline score.')
-        : lowerScore != null ? 'The summary shows the minimum score supported by this audit. Missing measurements may raise it.'
-        : 'Unresolved measurements may change the final result.',
-      unavailable: 'A score could not be calculated from the available evidence.',
-      'not-applicable': 'No scoring criterion applies to this evidence.',
+        : lowerScore != null ? t('The summary shows the minimum score supported by this audit. Missing measurements may raise it.')
+        : t('Unresolved measurements may change the final result.'),
+      unavailable: t('A score could not be calculated from the available evidence.'),
+      'not-applicable': t('No scoring criterion applies to this evidence.'),
     }[reliability.state];
     const categoryCoverage = (result.categoryResults ?? []).filter(({ scoreCoverage }) => Number.isFinite(scoreCoverage?.categoryWeight))
       .map(({ categoryName, categoryId, scoreCoverage }) =>

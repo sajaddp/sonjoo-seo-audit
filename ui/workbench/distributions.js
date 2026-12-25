@@ -28,6 +28,13 @@ const domMetrics = ['Robots meta','Canonical','Title','Description','Internal li
 const comparisonState = r => r.comparison?.state ?? unknown;
 const canonicalGroups = 'Duplicate groups · canonical consistency';
 const groupMembers = 'Duplicate group members';
+const canonicalAdvice = {
+  'Conflicting declarations': t('Check each flagged page for competing HTML and HTTP canonicals. Keep one intended target.'),
+  'Inconsistent targets': t('Compare the targets within each exact group. Point copies of the same content to one preferred URL.'),
+  'Missing declarations': t('Review the pages marked missing and add the intended canonical where appropriate.'),
+  'Consistent target': t('The copies agree. Confirm the shared target is the intended URL before changing anything.'),
+  Unresolved: t('Check the incomplete evidence before making changes. An unverified target may be valid.'),
+};
 export const metrics = {
   'Content comparison': comparisonState,
   'Content comparison · depth': r => (r.depth ?? unknown) + ' · ' + comparisonState(r),
@@ -125,8 +132,8 @@ function show(summary, scan, host, urlLink) {
     selection?.abort();
     list.replaceChildren();
   }
-  const view = el('select', {'aria-label':'Distribution'}, Object.keys(summary.classify).map(name=>el('option',{value:name},t(name))));
-  const filter = el('input', {placeholder:'Filter groups', 'aria-label':'Filter groups'});
+  const view = el('select', {'aria-label':t('Distribution')}, Object.keys(summary.classify).map(name=>el('option',{value:name},t(name))));
+  const filter = el('input', {placeholder:t('Filter groups'), 'aria-label':t('Filter groups')});
   const graph = el('div', {class:'stack'});
   const list = el('div', {class:'stack'});
   async function select(label, count, metric = view.value) {
@@ -135,14 +142,14 @@ function show(summary, scan, host, urlLink) {
     const {signal} = selection;
 
     const group = [];
-    const status = el('p', {role:'status'}, 'Loading matching URLs…');
+    const status = el('p', {role:'status'}, t('Loading matching URLs…'));
     list.append(status);
     let cursor = 0;
     let displayed = 0;
     async function load() {
       displayed += group.length;
       group.length = 0;
-      status.textContent = 'Loading matching URLs…';
+      status.textContent = t('Loading matching URLs…');
       list.replaceChildren(status);
       try {
         for await (const row of scan(cursor, signal)) {
@@ -154,10 +161,11 @@ function show(summary, scan, host, urlLink) {
         if (group.length !== Math.min(2000, count - displayed)) throw new Error('Inventory changed. Reopen distributions.');
       } catch (error) { if (!signal.aborted) status.textContent = error.message; return; }
       const next = displayed + group.length < count;
-      const title = el('h3',{tabindex:'-1'},label+' · '+(displayed+1)+'–'+(displayed+group.length)+' of '+count);
-      list.replaceChildren(title, results, el('div',{class:'row'},previous,more,save,
-        next && el('button',{onclick:load},'Load next URLs'),
-        displayed > 0 && el('button',{onclick:()=>select(label,count,metric)},'Back to first URLs')));
+      const title = el('h3',{tabindex:'-1'},t(label)+' · '+t('{start}–{end} of {total}', { start:displayed+1, end:displayed+group.length, total:count }));
+      const advice = (metric === canonicalGroups || metric === groupMembers) && canonicalAdvice[group[0]?.comparison?.canonical];
+      list.replaceChildren(title, advice && el('p', {}, advice), results, el('div',{class:'row'},previous,more,save,
+        next && el('button',{onclick:load},t('Load next URLs')),
+        displayed > 0 && el('button',{onclick:()=>select(label,count,metric)},t('Back to first URLs'))));
       display(0);
       title.focus();
     }
@@ -185,9 +193,9 @@ function show(summary, scan, host, urlLink) {
           summary.groups.get(groupMembers).get(r.comparison.group), groupMembers) },
           r.comparison.group + ' · ' + summary.groups.get(groupMembers).get(r.comparison.group) + ' / ' + r.comparison.members) : '—',
         t(r.comparison?.canonical ?? '—'),
-        [r.canonicalEvidence?.state ?? unknown, ...(r.canonicalEvidence?.sources ?? []).map(s =>
-          s.source+' · '+(s.destination || 'Invalid')+(s.queryRedacted ? ' (query hidden)' : '')+' · '+(s.status ? 'HTTP '+s.status : 'Target unverified')),
-          r.canonicalEvidence?.truncated && 'First 8 declarations'].filter(Boolean).join(' / '),
+        [t(r.canonicalEvidence?.state ?? unknown), ...(r.canonicalEvidence?.sources ?? []).map(s =>
+          s.source+' · '+(s.destination || 'Invalid')+(s.queryRedacted ? t(' (query hidden)') : '')+' · '+(s.status ? 'HTTP '+s.status : t('Target unverified'))),
+          r.canonicalEvidence?.truncated && t('First 8 declarations')].filter(Boolean).join(' / '),
       ] : i>=0 ? [urlLink(r.url),label,r.weights?.bytes[i] ?? '—',limit??'—',
         limit!=null && r.weights && (!r.weights.partial[i]||r.weights.bytes[i]>limit) ? Math.max(0,r.weights.bytes[i]-limit) : '—',
         r.weights?.largest[i].map(a=>a.url+' · '+a.bytes).join(' / ') || '—'] : dom>=0
@@ -196,7 +204,7 @@ function show(summary, scan, host, urlLink) {
         : images
         ? [urlLink(r.url), label, imageOccurrences(r, label) ?? '—',
           r.contentStats?.imageExamples?.filter(i=>i.category===imageCategories.indexOf(label))
-            .map(i=>'#'+i.position+' '+(i.url || 'Source unavailable')+(i.queryRedacted?' (query hidden)':'')).join(', ') || '—']
+            .map(i=>'#'+i.position+' '+(i.url || 'Source unavailable')+(i.queryRedacted?t(' (query hidden)'):'')).join(', ') || '—']
         : language ? [urlLink(r.url),label,r.languages?.html.join(', ') || '—',
           (r.languages?.alternates.join(', ') || '—') + (r.languages?.truncated ? ' (first 128 annotations)' : '')]
         : content ? [urlLink(r.url),label,r.wordCount ?? '—',r.contentStats?.title ?? '—',r.contentStats?.description ?? '—',
@@ -204,7 +212,7 @@ function show(summary, scan, host, urlLink) {
         : [urlLink(r.url), label, r.linkScore ?? '—',
           r.inlinkCount === 0 && r.followedOccurrences == null ? '—' : r.inlinkCount ?? '—',
           r.followedOccurrences ?? '—', r.linkDistance ?? '—',
-          r.canonicalEvidence?.sources.map(s => s.source + ' · ' + (s.destination || 'Invalid') + (s.queryRedacted ? ' (query hidden)' : '') + ' · ' + [s.status ? 'HTTP '+s.status : 'Status unknown',s.indexability].filter(Boolean).join(' · ')).join(', ') || '—']);
+          r.canonicalEvidence?.sources.map(s => s.source + ' · ' + (s.destination || 'Invalid') + (s.queryRedacted ? t(' (query hidden)') : '') + ' · ' + [s.status ? 'HTTP '+s.status : 'Status unknown',s.indexability].filter(Boolean).join(' · ')).join(', ') || '—']);
       results.replaceChildren(table(columns.map(name=>t(name)), cells, {label}));
       previous.disabled = !start;
       more.disabled = start+50>=group.length;
@@ -220,7 +228,7 @@ function show(summary, scan, host, urlLink) {
       }));
       const link=el('a',{download:'selection.json',href:URL.createObjectURL(new Blob([JSON.stringify(output)],{type:'application/json'}))});
       link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-    } }, count > 2000 ? 'Export loaded URLs' : 'Export selection');
+    } }, count > 2000 ? t('Export loaded URLs') : t('Export selection'));
     await load();
   }
   function draw() {
@@ -240,10 +248,10 @@ function show(summary, scan, host, urlLink) {
       const labelText = key => metric.startsWith('Content comparison') || byGroup ? key.split(' · ').map(k => t(k)).join(' · ') : key;
       const visible = [...groups].filter(([key])=>labelText(key).toLowerCase().includes(filter.value.toLowerCase())).sort((a,b)=>b[1]-a[1]);
       return el('div', {class:'stack'}, el('h3',{},t(metric)),
-        el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups.'),
+        el('p',{},t('Showing {shown} of {total} groups.', { shown:Math.min(100,visible.length), total:visible.length })),
         isDOM && el('p',{},population+' comparable pages of '+summary.total+'. HTML only. Multiple declarations overlap. Replaced links count once as modified. First three examples, queries hidden.'),
         byGroup && el('p', {}, t('{count} exact groups in this selection. Canonical assessments use all recorded members. A shared target can be intentional.', {count:summary.cohorts.size})),
-        table(['Group',t('URLs'),byGroup ? t('Share of exact groups') : isDOM?'Share of comparable pages':'Share of matching URLs'],visible.slice(0,100).map(([label,group])=>{
+        table([t('Group'),t('URLs'),byGroup ? t('Share of exact groups') : isDOM?'Share of comparable pages':t('Share of matching URLs')],visible.slice(0,100).map(([label,group])=>{
           const count = byGroup ? groupCounts.get(label) : group;
           return [
           el('button',{onclick:()=>select(label,group,metric)},labelText(label)),String(group),

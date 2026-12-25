@@ -163,14 +163,15 @@ export function sunburst(host, data, selectBranch, crawl = false) {
     const count = scope.urls.length;
     const crumbs = [];
     for (let part = scope; part; part = part.parent) crumbs.unshift(part);
-    const trail = el('nav', { class: 'architecture-actions', 'aria-label': 'Sunburst path' },
+    const trail = el('nav', { class: 'architecture-actions', 'aria-label': t('Sunburst path') },
       control(t('Reset'), () => show(root, true)), crumbs.map(part => part === scope
-        ? el('strong', { 'aria-current': 'location' }, part.label)
-        : control(part.label, () => show(part, true))));
+        ? el('strong', { 'aria-current': 'location', dir: 'auto' }, part.label)
+        : control(el('bdi', {}, part.label), () => show(part, true))));
     const chart = svgNode('svg', { viewBox: '-205 -205 410 410', 'aria-hidden': 'true' });
-    const list = el('div', { class: 'sunburst-list', role: 'group', 'aria-label': crawl ? t('Discovery branches') : 'Directory sizes' });
+    const list = el('div', { class: 'sunburst-list', role: 'group', 'aria-label': crawl ? t('Discovery branches') : t('Directory sizes') });
     const point = (angle, radius) => [Math.sin(angle) * radius, -Math.cos(angle) * radius].join(' ');
-    const describe = part => `${part.label} · ${part.urls.length} · ${(100 * part.urls.length / count).toFixed(1)}%`;
+    const share = part => `${part.urls.length} · ${(100 * part.urls.length / count).toFixed(1)}%`;
+    const describe = part => part.label + ' · ' + share(part);
     function draw(part, start, depth, color) {
       let angle = start;
       let index = 0;
@@ -189,7 +190,7 @@ export function sunburst(host, data, selectBranch, crawl = false) {
         path.addEventListener('click', enter);
         chart.append(path);
         if (!depth) {
-          const row = control(describe(child), enter);
+          const row = control([el('bdi', {}, child.label), ' · ', el('bdi', { dir: 'ltr' }, share(child))], enter);
           row.dataset.folder = child.label;
           row.style.setProperty('--swatch', fill);
           list.append(row);
@@ -207,9 +208,9 @@ export function sunburst(host, data, selectBranch, crawl = false) {
     }
     chart.append(svgNode('text', { 'text-anchor': 'middle', y: 6, fill: 'currentColor' }, count + (count === 1 ? ' URL' : t(' URLs'))));
     const heading = el('h3', { tabindex: '-1', class: 'sr-only' }, crumbs.map(c => c.label).join(' › '));
-    const browse = control('Browse matching URLs', () => selectBranch(scope.urls, true));
+    const browse = control(t('Browse matching URLs'), () => selectBranch(scope.urls, true));
     host.replaceChildren(trail, heading,
-      el('p', { class: 'architecture-note' }, t('{count} URLs in scope. Showing {shown} of {total} filtered URLs. Angles show the share of this scope. Up to four rings at once.', {count, shown:root.urls.length, total:data.matches}) + ' ' + (crawl ? t('Each ring adds one discovery step. This URL counts the parent itself. Select a branch for deeper steps.') : 'Paths deeper than six folders are grouped at level six.')),
+      el('p', { class: 'architecture-note' }, t('{count} URLs in scope. Showing {shown} of {total} filtered URLs. Angles show the share of this scope. Up to four rings at once.', {count, shown:root.urls.length, total:data.matches}) + ' ' + (crawl ? t('Each ring adds one discovery step. This URL counts the parent itself. Select a branch for deeper steps.') : t('Paths deeper than six folders are grouped at level six.'))),
       el('div', { class: 'sunburst-layout' }, chart, list), browse);
     selectBranch(scope.urls, false);
     if (focus) heading.focus();
@@ -402,7 +403,7 @@ export function createArchitectureGraph({ onSelect }) {
   const element = el('div', { class: 'architecture-map panel' },
     el('div', { class: 'architecture-map-toolbar' },
       el('div', { class: 'architecture-map-legend', role: 'group', 'aria-label': 'Link legend' },
-        el('span', { class: 'architecture-link-marker' }, t(t('Followed link'))),
+        el('span', { class: 'architecture-link-marker' }, t('Followed link')),
         el('span', { class: 'architecture-link-marker is-dashed' }, t('Nofollow only')),
         el('span', { class: 'architecture-link-marker is-broken' }, t('Broken destination')), relation, scoreKey),
       el('div', { class: 'architecture-map-zoom', role: 'group', 'aria-label': 'Map zoom controls' }, zoomOut, size, zoomIn, fit)),

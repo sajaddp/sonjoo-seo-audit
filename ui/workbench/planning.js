@@ -128,7 +128,7 @@ export function reviewNarrative(text, values) {
     const number = claim.match(/^(\d+(?:\.\d+)?)\s*(%|ms|s)?$/);
     if (!source) {
       issues.push([passage, /^[\w-]+$/.test(key) && colon < 0 ? 'Missing action ID' : 'Unverifiable']);
-    } else if (source.value == null && !claim) {
+    } else if (source.value == null && colon === -1) {
       return '';
     } else if (source.unit === 'effort' && efforts.includes(claim)) {
       if (source.value !== claim) issues.push([passage, 'Contradiction', citationText(key, source)]);
@@ -141,8 +141,9 @@ export function reviewNarrative(text, values) {
     } else issues.push([passage, 'Unverifiable', citationText(key, source)]);
     return '';
   });
-  for (const line of prose.split('\n')) {
-    if (/\p{N}|\[|\]|\b(forecast|predict|will|guarantee)\b/iu.test(line)) issues.push([line.trim(), 'Unverifiable']);
+  const passages = text.split('\n');
+  for (const [index, line] of prose.split('\n').entries()) {
+    if (/\p{N}|\[|\]|\b(forecast|predict|will|guarantee)\b/iu.test(line)) issues.push([passages[index].trim(), 'Unverifiable']);
   }
   return issues;
 }

@@ -458,10 +458,10 @@ export function renderUrlDetail(host, payload, options = {}) {
     ['Final URL', row.finalUrl === row.url ? 'Same as requested' : address(row.finalUrl)],
     ['Canonical URL', row.canonicalState === 'missing' ? 'Missing' : address(row.canonical)],
     ['Discovery source', sourceLabel?.(row) || null],
-    ['Shortest observed link distance', count(row.linkDistance)],
-    ['Crawl scheduling depth', count(recordedCrawlDepth(row))],
-    ['Link reachability', crawlReachability[row.reachability] ?? (row.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
-    ['Recorded URLs linking in', count(row.inlinkCount)],
+    [t('Shortest observed link distance'), count(row.linkDistance)],
+    [t('Crawl scheduling depth'), count(recordedCrawlDepth(row))],
+    [t('Link reachability'), crawlReachability[row.reachability] ?? (row.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
+    [t('Recorded URLs linking in'), count(row.inlinkCount)],
     ['Discovery measurement', measurementLabel?.(row.measurement) ?? row.measurement],
   ], 'url-detail-summary');
   const external = evidence?.externalLinks;

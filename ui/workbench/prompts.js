@@ -88,6 +88,7 @@ export function promptReview(endpoint, selection) {
     consent.checked = false;
     selected.clear();
     samples.replaceChildren();
+    output.replaceChildren();
     pagination.hidden = start.disabled = cancel.hidden = true;
     controls.disabled = controls.hidden = !enable.checked;
     status.textContent = '';

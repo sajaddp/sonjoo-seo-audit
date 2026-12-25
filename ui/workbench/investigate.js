@@ -339,18 +339,18 @@ function socialMetadata(context, selection, remember) {
   const endpoint = context.base + '/crawl';
   const captures = context.result.coverage?.privateCaptures && context.base.startsWith('/api/audits/') && context.base + '/captures';
   const platform = el('select', { id: 'social-platform' }, options([
-    ['', 'Both platforms'], ['og', 'Open Graph'], ['twitter', 'X / Twitter'],
+    ['', t('Both platforms')], ['og', 'Open Graph'], ['twitter', 'X / Twitter'],
   ]));
   const problem = el('select', { id: 'social-problem' }, options([
-    ['', 'All tags'], ['missing', 'Missing or empty'], ['conflict', 'Conflicting values'],
-    ['duplicate', 'Repeated tags'], ['fallback', 'Fallback to Open Graph'],
-    ['relative', 'Relative URLs'], ['invalid', 'Invalid tags or URLs'], ['unmeasured', t('Not measured')],
+    ['', t('All tags')], ['missing', t('Missing or empty')], ['conflict', t('Conflicting values')],
+    ['duplicate', t('Repeated tags')], ['fallback', t('Fallback to Open Graph')],
+    ['relative', t('Relative URLs')], ['invalid', t('Invalid tags or URLs')], ['unmeasured', t('Not measured')],
   ]));
   const status = el('p', { role: 'status', class: 'muted' });
   const results = el('div', { class: 'social-results' });
   const root = disclosure(t('Social meta tags'), el('div', { class: 'investigation-stack' },
-    el('div', { class: 'investigation-filter-fields' }, field('Platform', platform), field('Tag status', problem)),
-    el('p', { class: 'muted' }, 'Recorded page tags only. X can use Open Graph when a tag is absent. Previews only use images saved in this crawl.'),
+    el('div', { class: 'investigation-filter-fields' }, field(t('Platform'), platform), field(t('Tag status'), problem)),
+    el('p', { class: 'muted' }, t('Recorded page tags only. X can use Open Graph when a tag is absent. Previews only use images saved in this crawl.')),
     status, results), { id: 'social-tags' });
   let active;
   const limit = 25;
@@ -363,18 +363,18 @@ function socialMetadata(context, selection, remember) {
     query.set('view', 'social');
     if (platform.value) query.set('platform', platform.value);
     if (problem.value) query.set('problem', problem.value);
-    status.textContent = 'Reading recorded tags…';
+    status.textContent = t('Reading recorded tags…');
     results.replaceChildren();
     try {
       const data = await api(endpoint + '?' + query + '&limit=' + limit + '&offset=' + offset, { signal: request.signal });
       if (active !== request) return;
       const end = offset + data.rows.length;
-      status.textContent = data.total ? `Showing ${offset + 1}–${end} of ${quantity(data.total)} matching URLs` :
-        'No URLs match these filters. Try another tag status or platform.';
+      status.textContent = data.total ? t('Showing {start}–{end} of {total} matching URLs', { start: offset + 1, end, total: quantity(data.total) }) :
+        t('No URLs match these filters. Try another tag status or platform.');
       if (!data.total) return;
       query.set('export', 'csv');
       const rows = data.rows.map(([url, ...values]) => {
-        const preview = button('Preview & edit', async () => {
+        const preview = button(t('Preview & edit'), async () => {
           preview.disabled = true;
           try {
             const [{ socialPreview }, detail] = await Promise.all([
@@ -394,11 +394,11 @@ function socialMetadata(context, selection, remember) {
         }, { 'aria-haspopup': 'dialog' });
         return [el('div', { class: 'stack' }, inventoryUrl(url), preview), ...values.map(value => el('bdi', {}, value))];
       });
-      results.append(table(data.columns, rows, { label: t('Social meta tags') }),
+      results.append(table(data.columns.map(name => t(name)), rows, { label: t('Social meta tags') }),
         el('div', { class: 'investigation-filter-actions' },
           button(t('Previous URLs'), () => load(offset - limit), { disabled: !offset }),
           button(t('Next URLs'), () => load(end), { disabled: end >= data.total }),
-          el('a', { class: 'investigation-download', href: endpoint + '?' + query }, 'Download all matching tags CSV')));
+          el('a', { class: 'investigation-download', href: endpoint + '?' + query }, t('Download all matching tags CSV'))));
     } catch (error) {
       if (active === request && !request.signal.aborted) status.textContent = error.message;
     }

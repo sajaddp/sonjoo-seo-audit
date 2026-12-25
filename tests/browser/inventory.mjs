@@ -120,6 +120,8 @@ try {
   assert.match(await review.getByRole('status').innerText(), /could not be assessed/);
   assert(!await consent.isChecked());
   await enabled.uncheck();
+  assert.equal(await review.getByText(/Model output was cut off/).count(), 0);
+  assert(await submit.isHidden());
   assert.equal(sent.length, 2);
   await review.locator('summary').first().click();
   await page.unroute('**/api/measurements');

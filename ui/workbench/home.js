@@ -14,12 +14,12 @@ function renderTable(rows) {
     return [
       el('div', {},
         el('a', { href: reportHref(audit.auditId) + (validation ? '#fix-validation' : '') }, siteMark(reportTitle(audit)), el('bdi', {}, reportTitle(audit))),
-        el('small', { class: 'overview-pages muted' }, audit.pagesAudited + (audit.pagesAudited === 1 ? t(' page') : ' pages')),
+        el('small', { class: 'overview-pages muted' }, audit.pagesAudited + (audit.pagesAudited === 1 ? t(' page') : t(' pages'))),
         (validation || audit.source === 'schedule') && el('span', { class: 'overview-origin muted' }, validation ? t('Fix validation') : t('Scheduled crawl'))),
       time,
       audit.pagesAudited,
       el('div', {}, el('strong', { class: 'overview-result' + (note ? ' uncertain' : ''), title: note || null },
-        validation ? 'Scoped' : note ? historyScoreNote(audit, true) : audit.overallScore == null ? t('No score') : `${audit.overallScore} / 100`),
+        validation ? t('Scoped') : note ? historyScoreNote(audit, true) : audit.overallScore == null ? t('No score') : `${audit.overallScore} / 100`),
         !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion))),
     ];
   }), { label: t('Recent audit reports') });
@@ -81,11 +81,11 @@ function siteSnapshot(domains) {
       const change = Number.isFinite(scoreDelta) && !scoringModelChanged;
       return [
         el('a', { class: 'site-anchor', href: '/sites?' + new URLSearchParams({ domain }) }, siteMark(domain), el('bdi', {}, domain)),
-        [latest.pagesAudited, el('span', { class: 'overview-unit' }, latest.pagesAudited === 1 ? t(' page') : ' pages')],
+        [latest.pagesAudited, el('span', { class: 'overview-unit' }, latest.pagesAudited === 1 ? t(' page') : t(' pages'))],
         el('a', { href: report, class: note ? 'uncertain' : '' }, note ?? (latest.overallScore == null ? t('No score') : latest.overallScore + ' / 100')),
         change ? el('a', { href: report + '#audit-comparison', title: t('Compare scopes and settings before interpreting score changes') },
-          (scoreDelta > 0 ? '+' : '') + scoreDelta + ' pts') : el('span', { class: 'muted' }, scoringModelChanged ? t('Model changed') : '—'),
-        el('a', { href: '/history?' + new URLSearchParams({ domain }) }, auditCount + (auditCount === 1 ? ' audit' : ' audits')),
+          (scoreDelta > 0 ? '+' : '') + scoreDelta + t(' pts')) : el('span', { class: 'muted' }, scoringModelChanged ? t('Model changed') : '—'),
+        el('a', { href: '/history?' + new URLSearchParams({ domain }) }, t(auditCount === 1 ? '{count} audit' : '{count} audits', { count: auditCount })),
       ];
     }), { label: t('Recent sites') }));
 }
