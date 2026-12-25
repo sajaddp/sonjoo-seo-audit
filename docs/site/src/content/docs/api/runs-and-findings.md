@@ -83,6 +83,8 @@ Set `view=anchors` for totals, `view=links` for occurrences or `view=findings` f
 
 Use `view=phrases` with `n=1` through `5` and `textSource=body`, `title`, `headings` or `anchors`. The default is two words from body text. Set `config.crawler.record_text` to true before crawling to save body, heading and JSON-LD samples. For [local embeddings](../../features/dashboard-reports/#analyze-content-in-a-segment), use `view=semantic`, an optional selected `reference` URL and a cosine `threshold` between 0 and 1 (default 0.7). Both views support the inventory filters and `export=csv`.
 
+For semantic analysis choose `embedding=word` (default) or `embedding=sentence` (local MiniLM). Use GET and pass the returned `coverage.space` as `space` on subsequent pages, topic filters and CSV exports. A mismatch rejects the request. Each request recomputes the selection. Close the request to cancel. Only one text analysis runs at a time. Check `coverage.preprocessing`, `measured`, `missing`, `unsupported`, `unmatched`, `limited` (capture) and `truncated` (model) before interpreting results.
+
 Use `view=editorial` with `textSource=body` (default) or `headings` and optional comma-separated `terms` to ignore. The response includes source URLs, excerpts, possible corrections and coverage counts for missing, unsupported, mixed-script and truncated samples. Inventory filters and `export=csv` apply. Keep private terms out of query strings.
 
 ### Compare saved evidence by URL

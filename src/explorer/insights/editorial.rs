@@ -99,6 +99,7 @@ pub(super) fn analyze(
     ) = (0, 0, 0, 0, 0, 0, 0, 0);
     let mut add = db.prepare("INSERT INTO review VALUES(?,?,?,?,?,?)")?;
     source.visit("rows", |row| {
+        ensure!(!(filters.cancelled)(), "Review cancelled.");
         population += 1;
         if !selection.matches(row) {
             return Ok(());

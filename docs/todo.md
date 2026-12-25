@@ -1,14 +1,14 @@
 # Sonjoo SEO Audit Roadmap
 
-The roadmap orders **28 open issues in 15 execution groups** across two remaining levels of delivery complexity. There are 10 single-issue groups and five coordinated groups covering the other 18 issues.
+The roadmap orders **26 open issues in 13 execution groups** across two remaining levels of delivery complexity. There are 8 single-issue groups and five coordinated groups covering the other 18 issues.
 
 ## Roadmap overview
 
 | Level | Complexity | Groups | Issues | Points | Share of points | pain score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| [4](#level-4) | Complex | 8 | 11 | 107 | 46.9% | 5.9/10 |
-| [5](#level-5) | Very complex | 7 | 17 | 121 | 53.1% | 7.2/10 |
-| **Total** | | **15** | **28** | **228** | **100%** | **6.7/10** |
+| [4](#level-4) | Complex | 6 | 9 | 81 | 40.1% | 6.2/10 |
+| [5](#level-5) | Very complex | 7 | 17 | 121 | 59.9% | 7.2/10 |
+| **Total** | | **13** | **26** | **202** | **100%** | **6.9/10** |
 
 ## How to use this roadmap
 
@@ -21,14 +21,12 @@ The roadmap orders **28 open issues in 15 execution groups** across two remainin
 
 ## Level 4
 
-**Complex · 8 groups · 11 issues · 107 points**
+**Complex · 6 groups · 9 issues · 81 points**
 
-Groups 51–55 have independent acceptance criteria. The million-page benchmark can use a released build before the pipeline optimization in Group 60. Record the build and test conditions so later results can be compared.
+Groups 53–55 have independent acceptance criteria. The million-page benchmark can use a released build before the pipeline optimization in Group 60. Record the build and test conditions so later results can be compared.
 
 | Group | Issue | Scope | Points | pain score |
 | ---: | --- | --- | ---: | ---: |
-| 51 | [#82](https://github.com/sajaddp/sonjoo-seo-audit/issues/82) | Provide multilingual spelling and grammar diagnostics with language-specific terminology and evidence. | 13 | 5/10 |
-| 52 | [#148](https://github.com/sajaddp/sonjoo-seo-audit/issues/148) | Support optional local sentence embeddings for content similarity, topical focus and clustering. | 13 | 4/10 |
 | 53 | [#182](https://github.com/sajaddp/sonjoo-seo-audit/issues/182) | Let users choose the dashboard language and support right-to-left layouts alongside URLs, code and source text. | 13 | 7/10 |
 | 54 | [#84](https://github.com/sajaddp/sonjoo-seo-audit/issues/84) | Run optional per-page AI prompts with consent and cost controls, including [content quality and search intent presets](https://github.com/sajaddp/sonjoo-seo-audit/issues/84#issuecomment-8034559621). | 13 | 5/10 |
 | 55 | [#149](https://github.com/sajaddp/sonjoo-seo-audit/issues/149) | Publish a reproducible end-to-end benchmark of at least one million pages using a released executable. | 13 | 4/10 |

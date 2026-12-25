@@ -194,14 +194,18 @@ For body or heading analysis, enable **Save text for content analysis** before c
 
 The built-in checks look for common misspellings, repeated words and selected pronoun–verb agreement patterns. They use the primary HTML language tag for English, Persian and Portuguese. Other or missing tags are counted separately. Script changes can indicate mixed content, but a second language using the same script may go undetected. Zero suggestions does not guarantee correct writing. Review up to 1,000 URLs, 2 MiB of text and 5,000 suggestions at a time. Narrow the segment for larger sites. Suggestions do not affect scoring.
 
-**Semantic similarity** uses a local word-vector model. Prepare a trusted UTF-8 word2vec text file with a vocabulary-size and dimension header, lowercase words and up to 512 dimensions. Index it once and start the dashboard with the index path.
+Under **Content, links and segment findings**, choose **Semantic similarity**. Pick a model, optionally enter a reference URL in the selection and select **Analyze selection**. Use **Cancel analysis** to stop. Open **Model and coverage** to see how text was processed. Missing samples, unsupported languages, capture limits and model truncation are reported separately.
+
+**Word vectors** are the default. Prepare a trusted UTF-8 word2vec text file with a vocabulary-size and dimension header, lowercase words and up to 512 dimensions. Index it once and start the dashboard with the index path.
 
 ```sh
 python3 scripts/index_embeddings.py model.vec model.db --languages en
 SONJOO_EMBEDDINGS="$PWD/model.db" sonjoo serve
 ```
 
-Declare only languages sharing the model’s vector space. Sonjoo matches the primary HTML language tag, sums matched word vectors and normalizes the result. A sample passage is chosen from the 40-word blocks closest to the page vector. The results show vocabulary coverage, language gaps, the model SHA-256 and the cosine threshold. Enter a selected reference URL to sort by similarity.
+Declare only languages sharing the model’s vector space. Sonjoo matches the primary HTML language tag, sums matched word vectors and normalizes the result. A sample passage is chosen from the 40-word blocks closest to the page vector. The results show vocabulary coverage, language gaps, the model SHA-256 and the cosine threshold. A reference URL sorts results by similarity.
+
+**Sentence embeddings · MiniLM** is optional. [Set up the local model and Python environment](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/benchmark-results/sentence-embeddings.md) before starting Sonjoo. Select up to 250 English, Persian or Portuguese URLs. Sonjoo processes up to 1,008 subword tokens per page on the CPU. It never downloads a model or sends text to a service. Compare scores only within the same model and preprocessing settings.
 
 Topics use the nearest qualifying seed in URL order. A page below the threshold starts a new topic. Focus compares each page with the normalized mean of the selected page vectors. It needs at least two usable vectors and a nonzero mean. Narrow the selection when it exceeds 64 topics, two million input words for embeddings or two million phrase occurrences. Frequency, topic and focus results are diagnostics. They do not establish duplication or affect the score.
 

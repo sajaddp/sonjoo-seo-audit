@@ -12,6 +12,9 @@ use std::io::Write;
 pub(crate) struct Filters<'a> {
     pub view: &'a str,
     terms: &'a str,
+    method: &'a str,
+    space: Option<&'a str>,
+    pub(crate) cancelled: &'a (dyn Fn() -> bool + Sync),
     platform: Option<&'a str>,
     problem: Option<&'a str>,
     quality: Option<&'a str>,
@@ -43,6 +46,9 @@ impl<'a> Filters<'a> {
         Ok(Self {
             view,
             terms,
+            method: choice("embedding", get("embedding"), &["word", "sentence"])?.unwrap_or("word"),
+            space: get("space"),
+            cancelled: &|| false,
             threshold,
             topic: get("topic").map(str::parse).transpose()?,
             platform: choice("platform", get("platform"), &["og", "twitter"])?,
@@ -103,6 +109,9 @@ impl Insights {
             return social::analyze(source, selection, filters);
         }
         if filters.view == "semantic" {
+            if filters.method == "sentence" {
+                return semantic::sentences(source, selection, filters);
+            }
             let path = std::env::var_os("SONJOO_EMBEDDINGS").ok_or_else(|| {
                 anyhow::anyhow!(
                     "Set SONJOO_EMBEDDINGS to a local index built with scripts/index_embeddings.py."

@@ -229,6 +229,12 @@ try {
   await evidence.getByRole('button', { name: 'Review selection' }).click();
   await evidence.getByRole('status').filter({ hasText: 'unsupported or unknown language' }).waitFor();
   await checkAccessibility('editorial review');
+  await evidence.locator('#selection-view').selectOption('semantic');
+  const model = evidence.getByLabel('Local model', { exact: true });
+  assert.equal(await model.inputValue(), 'word');
+  await model.selectOption('sentence');
+  await evidence.getByText(/Requires local MiniLM/).waitFor();
+  await checkAccessibility('semantic setup');
   await evidence.locator('#selection-view').selectOption('findings');
   await evidence.getByText(/Exact page failures and warnings/).waitFor();
   await checkAccessibility('selection evidence');

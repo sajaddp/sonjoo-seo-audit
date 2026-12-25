@@ -435,8 +435,20 @@ function selectionEvidence(endpoint, selection) {
     el('p', { class: 'muted' }, 'Local suggestions for common typos, repeated words and agreement in English, Persian and Portuguese. Only the declared language is checked. Mixed passages may be missed. The audit score stays unchanged.'));
   const reference = el('input', { type: 'url', placeholder: 'Optional selected URL', id: 'topic-url' });
   const threshold = el('input', { type: 'number', min: 0, max: 1, step: 0.01, value: '0.7', required: true, id: 'topic-threshold' });
-  const semantic = el('form', { class: 'investigation-filter-fields' }, field('Compare with', reference), field('Cosine threshold', threshold),
-    el('button', { type: 'submit' }, 'Analyze selection'));
+  const method = el('select', { id: 'topic-method' }, options([
+    ['word', 'Word vectors'], ['sentence', 'Sentence embeddings · MiniLM'],
+  ]));
+  const analyze = el('button', { type: 'submit' }, 'Analyze selection');
+  const stop = button('Cancel analysis', () => {
+    active?.abort();
+    status.textContent = 'Analysis cancelled.';
+    analyze.disabled = false;
+    analyze.focus();
+    stop.hidden = true;
+  }, { hidden: true });
+  const semantic = el('form', { class: 'investigation-stack' },
+    el('div', { class: 'investigation-filter-fields' }, field('Local model', method), field('Compare with', reference), field('Cosine threshold', threshold),
+      el('div', { class: 'investigation-filter-actions' }, analyze, stop)));
   const phrases = el('div', { class: 'investigation-filter-fields' }, field('Text source', source), field('Words per phrase', size));
   const search = el('input', { type: 'search', id: 'selection-search', maxlength: 200 });
   const quality = el('select', { id: 'selection-quality' }, options([
@@ -452,10 +464,12 @@ function selectionEvidence(endpoint, selection) {
     field('Evidence for selected URLs', view), controls, phrases, editorial, semantic, status, results), { id: 'selection-evidence' });
   let active;
   let topic;
-  let previousScope;
+  let space;
   const limit = 25;
-  async function load(offset = 0) {
+  async function load(offset = 0, run = true) {
     active?.abort();
+    stop.hidden = true;
+    analyze.disabled = false;
     if (!root.open) return;
     const request = new AbortController();
     active = request;
@@ -473,10 +487,14 @@ function selectionEvidence(endpoint, selection) {
     }
     semantic.hidden = view.value !== 'semantic';
     if (!semantic.hidden) {
+      query.set('embedding', method.value);
       query.set('threshold', threshold.value);
       if (reference.value) query.set('reference', reference.value);
-      if (previousScope !== query.toString()) topic = undefined;
-      previousScope = query.toString();
+      if (!run) {
+        topic = undefined;
+        space = undefined;
+      }
+      if (space) query.set('space', space);
       if (topic) query.set('topic',topic);
     }
     controls.hidden = !editorial.hidden || !semantic.hidden || !phrases.hidden || view.value === 'findings';
@@ -485,8 +503,17 @@ function selectionEvidence(endpoint, selection) {
       if (kind.value) query.set('linkType', kind.value);
       if (search.value) query.set('anchorSearch', search.value);
     }
-    status.textContent = 'Loading selected evidence…';
     results.replaceChildren();
+    if (!semantic.hidden && !run) {
+      status.textContent = method.value === 'sentence'
+        ? 'Analyze up to 250 saved body samples in English, Persian or Portuguese. Requires local MiniLM files.'
+        : 'Compare saved body samples using your local word-vector index.';
+      results.append(el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/#analyze-content-in-a-segment', target: '_blank', rel: 'noreferrer' }, 'Set up local models'));
+      return;
+    }
+    stop.hidden = semantic.hidden;
+    analyze.disabled = !semantic.hidden;
+    status.textContent = semantic.hidden ? 'Loading selected evidence…' : 'Analyzing saved text locally…';
     try {
       const data = await api(endpoint + '?' + query + '&limit=' + limit + '&offset=' + offset, { signal: request.signal });
       if (active !== request) return;
@@ -501,8 +528,8 @@ function selectionEvidence(endpoint, selection) {
         c.limited + ' clipped, ' + c.missing + ' missing text. ' + (c.missing ? 'Enable “Save text for content analysis” before crawling. ' : '') +
         'Review suggestions before applying them. ' : !semantic.hidden ?
         c.measured + ' embedded, ' + c.missing + ' missing text, ' + c.unsupported + ' unsupported or unknown language, ' + c.unmatched +
-        ' without a usable vector, ' + c.limited + ' clipped. Local model SHA-256 ' + c.model + ' (' + c.languages + '). ' +
-        'Cosine threshold ' + c.threshold + '. Focus uses the selected centroid. Topic numbers group similar samples and do not establish duplication or rank. ' :
+        ' without a usable vector, ' + c.limited + ' clipped at capture, ' + c.truncated + ' truncated by the model. ' +
+        (c.missing ? 'Enable “Save text for content analysis” before crawling. ' : '') :
         !phrases.hidden ?
         c.measured + ' recorded, ' + c.missing + ' missing, ' + c.zero + ' with zero phrases, ' + c.limited + ' sample limits reached. ' +
         'Titles and anchors use stored excerpts. Enable text capture for body and headings. Lowercased Unicode words without stemming or language-specific segmentation. Diagnostic only. ' :
@@ -512,8 +539,14 @@ function selectionEvidence(endpoint, selection) {
         'Text is limited to 200 characters. Generic wording is assessed on English pages. ') +
         quantity(data.total) + ' rows.';
       if (!semantic.hidden && c.clusters) {
-        results.append(el('h3',{},'Topic clusters'),button('All topics',()=>{topic=undefined;load();}),
-          el('p',{},(c.members-c.measured)+' pages could not be analyzed. Single-member topics are isolated at this threshold.'),
+        space = c.space;
+        query.set('space', space);
+        results.append(disclosure('Model and coverage', el('div', {},
+          el('p', {}, method.selectedOptions[0].textContent + ' (' + c.languages + '). ' + c.preprocessing + '.'),
+          el('p', {}, 'Threshold ' + c.threshold + '. Focus compares each page with the selection average. Topics do not establish duplication or affect the score.'),
+          el('p', { class: 'investigation-address' }, 'Vector space · ' + c.space))),
+          el('h3',{},'Topic clusters'),button('All topics',()=>{topic=undefined;load();}),
+          el('p',{},'Single-member topics are isolated at this threshold.'),
           el('div',{class:'row'},c.clusters.map(([id,n])=>el('button',{type:'button','aria-pressed':id===topic,onclick:()=>{topic=id;load();}},
             'Topic '+id+' · '+n+(n===1?' isolated':''),el('meter',{min:0,max:c.measured,value:n,'aria-label':'URLs in topic '+id})))));
       }
@@ -521,22 +554,45 @@ function selectionEvidence(endpoint, selection) {
       query.set('export', 'csv');
       const rows = data.rows.map((row) => row.map((cell, index) => {
         if (!index && (!semantic.hidden || !editorial.hidden)) return inventoryUrl(cell);
-        if (!editorial.hidden && index >= 3) return el('bdi', {}, cell);
+        if ((!editorial.hidden && index >= 3) || (!semantic.hidden && index === 8)) return el('bdi', {}, cell);
         return !index && !cell ? '(empty)' : cell;
       }));
-      results.append(table(data.columns, rows, { label: view.selectedOptions[0].textContent }),
+      const evidence = table(data.columns, rows, { label: view.selectedOptions[0].textContent });
+      if (!editorial.hidden || !semantic.hidden) {
+        evidence.classList.add('content-evidence');
+        for (const cell of evidence.querySelectorAll('td')) {
+          cell.prepend(el('span', { class: 'evidence-label', 'aria-hidden': true }, data.columns[cell.cellIndex]));
+        }
+      }
+      results.append(evidence,
         el('div', { class: 'investigation-filter-actions' },
           button('Previous evidence', () => load(offset - limit), { disabled: !offset }),
           button('Next evidence', () => load(offset + limit), { disabled: offset + limit >= data.total }),
           el('a', { class: 'investigation-download', href: endpoint + '?' + query }, 'Download evidence CSV')));
     } catch (error) {
       if (active === request && !request.signal.aborted) status.textContent = error.message;
+    } finally {
+      if (active === request) {
+        stop.hidden = true;
+        analyze.disabled = false;
+      }
     }
   }
-  const refresh = () => load();
+  const refresh = () => load(0, false);
   root.addEventListener('toggle', refresh);
-  source.onchange = size.onchange = view.onchange = refresh;
-  editorial.onsubmit = semantic.onsubmit = controls.onsubmit = (event) => { event.preventDefault(); refresh(); };
+  source.onchange = size.onchange = view.onchange = method.onchange = refresh;
+  threshold.oninput = reference.oninput = refresh;
+  editorial.oninput = () => {
+    active?.abort();
+    active = undefined;
+    results.replaceChildren();
+    status.textContent = 'Select Review selection to apply these changes.';
+  };
+  editorial.onsubmit = semantic.onsubmit = controls.onsubmit = (event) => {
+    event.preventDefault();
+    space = topic = undefined;
+    load();
+  };
   return { root, refresh };
 }
 
