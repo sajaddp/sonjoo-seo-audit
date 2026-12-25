@@ -40,8 +40,8 @@ const providers = {
   gemini: ['Gemini', 'https://aistudio.google.com/apikey', 'https://ai.google.dev/gemini-api/docs/pricing'],
   anthropic: ['Claude (Anthropic)', 'https://console.anthropic.com/settings/keys', 'https://www.anthropic.com/pricing'],
 };
-const lmHelp = 'In LM Studio, load a text model and start the local server in Developer on port 1234. No API key needed.';
-const planHelp = 'Use your ChatGPT plan without an API key. Plan limits apply. The token budget is an estimate.';
+const lmHelp = 'Run the review on this computer without an API key. In LM Studio, load a text model and start the local server in Developer on port 1234. Only loaded text models appear here.';
+const planHelp = 'Reviews use your ChatGPT plan allowance. No API key is needed. The token budget is an estimate.';
 const usageLink = () => el('a', { href: 'https://chatgpt.com/settings/usage', target: '_blank', rel: 'noopener noreferrer' }, t('Manage ChatGPT usage'));
 const accountName = index => index === null ? t('ChatGPT access token') : t('ChatGPT account {number}', { number: index + 1 });
 const providerSelect = (manual = false) => el('select', {}, Object.entries(providers)
@@ -86,18 +86,25 @@ export function aiSettings() {
   const choices = el('div', { class: 'stack', hidden: true }, usage, label('Model', model), costs,
     el('div', { class: 'row' }, save, disconnect));
   const next = el('div', { class: 'stack', hidden: true },
-    el('p', {}, t('Open a crawl report and choose Pages → AI content review. Select pages, edit the questions and run the review.')),
+    el('p', {}, t('Already saved page text? Open that report. Otherwise, start a new website crawl.')),
     el('div', { class: 'row' }, el('a', { href: '/run?mode=crawl', class: 'button' }, t('New audit')),
       el('a', { href: '/history' }, t('Browse reports'))));
   const status = el('p', { role: 'status' });
   const controls = el('fieldset', { class: 'stack' }, login, choices);
   const form = el('form', { class: 'stack', autocomplete: 'off' }, status, controls, next);
   const section = el('section', { id: 'ai', 'aria-labelledby': 'ai-title' },
-    el('div', {}, el('h2', { id: 'ai-title' }, t('AI content review')),
-      el('p', {}, t('Ask a question about several pages, such as “How long do customers have to return an order?” Compare answers and check the quotes from each page.')),
-      el('p', {}, t('Connecting sends no page text. In a website crawl, enable “Save text for content analysis”. Then open Pages → AI content review.')),
+    el('div', { class: 'stack' }, el('h2', { id: 'ai-title' }, t('AI content review')),
+      el('p', {}, t('Find conflicting answers across pages. Ask “How long do customers have to return an order?” and compare quotes from the product and returns pages.')),
+      el('ol', {},
+        el('li', {}, t('In “{crawl}”, enable “{save}” before starting.', {
+          crawl: t('Website crawl'), save: t('Save text for content analysis'),
+        })),
+        el('li', {}, t('In the report, open {pages} → {review} and select the pages to compare.', {
+          pages: t('Pages'), review: t('AI content review'),
+        }))),
+      el('p', { class: 'muted' }, t('Connecting only lists models. Page text is sent to the model when you start a review.')),
       el('p', {}, el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/',
-        target: '_blank', rel: 'noopener noreferrer' }, t('Use Sonjoo from an AI assistant with MCP')))), form);
+        target: '_blank', rel: 'noopener noreferrer' }, t('Run audits from an AI assistant using MCP')))), form);
 
   const connectionName = () => connection.chatgpt ? accountName(connection.chatgpt.index) : providers[connection.provider][0];
   const signingIn = () => provider.value === 'chatgpt' && method.value === 'account';
@@ -119,7 +126,7 @@ export function aiSettings() {
       return;
     }
     if (token) {
-      help.textContent = t('Use a short-lived OAuth access token for ChatGPT plan usage. Never paste a browser cookie or refresh token. Sign in if you do not have a token.');
+      help.textContent = t('Enter a short-lived OAuth token authorized for ChatGPT plan usage. If you have no token, choose “{signIn}”. Never enter a browser cookie or refresh token.', { signIn: t('Sign in with ChatGPT') });
       return;
     }
     if (signingIn()) {
