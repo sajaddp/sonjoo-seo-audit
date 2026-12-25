@@ -261,7 +261,7 @@
 .profile-find { margin-block: 18px 12px; }
 .profile-find h4 { font-size: 1rem; margin: 0; }
 .setting-search { display: grid; gap: 6px; position: relative; }
-.setting-search svg { position: absolute; inset: 9px auto auto 10px; color: var(--muted); pointer-events: none; }
+.setting-search svg { position: absolute; inset-block-start: 9px; inset-inline-start: 10px; color: var(--muted); pointer-events: none; }
 .setting-search input[type='search'] { width: 100%; padding-inline-start: 34px; }
 .setting-matches { display: flex; flex-wrap: wrap; gap: 6px; }
 .setting-matches:empty { display: none; }
@@ -461,7 +461,7 @@
 .log-workspace :is(th, td):nth-child(2) { min-width: 72px; }
 .log-workspace .log-providers :is(th, td) { min-width: 114px; }
 .log-workspace td.log-times { min-width: 116px; overflow-wrap: normal; }
-.log-workspace :is(th, td):first-child { position: sticky; left: 0; border-right: 1px solid var(--line); }
+.log-workspace :is(th, td):first-child { position: sticky; inset-inline-start: 0; border-inline-end: 1px solid var(--line); }
 .log-workspace thead th:first-child { z-index: 2; }
 .log-workspace td { background: var(--surface); vertical-align: middle; }
 .log-workspace tr:hover td { background: var(--subtle); }

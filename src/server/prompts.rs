@@ -15,10 +15,9 @@ pub(super) fn preview(row: &Value, source: &str) -> Value {
             capture["bodyLimited"] == true,
             &capture["bodyMethod"],
         )
-    } else if let Some(entry) = crate::explorer::extraction_entries(row)
-        .iter()
-        .find(|e| e["name"] == source.trim_start_matches("extract:") && e["status"] == "matched")
-    {
+    } else if let Some(entry) = crate::explorer::extraction_entries(row).iter().find(|e| {
+        e["name"] == source.strip_prefix("extract:").unwrap_or_default() && e["status"] == "matched"
+    }) {
         (
             crate::explorer::extraction_text(entry),
             entry["truncated"] == true,
@@ -84,7 +83,11 @@ fn observations(content: &str, sample: &Sample, count: usize) -> Vec<Value> {
                 return missing;
             };
             let answer = row["answer"].as_str().unwrap_or_default().trim();
-            let excerpt = row["excerpt"].as_str().unwrap_or_default().trim();
+            let excerpt = match row.get("excerpt") {
+                Some(Value::String(text)) => text.trim(),
+                None => "",
+                _ => return missing,
+            };
             if matches.next().is_some()
                 || answer.is_empty()
                 || answer.len() > 1500
@@ -105,10 +108,50 @@ fn observations(content: &str, sample: &Sample, count: usize) -> Vec<Value> {
         .collect()
 }
 
+// Do not accept a partial response even when its prefix happens to be valid JSON.
+fn completion(provider: Provider, response: &Value) -> (&str, bool) {
+    let (text, reason, complete, limit) = match provider {
+        Provider::Ollama => ("/message/content", "/done_reason", "stop", "length"),
+        Provider::Openai => (
+            "/choices/0/message/content",
+            "/choices/0/finish_reason",
+            "stop",
+            "length",
+        ),
+        Provider::Gemini => (
+            "/candidates/0/content/parts/0/text",
+            "/candidates/0/finishReason",
+            "STOP",
+            "MAX_TOKENS",
+        ),
+        Provider::Anthropic => ("/content/0/text", "/stop_reason", "end_turn", "max_tokens"),
+    };
+    let finish = response.pointer(reason).and_then(Value::as_str);
+    if finish != Some(complete) {
+        return (
+            "",
+            finish == Some(limit) || finish == Some("model_context_window_exceeded"),
+        );
+    }
+    (
+        response
+            .pointer(text)
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        false,
+    )
+}
+
+fn local_model(info: &Value) -> bool {
+    info["model_info"].is_object()
+        && info.get("remote_model").is_none()
+        && info.get("remote_host").is_none()
+}
+
 fn run(
     batch: Batch,
     cancel: &AtomicBool,
-    mut send: impl FnMut(&Plan, &str) -> Result<String>,
+    mut send: impl FnMut(&Plan, &str) -> Result<Value>,
 ) -> Result<Value> {
     let Batch {
         enabled,
@@ -202,13 +245,16 @@ fn run(
     for (sample, input) in pages.iter().zip(inputs) {
         ensure!(!cancel.load(Ordering::Relaxed), "Review cancelled.");
         let reply = send(&plan, &input);
-        let rows = observations(
-            reply.as_deref().unwrap_or_default(),
-            sample,
-            plan.questions.len(),
-        );
-        results.push(json!({"url":sample.url,"source":sample.source,"origin":sample.origin,"limited":sample.limited,
-            "inputBytes":sample.text.len(),"observations":rows,"error":reply.as_ref().err().map(ToString::to_string)}));
+        let (content, truncated) = reply
+            .as_ref()
+            .map(|value| completion(plan.provider, value))
+            .unwrap_or_default();
+        let rows = observations(content, sample, plan.questions.len());
+        results.push(json!({
+            "url":sample.url,"source":sample.source,"origin":sample.origin,"limited":sample.limited,
+            "inputBytes":sample.text.len(),"outputTruncated":truncated,
+            "observations":rows,"error":reply.as_ref().err().map(ToString::to_string)
+        }));
         if reply.is_err() {
             break;
         }
@@ -228,6 +274,7 @@ pub(super) fn review(input: Value, cancel: &AtomicBool) -> Result<Value> {
         .retry(reqwest::retry::never())
         .timeout(Duration::from_secs(60))
         .build()?;
+    let mut checked_local = false;
     run(batch, cancel, |plan, text| {
         let key = |name| {
             std::env::var(name)
@@ -237,26 +284,33 @@ pub(super) fn review(input: Value, cancel: &AtomicBool) -> Result<Value> {
         };
         let model = &plan.model;
         let messages = json!([{"role":"system","content":SYSTEM},{"role":"user","content":text}]);
-        let (request, path) = match plan.provider {
-            Provider::Ollama => (client.post("http://127.0.0.1:11434/api/chat")
-                .json(&json!({"model":model,"messages":messages,"stream":false,"format":"json","options":{"num_predict":OUTPUT,"temperature":0}})), "/message/content"),
-            Provider::Openai => (client.post("https://api.openai.com/v1/chat/completions")
+        let request = match plan.provider {
+            Provider::Ollama => {
+                // An alias can route to Ollama Cloud even without a cloud suffix.
+                if !checked_local {
+                    let info = providers::response(client.post("http://127.0.0.1:11434/api/show")
+                        .json(&json!({"model": model})))?;
+                    ensure!(local_model(&info), "Choose a local Ollama model.");
+                    checked_local = true;
+                    ensure!(!cancel.load(Ordering::Relaxed), "Review cancelled.");
+                }
+                client.post("http://127.0.0.1:11434/api/chat")
+                    .json(&json!({"model":model,"messages":messages,"stream":false,"format":"json",
+                        "options":{"num_predict":OUTPUT,"temperature":0}}))
+            }
+            Provider::Openai => client.post("https://api.openai.com/v1/chat/completions")
                 .bearer_auth(key("SONJOO_OPENAI_API_KEY")?)
-                .json(&json!({"model":model,"messages":messages,"max_completion_tokens":OUTPUT,"response_format":{"type":"json_object"}})), "/choices/0/message/content"),
-            Provider::Anthropic => (client.post("https://api.anthropic.com/v1/messages")
+                .json(&json!({"model":model,"messages":messages,"max_completion_tokens":OUTPUT,
+                    "response_format":{"type":"json_object"}})),
+            Provider::Anthropic => client.post("https://api.anthropic.com/v1/messages")
                 .header("x-api-key",key("SONJOO_ANTHROPIC_API_KEY")?).header("anthropic-version","2023-06-01")
-                .json(&json!({"model":model,"system":SYSTEM,"messages":[messages[1]],"max_tokens":OUTPUT})), "/content/0/text"),
-            Provider::Gemini => (client.post(format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"))
+                .json(&json!({"model":model,"system":SYSTEM,"messages":[messages[1]],"max_tokens":OUTPUT})),
+            Provider::Gemini => client.post(format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"))
                 .header("x-goog-api-key",key("SONJOO_GEMINI_API_KEY")?)
                 .json(&json!({"systemInstruction":{"parts":[{"text":SYSTEM}]},"contents":[{"parts":[{"text":text}]}],
-                    "generationConfig":{"maxOutputTokens":OUTPUT,"responseMimeType":"application/json"}})), "/candidates/0/content/parts/0/text")
+                    "generationConfig":{"maxOutputTokens":OUTPUT,"responseMimeType":"application/json"}}))
         };
-        let response = providers::response(request)?;
-        Ok(response
-            .pointer(path)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned())
+        providers::response(request)
     })
 }
 
@@ -307,7 +361,8 @@ mod tests {
         let result=run(batch(),&AtomicBool::new(false),|_,input|{
             assert!(!input.contains("example.test"));
             let (answer,excerpt)=if input.contains("Learn") {("informational","Learn")} else {("transactional","Buy")};
-            Ok(json!({"observations":[{"id":1,"state":"supported","answer":answer,"excerpt":excerpt}]}).to_string())
+            let content = json!({"observations":[{"id":1,"state":"supported","answer":answer,"excerpt":excerpt}]}).to_string();
+            Ok(json!({"choices":[{"message":{"content":content},"finish_reason":"stop"}]}))
         }).unwrap();
         assert_eq!(result["presetVersion"], 1);
         assert_eq!(result["plan"]["model"], "example");
@@ -327,6 +382,7 @@ mod tests {
         for bad in [
             "",
             "not JSON",
+            r#"{"observations":[{"id":1,"answer":"Unknown","state":"insufficient","excerpt":123}]}"#,
             r#"{"observations":[null]}"#,
             r#"{"observations":[{"id":1,"state":"supported","answer":"A","excerpt":"fabricated"}]}"#,
         ] {
@@ -361,6 +417,50 @@ mod tests {
         assert_eq!(offer["origin"], "original");
         assert_eq!(offer["limited"], true);
         assert_eq!(preview(&row, "extract:Other")["text"], "");
+    }
+
+    #[test]
+    fn ollama_requires_local_metadata_before_sending_any_samples() {
+        assert!(local_model(
+            &json!({"model_info":{"general.architecture":"llama"}})
+        ));
+        for info in [
+            json!({}),
+            json!({"model_info":{},"remote_model":"other"}),
+            json!({"model_info":{},"remote_host":"https://example.test"}),
+        ] {
+            assert!(!local_model(&info));
+        }
+    }
+
+    #[test]
+    fn incomplete_model_answers_are_flagged_and_never_accepted() {
+        let cases = [
+            (
+                Provider::Ollama,
+                json!({"message":{"content":"partial"},"done_reason":"length"}),
+            ),
+            (
+                Provider::Gemini,
+                json!({"candidates":[{"content":{"parts":[{"text":"partial"}]},"finishReason":"MAX_TOKENS"}]}),
+            ),
+            (
+                Provider::Anthropic,
+                json!({"content":[{"text":"partial"}],"stop_reason":"max_tokens"}),
+            ),
+        ];
+        for (provider, response) in cases {
+            assert_eq!(completion(provider, &response), ("", true));
+        }
+        let result=run(batch(),&AtomicBool::new(false),|_,_| {
+            let content=json!({"observations":[{"id":1,"answer":"Buy","excerpt":"Buy","state":"supported"}]}).to_string();
+            Ok(json!({"choices":[{"message":{"content":content},"finish_reason":"length"}]}))
+        }).unwrap();
+        assert_eq!(result["results"][1]["outputTruncated"], true);
+        assert_eq!(
+            result["results"][1]["observations"][0]["state"],
+            "unassessed"
+        );
     }
 
     #[test]

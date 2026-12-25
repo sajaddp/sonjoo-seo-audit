@@ -82,7 +82,8 @@ try {
     const body = route.request().postDataJSON();
     sent.push(body);
     await route.fulfill({ json: { plan: body.plan, presetVersion: 1, reservedTokens: 2000, reservedCents: 2,
-      results: [{ ...body.pages[0], observations: [{ id: 1, answer: '<img src=x onerror=alert(1)>', state: 'review' }] }] } });
+      results: [{ ...body.pages[0], outputTruncated: sent.length === 2, observations: sent.length === 2
+        ? [{ id: 1, state: 'unassessed' }] : [{ id: 1, answer: '<img src=x onerror=alert(1)>', state: 'review' }] }] } });
   });
   await review.locator('summary').first().click();
   const enabled = review.getByLabel('Enable AI review');
@@ -112,7 +113,14 @@ try {
   assert.equal(await review.locator('img').count(), 0);
   assert(await review.getByText('<img src=x onerror=alert(1)>').isVisible());
   assert(!await consent.isChecked());
+  await consent.check();
+  await submit.click();
+  await review.getByText('Unassessed', { exact: false }).waitFor();
+  await review.getByText(/Model output was cut off/).waitFor();
+  assert.match(await review.getByRole('status').innerText(), /could not be assessed/);
+  assert(!await consent.isChecked());
   await enabled.uncheck();
+  assert.equal(sent.length, 2);
   await review.locator('summary').first().click();
   await page.unroute('**/api/measurements');
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });

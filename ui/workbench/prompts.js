@@ -23,7 +23,8 @@ function showReview(data) {
       ' · $', (data.reservedCents / 100).toFixed(2)),
     results.map(page => el('section', { class: 'stack' },
       el('h4', { dir: 'ltr' }, page.url),
-      el('small', {}, page.source, ' · ', page.origin, page.limited && t(' · Truncated sample')),
+      el('small', {}, page.source, page.origin && ' · ' + page.origin, page.limited && t(' · Truncated sample')),
+      page.outputTruncated && el('p', {}, t('Model output was cut off. Shorten the questions and try again.')),
       page.error && el('p', { role: 'alert' }, t(page.error)),
       page.observations.map(row => el('div', {},
         el('strong', { dir: 'auto' }, plan.questions[row.id - 1]), ' · ', t(states[row.state]),
@@ -125,7 +126,9 @@ export function promptReview(endpoint, selection) {
       const data = await api(endpoint + '?' + query, { signal: task.signal });
       if (active !== task) return;
       offset = page;
-      status.textContent = data.rows.length ? '' : t('No matching pages');
+      status.textContent = !data.rows.length ? t('No matching pages')
+        : data.rows.some(row => row.text.trim()) ? ''
+        : t('No samples available. Save text for content analysis or configure a matching extraction before crawling.');
       pagination.hidden = data.total <= 10;
       range.textContent = (offset + 1) + '–' + (offset + data.rows.length) + ' / ' + data.total;
       previous.disabled = !offset;
@@ -169,7 +172,9 @@ export function promptReview(endpoint, selection) {
         body, signal: task.signal });
       if (active !== task) return;
       output.replaceChildren(showReview(data));
-      status.textContent = data.results.at(-1)?.error ? t('Review stopped. Check the last result.') : t('Review complete.');
+      const unassessed = data.results.some(page => page.observations.some(row => row.state === 'unassessed'));
+      status.textContent = data.results.at(-1)?.error ? t('Review stopped. Check the last result.')
+        : unassessed ? t('Some answers could not be assessed. Review the results below.') : t('Review complete.');
     } catch (error) {
       if (active === task) status.textContent = error.message;
     } finally {

@@ -120,7 +120,7 @@ td { border-top: 1px solid var(--line); font-size: .875rem; overflow-wrap: anywh
 td a { font-weight: 650; }
 
 .appearance { position: relative; }
-.appearance fieldset { position: absolute; z-index: 4; inset: calc(100% + 4px) 0 auto auto; min-width: 144px; margin: 0; border: 1px solid var(--line); border-radius: 9px; padding: 4px; background: var(--surface); box-shadow: 0 9px 24px #142e491b; }
+.appearance fieldset { position: absolute; z-index: 4; inset-block-start: calc(100% + 4px); inset-inline-end: 0; min-width: 144px; margin: 0; border: 1px solid var(--line); border-radius: 9px; padding: 4px; background: var(--surface); box-shadow: 0 9px 24px #142e491b; }
 .appearance label { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 8px; border-radius: 6px; font-size: .875rem; cursor: pointer; }
 .appearance label:hover, .appearance label:has(:checked) { background: var(--accent-soft); }
 .appearance label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -380,7 +380,7 @@ dialog::backdrop { background: color-mix(in srgb, #101b2c 46%, transparent); }
 /* Keep identifiers in reading order within a translated interface. */
 :root:lang(fa) { font-family: Tahoma, system-ui, sans-serif; line-height: 1.7; }
 :lang(fa) :is(h1, h2, h3, .rail-label, .wordmark) { letter-spacing: normal; }
-:root[dir=rtl] :is(code, pre, input[type=url], input[type=number], .report-address, .report-id, .audit-stamp small, [data-copy-address] + code) {
+:root[dir=rtl] :is(code, pre, input[type=url], input[inputmode=url], input[type=number], .report-address, .report-id, .audit-stamp small, [data-copy-address] + code) {
   direction: ltr;
   unicode-bidi: isolate;
 }

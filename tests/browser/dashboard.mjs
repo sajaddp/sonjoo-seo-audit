@@ -433,6 +433,16 @@ try {
   await language.selectOption('fa');
   await anotherTab.locator('html[lang=fa][dir=rtl] #settings-language').waitFor();
   await anotherTab.getByRole('heading', { name: 'تنظیمات', exact: true }).waitFor();
+  await anotherTab.setViewportSize({ width: 390, height: 844 });
+  await anotherTab.locator('.appearance summary').click();
+  const themeBounds = await anotherTab.locator('.appearance fieldset').boundingBox();
+  assert(themeBounds.x >= 0 && themeBounds.x + themeBounds.width <= 390, 'RTL theme choices fit on screen');
+  await anotherTab.goto(base + '/run');
+  await anotherTab.locator('#audit-address').fill('');
+  await anotherTab.locator('#run-audit').click();
+  await anotherTab.locator('#audit-input-error').getByText(/نشانی HTTP یا HTTPS/).waitFor();
+  assert.equal(await anotherTab.locator('#audit-address').evaluate(input => getComputedStyle(input).direction), 'ltr');
+  await anotherTab.setViewportSize({ width: 1280, height: 900 });
   await anotherTab.goto(base + report);
   await anotherTab.getByText('خروجی گزارش', { exact: true }).first().waitFor();
   assert.equal(await anotherTab.locator('html').getAttribute('dir'), 'rtl');

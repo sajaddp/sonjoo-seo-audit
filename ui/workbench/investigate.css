@@ -714,7 +714,7 @@ button.investigation-filter-tag:not(.icon-button) {
   .url-detail-disclosure-body .table-scroll:has(th:nth-child(3))::before {
     display: block;
     position: sticky;
-    left: 0;
+    inset-inline-start: 0;
     content: 'Scroll for more columns →';
     padding-bottom: 5px;
     color: var(--muted);
@@ -723,6 +723,7 @@ button.investigation-filter-tag:not(.icon-button) {
   }
   .url-detail-facts:not(.url-detail-summary, .url-detail-metrics, .url-detail-facts-bordered) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
   .url-detail-issue-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :lang(fa).url-detail-disclosure-body .table-scroll:has(th:nth-child(3))::before { content: 'برای دیدن ستون‌های بیشتر به چپ بروید ←'; }
   .url-detail-summary > div:nth-child(-n+4), .url-detail-metrics > div { grid-template-columns: minmax(0, 1fr); }
   .url-detail-meta .url-detail-inspect:first-of-type { margin-inline-start: 0; }
   .url-evidence-jump { flex-basis: 100%; }

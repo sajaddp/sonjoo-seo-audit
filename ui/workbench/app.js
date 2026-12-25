@@ -187,7 +187,7 @@ function initializeProjectPicker() {
     const links = matches.slice(0, 40).map(({ domain, auditCount }) => {
       const href = '/sites?' + new URLSearchParams({ domain });
       return el('a', { href, 'aria-current': href === select('#project-link').getAttribute('href') ? 'true' : null },
-        siteMark(domain), el('bdi', {}, domain), el('small', {}, auditCount + (auditCount === 1 ? ' audit' : ' audits')));
+        siteMark(domain), el('bdi', {}, domain), el('small', {}, auditCount + (persian ? ' ممیزی' : auditCount === 1 ? ' audit' : ' audits')));
     });
     const status = !sites.length ? t('Save an audit to add a site.') : !matches.length ? t('No matching sites.')
       : matches.length > links.length ? t('Showing the first 40 matches. Refine your search to see more.') : '';
@@ -287,7 +287,7 @@ function wireWallets() {
       for (const status of main.querySelectorAll('.wallet [role="status"]')) status.textContent = '';
       try {
         await navigator.clipboard.writeText(wallet.textContent);
-        if (attempt === latestCopy) message.textContent = button.dataset.network + ' address copied.';
+        if (attempt === latestCopy) message.textContent = persian ? 'نشانی ' + button.dataset.network + ' کپی شد.' : button.dataset.network + ' address copied.';
       } catch {
         if (attempt !== latestCopy) return;
         const range = document.createRange();
@@ -295,7 +295,7 @@ function wireWallets() {
         const selection = getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
-        message.textContent = button.dataset.network + ' address selected. Use your device’s copy command.';
+        message.textContent = persian ? 'نشانی انتخاب شد. از فرمان کپی دستگاه استفاده کنید.' : button.dataset.network + ' address selected. Use your device’s copy command.';
       }
     });
   }

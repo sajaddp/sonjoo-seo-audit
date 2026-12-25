@@ -12,7 +12,7 @@ function inspection(property) {
   const suggestions = el('datalist', { id: 'google-urls' });
   const url = el('input', { id: 'google-url', type: 'url', list: suggestions.id, placeholder: 'https://example.com/page', required: true });
   const status = el('p', { role: 'status' });
-  const more = button('Load older reports', load);
+  const more = button(t('Load older reports'), load);
   let offset = 0;
   async function load() {
     more.disabled = true;
@@ -36,17 +36,17 @@ function inspection(property) {
       const { rows } = await api('/api' + reportHref(id) + '/crawl?limit=100');
       if (crawl.value === id) suggestions.append(...rows.map(row => new Option('', row.url)));
     } catch {
-      if (crawl.value === id) status.textContent = 'Suggestions unavailable. Paste an exact URL from this crawl.';
+      if (crawl.value === id) status.textContent = t('Suggestions unavailable. Paste an exact URL from this crawl.');
     }
   };
   const inspect = button(t('Inspect URL'), async () => {
     if (![property, crawl, url].every(input => input.reportValidity())) return;
     const href = reportHref(crawl.value);
     inspect.disabled = crawl.disabled = url.disabled = property.disabled = true;
-    status.textContent = 'Looking up index status…';
+    status.textContent = t('Looking up index status…');
     try {
       await post({ action: 'inspect', property: property.value, url: url.value }, '/api' + href + '/search-console');
-      status.replaceChildren(el('a', { href: href + '#search-console' }, 'View inspection results'));
+      status.replaceChildren(el('a', { href: href + '#search-console' }, t('View inspection results')));
     } catch (error) { status.textContent = error.message; }
     finally { inspect.disabled = crawl.disabled = url.disabled = property.disabled = false; }
   });
@@ -102,7 +102,7 @@ function connection(settings) {
     authorize.hidden = !authorize.hasAttribute('href');
     status.textContent = t('Status: ') + (data.connected ? t('Connected') : pending ? t('Waiting for Google') : t('Not connected'));
     status.dataset.connected = String(Boolean(data.connected));
-    if (pending) status.textContent += '. After signing in, return here and refresh the status.';
+    if (pending) status.textContent += t('. After signing in, return here and refresh the status.');
     const sites = data.properties ?? [];
     tools.hidden = !sites.length;
     const previous = property.value;
@@ -151,7 +151,7 @@ function connection(settings) {
   return {
     panel, refresh: () => run({ action: 'status' }),
     input() {
-      if (tools.hidden) throw new Error('Connect to Google and select a verified property, or choose another option.');
+      if (tools.hidden) throw new Error(t('Connect to Google and select a verified property, or choose another option.'));
       if (![property, start, end].every(input => input.reportValidity()) || start.value > end.value) {
         throw new Error(t('Select a property and a valid date range.'));
       }
@@ -170,9 +170,9 @@ export function searchConsoleSettings() {
 export function searchConsoleOptions() {
   const pages = el('input', { id: 'google-pages', type: 'file', accept: '.csv', 'aria-describedby': 'pages-help' });
   const csv = el('div', { class: 'stack', hidden: true },
-    el('p', {}, 'In Search Console, open Performance → Search results. Choose your dates, then Export → Download CSV. Unzip the download and choose Pages.csv.'),
+    el('p', {}, t('In Search Console, open Performance → Search results. Choose your dates, then Export → Download CSV. Unzip the download and choose Pages.csv.')),
     field('Pages.csv', pages),
-    el('small', { id: 'pages-help', class: 'muted' }, 'Use the English export, up to 10,000 rows and 1.5 MiB. No sign-in needed. The file stays on this computer.'));
+    el('small', { id: 'pages-help', class: 'muted' }, t('Use the English export, up to 10,000 rows and 1.5 MiB. No sign-in needed. The file stays on this computer.')));
   const google = el('div', { hidden: true });
   let account;
   const choices = el('div', { class: 'google-methods' }, [
@@ -202,11 +202,11 @@ export function searchConsoleOptions() {
       if (method() === 'none') return undefined;
       if (method() === 'google') return account.input();
       const file = pages.files[0];
-      if (!file) throw new Error('Choose Pages.csv from your Search Console export.');
-      if (file.size > 1536 * 1024) throw new Error('Choose a file up to 1.5 MiB.');
+      if (!file) throw new Error(t('Choose Pages.csv from your Search Console export.'));
+      if (file.size > 1536 * 1024) throw new Error(t('Choose a file up to 1.5 MiB.'));
       try {
         return { method: 'csv', input: new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()) };
-      } catch { throw new Error('Choose a readable UTF-8 Pages.csv file.'); }
+      } catch { throw new Error(t('Choose a readable UTF-8 Pages.csv file.')); }
     },
   };
 }

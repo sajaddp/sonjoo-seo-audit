@@ -126,7 +126,7 @@ export function renderSetup(main, { url, welcome = false }) {
   const profileStatus = el('p', { class: 'run-hint profile-status', role: 'status' });
   const profileControls = el('div', { class: 'run-profile-controls', hidden: true },
     labelInput(t('Crawl profile'), profileSelect), profileLink,
-    el('p', { class: 'run-hint' }, 'Changes to these settings apply only to this audit.'), profileStatus);
+    el('p', { class: 'run-hint' }, t('Changes to these settings apply only to this audit.')), profileStatus);
   const textarea = el('textarea', { id: 'audit-urls', rows: 5, spellcheck: 'false',
     placeholder: 'https://example.com/about\nhttps://example.com/pricing' });
   const file = el('input', { id: 'audit-csv', type: 'file', accept: '.csv,text/csv' });
@@ -162,28 +162,28 @@ export function renderSetup(main, { url, welcome = false }) {
       })),
     el('div', { class: 'run-destination' }, targetField, limitField), listFields, profileControls);
 
-  const chromium = toggle(t('Render with Chromium'), 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
+  const chromium = toggle(t('Render with Chromium'), 'audit-render', t('Include JavaScript-rendered content and browser measurements.'));
   const chromiumHint = chromium.label.querySelector('small');
   const browserHelp = el('p', { class: 'run-hint', role: 'status' }, t('Checking Chromium availability…'));
   chromium.input.disabled = true;
   chromium.input.checked = wantsChromium;
-  const mobile = toggle(t('Mobile parity'), 'audit-mobile', 'Compare mobile with desktop on up to 25 rendered pages per run. Each viewport has a separate timeout.');
-  const interaction = toggle(t('Simulate interaction'), 'audit-interaction', 'Collect interaction measurements for this page.');
+  const mobile = toggle(t('Mobile parity'), 'audit-mobile', t('Compare mobile with desktop on up to 25 rendered pages per run. Each viewport has a separate timeout.'));
+  const interaction = toggle(t('Simulate interaction'), 'audit-interaction', t('Collect interaction measurements for this page.'));
   mobile.input.checked = query.get('mobile') === 'true';
   interaction.input.checked = query.get('simulateInteraction') === 'true';
   const extras = el('div', { class: 'run-browser-options' }, mobile.label, interaction.label);
   const capture = toggle(t('Keep private page evidence'), 'audit-capture',
-    'Only for authorized public URLs. HTML, rendered DOM and screenshots may contain secrets. Stored locally until deleted. Requires a saved crawl.');
-  const warc = toggle('Include HTTP responses for WARC export', 'audit-warc',
-    'Saves same-origin GET responses, redirects and rendered resources within the same budget. Treat archives as sensitive.');
+    t('Only for authorized public URLs. HTML, rendered DOM and screenshots may contain secrets. Stored locally until deleted. Requires a saved crawl.'));
+  const warc = toggle(t('Include HTTP responses for WARC export'), 'audit-warc',
+    t('Saves same-origin GET responses, redirects and rendered resources within the same budget. Treat archives as sensitive.'));
   warc.label.hidden = true;
   const storage = rangeInput('capture-mib', 1, 256, 32);
   const storageLabel = el('label', { hidden: true }, t('Evidence budget (MiB)'), storage);
   capture.input.onchange = () => { warc.label.hidden = storageLabel.hidden = !capture.input.checked; };
   const recordText = toggle(t('Save text for content analysis'), 'audit-text',
-    'Save body text, headings and JSON-LD in the report for crawl comparisons. Use only on authorized, non-sensitive pages.');
+    t('Save body text, headings and JSON-LD in the report for crawl comparisons. Use only on authorized, non-sensitive pages.'));
   const sitemaps = toggle(t('Discover URLs from XML sitemaps'), 'audit-discover-sitemaps',
-    'Include eligible URLs listed in the site’s sitemaps.');
+    t('Include eligible URLs listed in the site’s sitemaps.'));
   sitemaps.input.checked = query.get('discoverSitemaps') === 'true';
   const question = el('input', { id: 'audit-question', type: 'text', maxlength: 500, placeholder: t('What is the return policy?') });
   question.value = query.get('question') ?? '';
@@ -325,7 +325,7 @@ export function renderSetup(main, { url, welcome = false }) {
     apply('measureCwv', () => {
       wantsChromium = profileRendering(values, defaults?.measureCwv);
       chromium.input.checked = wantsChromium;
-      if (!findingInfo) setMessage(infoError, wantsChromium && capabilities?.browserRender === false ? 'Chromium rendering is unavailable. This audit will use HTTP responses.' : '');
+      if (!findingInfo) setMessage(infoError, wantsChromium && capabilities?.browserRender === false ? t('Chromium rendering is unavailable. This audit will use HTTP responses.') : '');
     });
     showConfiguration(profile?.config, values.categories);
     if (maxDepth.value !== '') options.open = networkSection.open = true;
@@ -359,7 +359,7 @@ export function renderSetup(main, { url, welcome = false }) {
       profileSelect.add(new Option(frozenProfile.name, 'recorded', false, selectedProfile === frozenProfile));
     }
     profileSelect.disabled = profileLoading;
-    profileStatus.textContent = origin ? 'Checking for saved crawl profiles…' : '';
+    profileStatus.textContent = origin ? t('Checking for saved crawl profiles…') : '';
     if (selectedProfile && selectedProfile.origin !== origin) applyProfile();
     sync();
     if (!origin) return;
@@ -376,15 +376,15 @@ export function renderSetup(main, { url, welcome = false }) {
             : found.find(({ isDefault }) => isDefault);
         profileSelect.value = picked?.sourceAuditId ? 'recorded' : picked ? String(picked.id) : '';
         profileStatus.textContent = explicit && !picked
-          ? 'The requested profile is unavailable. Select another profile or run with application defaults.'
-          : picked ? '' : found.length ? t('This site has no default profile.') : 'No crawl profiles saved for this site.';
+          ? t('The requested profile is unavailable. Select another profile or run with application defaults.')
+          : picked ? '' : found.length ? t('This site has no default profile.') : t('No crawl profiles saved for this site.');
         applyProfile(picked);
       } catch {
         if (token !== profileSerial) return;
         profileFailed = !selectedProfile?.sourceAuditId;
         if (selectedProfile?.sourceAuditId) profileSelect.value = 'recorded';
-        profileStatus.textContent = 'Crawl profiles could not be loaded. Change the website URL or retry.';
-        const retry = el('button', { type: 'button', class: 'button lib-small-button', onclick: () => { profileOrigin = undefined; loadProfiles(true); } }, 'Retry profiles');
+        profileStatus.textContent = t('Crawl profiles could not be loaded. Change the website URL or retry.');
+        const retry = el('button', { type: 'button', class: 'button lib-small-button', onclick: () => { profileOrigin = undefined; loadProfiles(true); } }, t('Retry profiles'));
         profileStatus.append(' ', retry);
       } finally {
         if (token === profileSerial) {
@@ -404,8 +404,8 @@ export function renderSetup(main, { url, welcome = false }) {
     memoryField.hidden = !customMemory;
     memory.disabled = !customMemory || restoring || starting;
     memoryHint.textContent = customMemory
-      ? 'This limit applies only to this audit. Sonjoo may use less when other apps need memory. Browser memory is separate.'
-      : 'Sonjoo adjusts to available memory as the audit runs. Browser memory is separate.';
+      ? t('This limit applies only to this audit. Sonjoo may use less when other apps need memory. Browser memory is separate.')
+      : t('Sonjoo adjusts to available memory as the audit runs. Browser memory is separate.');
     memoryPlan.hidden = !customMemory;
     memorySummary.textContent = memoryIssue() ? t('Check the limit') : `${memory.valueAsNumber} GiB`;
     const listing = mode === 'list';
@@ -456,29 +456,30 @@ export function renderSetup(main, { url, welcome = false }) {
     sitemaps.label.hidden = !discoverLinks;
     sitemaps.input.disabled = !discoverLinks;
     const lines = textarea.value.split(/\r?\n/).filter((line) => line.trim()).length;
-    scopeSummary.textContent = listing ? (fileSelected ? t('URLs from CSV') : lines ? `${lines} URL ${lines === 1 ? 'entry' : 'entries'}` : t('URL list'))
+    scopeSummary.textContent = listing ? (fileSelected ? t('URLs from CSV') : lines ? persian ? `${lines} نشانی` : `${lines} URL ${lines === 1 ? 'entry' : 'entries'}` : t('URL list'))
       : mode === 'single' ? t('One page') : persian ? `حداکثر ${maxPages.value || '—'} صفحه` : `Up to ${maxPages.value || '—'} pages`;
     if (discoverLinks && maxDepth.value !== '') {
-      scopeSummary.textContent += maxDepth.valueAsNumber === 0 ? ', starting URLs only'
+      scopeSummary.textContent += persian ? (maxDepth.valueAsNumber === 0 ? '، فقط نشانی‌های آغازین' : `، حداکثر عمق خزش ${maxDepth.value}`)
+        : maxDepth.valueAsNumber === 0 ? ', starting URLs only'
         : `, crawl depth limit ${maxDepth.value}`;
     }
     const kept = [recordText.input.checked && t('Page text'), capture.input.checked && t('Private captures'),
       capture.input.checked && warc.input.checked && 'WARC'].filter(Boolean);
     evidencePlan.hidden = !crawling;
     evidenceSummary.textContent = capture.input.checked && !save.input.checked
-      ? 'Private captures need a saved report' : kept.join(', ') || t('Off');
+      ? t('Private captures need a saved report') : kept.join(', ') || t('Off');
     const collection = rendering ? t('Chromium rendering') : t('HTTP responses');
-    collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? `${collection}, XML sitemaps` : collection;
+    collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? persian ? `${collection}، نقشه‌های XML` : `${collection}, XML sitemaps` : collection;
     const categories = configuration?.categories().length ?? 0;
     const ruleChanges = configuration?.changed().rules;
     const narrowed = selectedProfile?.config?.rules?.enable?.some((pattern) => pattern !== '*')
       || selectedProfile?.config?.rules?.disable?.length || ruleChanges?.enable || ruleChanges?.disable;
-    ruleSummary.textContent = categories ? `${categories} selected ${categories === 1 ? 'category' : 'categories'}`
-      : narrowed ? 'Selected rule patterns' : t('All categories');
+    ruleSummary.textContent = categories ? persian ? `${categories} دستهٔ انتخابی` : `${categories} selected ${categories === 1 ? 'category' : 'categories'}`
+      : narrowed ? t('Selected rule patterns') : t('All categories');
     profileSummary.textContent = selectedProfile?.name ?? t('Application defaults');
     const extractionCount = selectedProfile?.config?.custom?.extract?.length ?? 0;
     extractionPlan.hidden = extractionCount === 0;
-    extractionSummary.textContent = `${extractionCount} ${extractionCount === 1 ? 'rule' : 'rules'}`;
+    extractionSummary.textContent = persian ? `${extractionCount} قاعده` : `${extractionCount} ${extractionCount === 1 ? 'rule' : 'rules'}`;
     review.querySelector('.run-temporary').hidden = save.input.checked;
     submit.disabled = starting || restoring || profileLoading || profileFailed || Boolean(activeRun) || findingInfo || !defaults;
     submit.textContent = starting ? t('Starting…') : t('Run audit');
@@ -511,8 +512,8 @@ export function renderSetup(main, { url, welcome = false }) {
     const gib = memory.valueAsNumber;
     // A decimal just below 2.5 can round up in valueAsNumber, even in exponent notation.
     const roundedUp = gib === 2.5 && memory.value.replace('.', '').replace(/^0+/, '').startsWith('24');
-    if (!Number.isFinite(gib) || gib < 2.5 || roundedUp) return 'Enter at least 2.5 GiB or choose Automatic.';
-    if (gib >= 2 ** 34) return 'This memory limit is too large. Enter a smaller value in GiB.';
+    if (!Number.isFinite(gib) || gib < 2.5 || roundedUp) return t('Enter at least 2.5 GiB or choose Automatic.');
+    if (gib >= 2 ** 34) return t('This memory limit is too large. Enter a smaller value in GiB.');
     return null;
   }
 
@@ -520,6 +521,7 @@ export function renderSetup(main, { url, welcome = false }) {
     if (!required && field.value === '' && !field.validity.badInput) return null;
     const value = field.valueAsNumber;
     if (Number.isInteger(value) && value >= Number(field.min) && value <= Number(field.max)) return null;
+    if (persian) return `${name} باید عددی صحیح بین ${field.min} و ${field.max} باشد.`;
     return `${name} must be a whole number between ${field.min} and ${field.max}.`;
   }
 
@@ -552,28 +554,28 @@ export function renderSetup(main, { url, welcome = false }) {
     const upload = listMode ? file.files[0] : null;
     const normalized = listMode ? '' : normalizeWebsiteAddress(targetUrl.value);
     if (!listMode && (!normalized || normalized.length > 2048)) {
-      showError('Enter an HTTP or HTTPS address of up to 2,048 characters.', targetUrl);
+      showError(t('Enter an HTTP or HTTPS address of up to 2,048 characters.'), targetUrl);
       return;
     }
     if (listMode && !upload && !textarea.value.trim()) {
-      showError('Paste at least one URL or upload a CSV.', textarea);
+      showError(t('Paste at least one URL or upload a CSV.'), textarea);
       return;
     }
     if (upload?.size > MAX_BODY_BYTES) {
-      showError('Choose a CSV smaller than 2 MiB.', file);
+      showError(t('Choose a CSV smaller than 2 MiB.'), file);
       return;
     }
-    const numericInputs = [[timeout, 'Request timeout', false]];
+    const numericInputs = [[timeout, t('Request timeout'), false]];
     if (mode !== 'single' && capture.input.checked) {
       if (!save.input.checked) {
-        showError('Save this report to keep private captures, or turn off Keep private page evidence in Checks and collection.', save.input);
+        showError(t('Save this report to keep private captures, or turn off Keep private page evidence in Checks and collection.'), save.input);
         return;
       }
-      numericInputs.push([storage, 'Capture limit', true]);
+      numericInputs.push([storage, t('Capture limit'), true]);
     }
     if (mode === 'sitemap') numericInputs.push([maxPages, t('Page limit'), true]);
     if (mode === 'crawl') numericInputs.push([maxPages, t('Page limit'), true], [maxDepth, t('Crawl depth limit'), false]);
-    if (mode !== 'single') numericInputs.push([concurrency, t('Concurrent requests'), false], [maxDuration, 'Crawl time limit', false]);
+    if (mode !== 'single') numericInputs.push([concurrency, t('Concurrent requests'), false], [maxDuration, t('Crawl time limit'), false]);
     for (const [input, label, required] of numericInputs) {
       const issue = fieldIssue(input, label, required);
       if (issue) {
@@ -635,7 +637,7 @@ export function renderSetup(main, { url, welcome = false }) {
       catch (error) { showError(error.message, searchConsole.field); return; }
       const body = JSON.stringify(settings);
       if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
-        showError('Use smaller files. The request must fit within 2 MiB.', settings.searchConsole ? searchConsole.field : upload ? file : textarea);
+        showError(t('Use smaller files. The request must fit within 2 MiB.'), settings.searchConsole ? searchConsole.field : upload ? file : textarea);
         return;
       }
       const started = await startAudit(body);
@@ -653,7 +655,7 @@ export function renderSetup(main, { url, welcome = false }) {
         return;
       }
       if (failure.status === 409 && failure.details?.currentRun?.runId) {
-        showError('An audit is already running. View it in Activity before starting another audit.');
+        showError(t('An audit is already running. View it in Activity before starting another audit.'));
         setMessage(activeNotice, t('An audit is already running.'),
           buttonLink(t('View activity'), activityHref(failure.details.currentRun.runId)));
         return;
@@ -661,7 +663,7 @@ export function renderSetup(main, { url, welcome = false }) {
       if (failure.details?.option === 'memoryGiB') {
         starting = false;
         sync();
-        showError('Enter a supported limit of at least 2.5 GiB or choose Automatic.', memory);
+        showError(t('Enter a supported limit of at least 2.5 GiB or choose Automatic.'), memory);
         return;
       }
       const invalid = failure.details?.invalidRows ?? [];
@@ -726,11 +728,11 @@ export function renderSetup(main, { url, welcome = false }) {
       }
       chromium.input.checked = wantsChromium;
       browserHelp.hidden = capabilities.browserRender === true;
-      browserHelp.textContent = 'Chromium is unavailable. HTTP checks can still run; browser evidence will be unavailable.';
+      browserHelp.textContent = t('Chromium is unavailable. HTTP checks can still run; browser evidence will be unavailable.');
       setMessage(infoError, wantsChromium && capabilities?.browserRender === false ? t('Chromium rendering is unavailable.') : '');
     } catch {
       chromium.input.checked = false;
-      browserHelp.textContent = 'Chromium availability could not be determined.';
+      browserHelp.textContent = t('Chromium availability could not be determined.');
       const retry = el('button', { type: 'button', class: 'button' }, t('Retry loading settings'));
       retry.addEventListener('click', () => { retry.disabled = true; loadOptions(); });
       setMessage(infoError, t('Audit defaults could not be loaded.'), retry);
@@ -744,7 +746,7 @@ export function renderSetup(main, { url, welcome = false }) {
   if (restoring) {
     const restore = restoreAudit ? api(`/api/audits/${encodeURIComponent(sourceAuditId)}`).then(({ audit, result }) => {
       const settings = audit?.run?.effectiveOptions;
-      if (!settings) throw new Error('This audit does not contain recorded settings.');
+      if (!settings) throw new Error(t('This audit does not contain recorded settings.'));
       targetUrl.value = settings.url ?? audit.startUrl ?? result.url;
       const origin = new URL(targetUrl.value).origin;
       const options = { ...settings, measureCwv: settings.measureCwv ?? false,
@@ -756,10 +758,10 @@ export function renderSetup(main, { url, welcome = false }) {
       applyProfile(frozenProfile);
     }) : restoreRun ? api(`/api/runs/${encodeURIComponent(replayId)}`).then(fillFromRun)
       : api(`${listSource}/crawl?limit=1`).then(({ scope }) => {
-        if (!Array.isArray(scope?.seeds)) throw new Error('The previous URL list could not be restored.');
+        if (!Array.isArray(scope?.seeds)) throw new Error(t('The previous URL list could not be restored.'));
         textarea.value = scope.seeds.join('\n');
       });
-    restore.catch(() => setMessage(restoreError, 'The previous scope could not be restored. Enter the target again.')).finally(() => {
+    restore.catch(() => setMessage(restoreError, t('The previous scope could not be restored. Enter the target again.'))).finally(() => {
       restoring = false;
       loadOptions();
       if (restoreAudit) loadProfiles(true);
@@ -976,9 +978,11 @@ export function renderActivity(main, { url }) {
     }
     counts.hidden = !active || (collecting ? !run.crawl : !total);
     counts.textContent = collecting
-      ? `${run.crawl?.discovered ?? 0} URLs found · ${run.crawl?.crawled ?? 0} pages fetched`
+      ? persian ? `${run.crawl?.discovered ?? 0} نشانی یافت شد · ${run.crawl?.crawled ?? 0} صفحه دریافت شد`
+        : `${run.crawl?.discovered ?? 0} URLs found · ${run.crawl?.crawled ?? 0} pages fetched`
       : !run.args?.crawl && !completed && evidence?.httpStatus && !run.lastCheckedCategory
-        ? `Page received (HTTP ${evidence.httpStatus}) · Checks pending`
+        ? persian ? `صفحه دریافت شد (HTTP ${evidence.httpStatus}) · در انتظار بررسی` : `Page received (HTTP ${evidence.httpStatus}) · Checks pending`
+        : persian ? `${completed} از ${total} صفحه بررسی شد${run.lastCheckedCategory ? ' · آخرین دسته: ' + t(run.lastCheckedCategory) : ''}`
         : `${completed} of ${total} pages checked${run.lastCheckedCategory ? ` · Last checked: ${run.lastCheckedCategory}` : ''}`;
     targetValue.textContent = validation ? t('Fix validation') : run.source === 'schedule' ? t('Scheduled crawl') : t('Manual audit');
     seenValue.textContent = run.crawl?.discovered ?? '—';
@@ -989,7 +993,7 @@ export function renderActivity(main, { url }) {
     endValue.textContent = run.finishedAt ? formatDate(run.finishedAt) : '—';
     reopen.hidden = active;
     reopen.href = validation && run.baselineAuditId ? reportHref(run.baselineAuditId) + '#fix-queue' : setupHref(run.runId);
-    reopen.textContent = validation && run.baselineAuditId ? 'Open original audit' : t('Reopen audit setup');
+    reopen.textContent = validation && run.baselineAuditId ? t('Open original audit') : t('Reopen audit setup');
     openReport.hidden = !done || expired;
     if (done) openReport.href = completedReportHref(run);
     openReport.textContent = validation ? t('Open validation report') : t('Open report');
@@ -1009,12 +1013,12 @@ export function renderActivity(main, { url }) {
     if (recent.length && snapshot !== latestChecks) {
       latestChecks = snapshot;
       const outcomes = { fail: t('Failed'), warn: t('Warning'), pass: t('Passed'), 'not-measured': t('Not measured'), advisory: t('Advisory') };
-      checksContent.replaceChildren(table([t('Check'), 'Outcome', t('Observation')], recent.map((record) => {
+      checksContent.replaceChildren(table([t('Check'), t('Outcome'), t('Observation')], recent.map((record) => {
         const status = record.advisory && record.status !== 'not-measured' ? 'advisory' : record.status;
         return [
-          record.ruleName ?? record.ruleId,
+          t(record.ruleName) ?? record.ruleId,
           el('span', { class: 'pill activity-check-status', 'data-outcome': status }, outcomes[status] ?? status),
-          record.message ?? '—',
+          t(record.message) ?? '—',
         ];
       }), { label: t('Recent rule results') }));
     }
@@ -1029,7 +1033,7 @@ export function renderActivity(main, { url }) {
       return;
     }
     if (!next?.runId) {
-      if (!run && !byId) renderEmpty(t('No audit running'), 'Start an audit to follow its progress here.',
+      if (!run && !byId) renderEmpty(t('No audit running'), t('Start an audit to follow its progress here.'),
         el('div', { class: 'row' }, buttonLink(t('New audit'), '/run', true), buttonLink(t('View reports'), '/history')));
       return;
     }
@@ -1067,7 +1071,7 @@ export function renderActivity(main, { url }) {
     } catch (error) {
       if (requestedRevision !== stateRevision) return;
       if (!run) {
-        if (error.status === 404) renderEmpty(t('Audit no longer available'), 'Open the saved report in Reports or start a new audit.');
+        if (error.status === 404) renderEmpty(t('Audit no longer available'), t('Open the saved report in Reports or start a new audit.'));
         else renderEmpty(t('Could not load activity'), error.message,
           el('button', { type: 'button', class: 'button', onClick: fetchActivity }, t('Retry loading activity')));
       } else setMessage(feedback, error.message);
@@ -1105,7 +1109,7 @@ export function renderActivity(main, { url }) {
   });
 
   if (requestedId && !byId) {
-    renderEmpty(t('Invalid audit link'), 'Open Activity to see the current or most recent audit.');
+    renderEmpty(t('Invalid audit link'), t('Open Activity to see the current or most recent audit.'));
     return;
   }
   subscribeRun(consume);

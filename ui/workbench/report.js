@@ -72,7 +72,7 @@ function statusChip(status) {
 
 function address(value) {
   const url = safeAddress(value);
-  return url ? el('a', { href: url, rel: 'noopener noreferrer', target: '_blank' }, value)
+  return url ? el('a', { href: url, dir: 'ltr', rel: 'noopener noreferrer', target: '_blank' }, value)
     : el('span', {}, value || '—');
 }
 
@@ -192,7 +192,7 @@ function brandingDialog(context, restoreFocus) {
       });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
-        throw new Error(error?.error?.message ?? 'Could not generate the PDF. Try again.');
+        throw new Error(error?.error?.message ?? t('Could not generate the PDF. Try again.'));
       }
       const url = URL.createObjectURL(await response.blob());
       if (event.submitter === preview) {
@@ -212,7 +212,7 @@ function brandingDialog(context, restoreFocus) {
       feedback.textContent = '';
       dialog.close();
     } catch (error) {
-      feedback.textContent = error.message || 'Could not generate the PDF. Try again.';
+      feedback.textContent = error.message || t('Could not generate the PDF. Try again.');
     } finally {
       for (const input of form.querySelectorAll('input')) input.disabled = false;
       download.disabled = preview.disabled = close.disabled = false;
@@ -310,7 +310,7 @@ function auditPicker({ id }, site, date) {
         return el('li', {}, anchor);
       }));
     } catch (error) {
-      status.textContent = 'Could not load recent audits. ' + error.message;
+      status.textContent = t('Could not load recent audits. ') + error.message;
     }
   });
   return picker;
@@ -582,8 +582,8 @@ function categoryIssues(entries) {
     }
     const href = '#report-findings?' + new URLSearchParams({ status: 'issues', category: id });
     chart.append(el('a', { href }, el('span', {}, name), bar,
-      el('strong', {}, fail, el('span', { class: 'sr-only' }, ' failed')),
-      el('strong', {}, warn, el('span', { class: 'sr-only' }, warn === 1 ? ' warning' : ' warnings'))));
+      el('strong', {}, fail, el('span', { class: 'sr-only' }, persian ? ' ناموفق' : ' failed')),
+      el('strong', {}, warn, el('span', { class: 'sr-only' }, persian ? ' هشدار' : warn === 1 ? ' warning' : ' warnings'))));
   }
   return chart;
 }
@@ -598,7 +598,7 @@ function reportPriorities(entries, fixes) {
     const rows = new Map(entries.map(({ id, row }) => [id, row]));
     for (const [index, fix] of fixes.slice(0, 3).entries()) {
       const distribution = severityBreakdown(rows.get(fix.ruleId) ?? {}, fix);
-      const summary = needsReview(fix) ? t('Needs verification') : fix.priorityReason || fix.categoryName || '';
+      const summary = needsReview(fix) ? t('Needs verification') : t(fix.priorityReason || fix.categoryName || '');
       list.append(el('li', {}, link(fixHash(fix.ruleId), [
         el('span', { class: 'report-issue-rank', 'aria-label': t('Priority ') + (index + 1) }, index + 1),
         el('span', {}, el('strong', {}, repairName(fix)), el('small', {}, summary)),
@@ -828,9 +828,9 @@ function reportSummary(host, context, entries, fixes) {
   const setup = descriptionList([
     [t('Scope'), scope === 'sitemap' ? t('XML sitemap') : scope === 'list' ? t('URL list') : typeof run.crawl === 'boolean' ? run.crawl ? t('Linked pages') : t('Single page') : null],
     [t('Crawl profile'), run.siteProfile?.name],
-    [t('Page limit'), run.crawl ? run.maxPages : null], ['Request timeout', run.timeout ? `${run.timeout} ms` : null],
+    [t('Page limit'), run.crawl ? run.maxPages : null], [t('Request timeout'), run.timeout ? `${run.timeout} ms` : null],
     [t('Crawl depth limit'), run.crawl && Number.isInteger(run.maxDepth) ? run.maxDepth : null],
-    ['Crawl time limit', run.maxDuration ? `${run.maxDuration} s` : null],
+    [t('Crawl time limit'), run.maxDuration ? `${run.maxDuration} s` : null],
     [t('Browser rendering'), browser?.state === 'disabled' ? t('Off') : browser
       ? `${browser.measured} with usable evidence · ${browser.attempted} attempted`
       : typeof run.measureCwv === 'boolean' ? run.measureCwv ? 'Requested' : t('Off') : null],
@@ -1122,8 +1122,8 @@ function evidencePages(context, entry, fixQueue, referring = false) {
   const status = el('p', { class: 'muted report-inline-status', role: 'status' });
   const controls = el('div', { class: 'row report-pagination' });
   controls.hidden = true;
-  const previous = loadButton('Previous pages', () => Math.max(0, offset - size));
-  const next = loadButton('Next pages', () => offset + size);
+  const previous = loadButton(t('Previous pages'), () => Math.max(0, offset - size));
+  const next = loadButton(t('Next pages'), () => offset + size);
   controls.append(previous, next);
   const review = loadButton(t('Load page-level evidence'), () => retryOffset);
   const loadButtons = [review, previous, next];
@@ -1147,7 +1147,7 @@ function evidencePages(context, entry, fixQueue, referring = false) {
         inspectPageLink(context, entry, page.pageUrl, fixQueue)));
       const scoringRole = scoringRoleLabels[page.scoringRole];
       if (scoringRole) item.append(el('small', { class: 'muted' }, scoringRole));
-      if (page.message) item.append(el('p', { class: 'muted' }, page.message));
+      if (page.message) item.append(el('p', { class: 'muted', dir: 'auto' }, t(page.message)));
       if (page.reason) item.append(el('p', { class: 'muted' }, reasons[page.reason] ?? page.reason.replaceAll('-', ' ')));
       const evidence = structuredEvidence(page.details);
       if (evidence.childElementCount) item.append(evidence);
@@ -1157,7 +1157,7 @@ function evidencePages(context, entry, fixQueue, referring = false) {
 
   async function load(start) {
     const request = ++serial;
-    status.textContent = 'Loading page evidence…';
+    status.textContent = t('Loading page evidence…');
     for (const control of loadButtons) control.setAttribute('aria-disabled', 'true');
     const query = new URLSearchParams({ limit: size, offset: start });
     if (affected.checked) query.set('status', 'issues');
@@ -1169,7 +1169,7 @@ function evidencePages(context, entry, fixQueue, referring = false) {
       renderPages(data.pages ?? []);
       const total = data.total ?? 0;
       const end = offset + (data.pages?.length ?? 0);
-      status.textContent = total ? `${offset + 1}–${end} of ${total} ${total === 1 ? 'page' : 'pages'}` : 'No matching page results.';
+      status.textContent = total ? `${offset + 1}–${end} of ${total} ${total === 1 ? 'page' : 'pages'}` : t('No matching page results.');
       previous.disabled = offset === 0;
       next.disabled = end >= total;
       controls.hidden = total <= size;
@@ -1177,8 +1177,8 @@ function evidencePages(context, entry, fixQueue, referring = false) {
       if (moveFocus) (pages.childElementCount ? pages : heading).focus();
     } catch (error) {
       if (request !== serial) return;
-      status.textContent = error.message || 'Could not load page evidence.';
-      review.textContent = 'Retry loading page evidence';
+      status.textContent = error.message || t('Could not load page evidence.');
+      review.textContent = t('Retry loading page evidence');
       review.hidden = false;
       retryOffset = start;
     } finally {
@@ -1192,7 +1192,7 @@ function evidencePages(context, entry, fixQueue, referring = false) {
     affected.checked = true;
     review.hidden = true;
     wrapper.append(review, status, pages, controls);
-    const list = disclosure('Inspect referring pages', wrapper);
+    const list = disclosure(t('Inspect referring pages'), wrapper);
     list.addEventListener('toggle', () => {
       if (list.open && !serial) load(0);
     });
@@ -1215,7 +1215,7 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
   output.hidden = true;
   const copy = button(t('Copy developer brief'), async () => {
     copy.disabled = true;
-    feedback.textContent = 'Preparing developer brief…';
+    feedback.textContent = t('Preparing developer brief…');
     try {
       const rules = fix.affectedRuleIds ?? [fix.ruleId];
       const pageLimit = 100;
@@ -1282,13 +1282,13 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
       output.hidden = false;
       try {
         await navigator.clipboard.writeText(output.textContent);
-        feedback.textContent = 'Developer brief copied.';
+        feedback.textContent = t('Developer brief copied.');
       } catch {
-        feedback.textContent = 'Select the developer brief below to copy it.';
+        feedback.textContent = t('Select the developer brief below to copy it.');
       }
       if (truncated) feedback.append(' ', limitNote);
     } catch (error) {
-      feedback.textContent = error.message || 'Could not prepare the developer brief.';
+      feedback.textContent = error.message || t('Could not prepare the developer brief.');
     } finally {
       copy.disabled = false;
     }
@@ -1311,7 +1311,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     el('div', { class: 'row report-issue-meta' },
       needsReview(fix) ? el('strong', {}, t('Needs verification')) : distribution ? el('span', {}, distribution) : statusChip(entry.status),
       entry.classification && entry.classification !== defaultClass[entry.status]
-        && el('span', {}, 'Classified as ' + classificationLabels[entry.classification]),
+        && el('span', {}, t('Classified as ') + classificationLabels[entry.classification]),
       el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id),
       fix && !issueAction(fix) && entry.name !== fix.ruleName && el('span', { class: 'muted' }, fix.ruleName),
       fix && priorityLabels[fix.priority] && el('span', { class: 'muted' }, priorityLabels[fix.priority]),
@@ -1337,15 +1337,15 @@ function issueDetails(context, entry, fix, fixQueue) {
     || (['warn', 'fail'].includes(entry.status) && performanceAdvice[entry.id]) || fix?.recommendation || (!evidenceOnly && entry.metadata?.fix));
   const destinations = destinationCounts(reach);
   const scoreMetadata = reach.targetScope === 'site' ? [
-    ['Affected targets across site', reach.affectedUrls ?? t('Unknown')],
+    [t('Affected targets across site'), reach.affectedUrls ?? t('Unknown')],
     [t('URLs checked'), reach.checkedUrls ?? t('Unknown')],
   ] : [
-    [sharedTarget(reach) || destinations ? 'Referring pages' : fixQueue ? t('Observed affected URLs') : t('Affected pages'),
+    [sharedTarget(reach) || destinations ? t('Referring pages') : fixQueue ? t('Observed affected URLs') : t('Affected pages'),
       fixQueue ? reach.affectedUrls : row.affectedPages ?? reach.affectedUrls],
-    [destinations?.sampled ? 'Broken destinations in sample' : t('Broken destinations'), destinations?.observed],
+    [destinations?.sampled ? t('Broken destinations in sample') : t('Broken destinations'), destinations?.observed],
     [t('Pages measured'), row.measuredPages],
   ];
-  const metadata = descriptionList(evidenceOnly ? [['Pages with observations', row.measuredPages]] : scoreMetadata,
+  const metadata = descriptionList(evidenceOnly ? [[t('Pages with observations'), row.measuredPages]] : scoreMetadata,
     'report-small-facts');
   const actions = el('div', { class: 'row issue-actions' });
   const related = el('div', { class: 'row issue-links' });
@@ -1353,7 +1353,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   if (metadata.childElementCount) panel.append(metadata);
   if (!context.retained) panel.append(historyPanel(context,entry.id));
   if (destinations?.sampled) panel.append(el('p', { class: 'muted' },
-    'Only some link targets were recorded. The total number of broken destinations is unknown.'));
+    t('Only some link targets were recorded. The total number of broken destinations is unknown.')));
   if (fix?.priorityReason) panel.append(el('p', { dir: 'auto' }, t(fix.priorityReason)));
   if (recommendation && entry.status !== 'pass' && (!evidenceOnly || row.reason !== 'not-applicable')) {
     panel.append(el('section', { class: 'report-recommendation suggested-fix' },
@@ -1364,18 +1364,18 @@ function issueDetails(context, entry, fix, fixQueue) {
   const cause = sharedTarget(fix);
   const referring = cause && fix.affectedRuleIds?.length === 1;
   if (cause) {
-    panel.append(el('section', { class: 'report-example' }, el('h4', {}, 'Verified shared destination'),
+    panel.append(el('section', { class: 'report-example' }, el('h4', {}, t('Verified shared destination')),
       sharedDestination(fix),
       el('p', {}, address(cause.url), cause.finalUrl ? ' redirects to ' : ` returned HTTP ${cause.statusCode}.`, cause.finalUrl && address(cause.finalUrl)),
       referring && evidencePages(context, entry, fixQueue, true)));
   }
   if (fix?.hypothesis) panel.append(el('p', { class: 'report-example' }, 'Hypothesis · ' + fix.hypothesis));
   if (fix?.affectedRuleIds?.length > 1) {
-    panel.append(el('section', { class: 'report-example' }, el('h4', {}, 'Affected rules and evidence'),
+    panel.append(el('section', { class: 'report-example' }, el('h4', {}, t('Affected rules and evidence')),
       el('ul', {}, ...fix.affectedRuleIds.map((id) => el('li', {}, link(findingHash(id), id)))),
       el('ul', {}, ...(fix.affectedUrlExamples ?? []).map(url =>
         el('li', {}, address(url), ' ', inspectPageLink(context, entry, url, fixQueue)))),
-      el('p', {}, 'These are sample source URLs. Check each affected rule after the repair. Estimated gains may overlap.')));
+      el('p', {}, t('These are sample source URLs. Check each affected rule after the repair. Estimated gains may overlap.'))));
   }
   const observation = examplePage ? el('section', { class: 'report-example' },
     el('h4', {}, t('Evidence from one checked page')), el('div', { class: 'row' },
@@ -1413,9 +1413,9 @@ function issueDetails(context, entry, fix, fixQueue) {
     const validate = fixValidationAction(context, { ruleId: entry.id }, needsReview(fix) ? t('Recheck after changes') : t('Validate fix'));
     if (validate) {
       if (fix?.affectedRuleIds?.length > 1) panel.append(el('p', { class: 'muted' },
-        'Validate fix checks only ' + entry.id + '. Rerun the audit to verify the whole group.'));
+        persian ? 'فقط قاعدهٔ ' + entry.id + ' اعتبارسنجی می‌شود. برای بررسی کل گروه ممیزی را دوباره اجرا کنید.' : 'Validate fix checks only ' + entry.id + '. Rerun the audit to verify the whole group.'));
       validate.querySelector('summary').after(el('p', { class: 'muted' },
-        'After updating the site, review the scope and start validation to compare the new evidence with this report.'));
+        t('After updating the site, review the scope and start validation to compare the new evidence with this report.')));
       actions.append(validate);
     }
   }
@@ -1428,7 +1428,7 @@ function issueDetails(context, entry, fix, fixQueue) {
       if (available) exports.querySelector('ul').append(el('li', {}, downloadIssue(`${type} PDF`, 'pdf')));
     });
     if (entry.id === 'links-broken-internal' && context.architectureAvailable) {
-      exports.querySelector('ul').append(el('li', {}, link(context.base + '/crawl?export=broken-inlinks', 'All broken inlinks CSV')));
+      exports.querySelector('ul').append(el('li', {}, link(context.base + '/crawl?export=broken-inlinks', t('All broken inlinks CSV'))));
     }
     actions.append(exports);
   }
@@ -1441,7 +1441,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     related.append(link(findingHash(entry.id), t('Link to this finding')));
   }
   if (context.architectureAvailable && architectureFilter && ['fail', 'warn'].includes(entry.status)) {
-    related.append(link(siteArchitectureHref(architectureFilter), ['View in Site Architecture', icon('arrow', 14)]));
+    related.append(link(siteArchitectureHref(architectureFilter), [t('View in Site Architecture'), icon('arrow', 14)]));
   }
   if (!referring) {
     const pages = evidencePages(context, entry, fixQueue);
@@ -1453,8 +1453,8 @@ function issueDetails(context, entry, fix, fixQueue) {
 function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   const heading = el('h2', { class: 'sr-only' }, fixQueue ? priorityTitle(fixes) : t('All checks'));
   const unavailable = el('p', { class: 'report-snapshot-note', role: 'status', hidden: true },
-    fixQueue ? 'This fix is unavailable in this report. Choose a fix below.'
-      : 'This finding is unavailable in this report. Choose a rule below.');
+    fixQueue ? t('This fix is unavailable in this report. Choose a fix below.')
+      : t('This finding is unavailable in this report. Choose a rule below.'));
   host.append(heading, unavailable);
   const redirects=context.result.extras?.crawlIndex?.coverage?.redirects;
   if (fixQueue && redirects?.targets) host.append(el('a',{href:'#crawl-explorer'},persian ? `${redirects.referrers} صفحهٔ ارجاع‌دهنده · ${redirects.targets} مقصد تغییرمسیر · بررسی لینک‌ها در صفحات` : redirects.referrers+' referring pages · '+redirects.targets+' redirecting destinations · Review redirecting links in Pages'));
@@ -1477,12 +1477,12 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   const index = el('section', { class: 'report-issue-index', 'aria-label': fixQueue ? t('Priority fixes') : t('Rules') });
   const inspector = el('section', { class: 'report-inspector', 'aria-label': t('Rule evidence') });
   const back = link(fixQueue ? '#fix-queue' : '#report-findings',
-    fixQueue ? t('Back to fixes') : 'Back to all checks', 'button report-issue-back');
+    fixQueue ? t('Back to fixes') : t('Back to all checks'), 'button report-issue-back');
   const narrow = matchMedia('(max-width: 920px)');
   const items = el('ul', { class: 'report-issue-list' });
   const count = el('p', { class: 'muted report-list-count', role: 'status' });
-  const pages = el('nav', { class: 'row report-pagination', 'aria-label': fixQueue ? 'Prioritized fix pages' : 'Finding pages' });
-  const search = el('input', { type: 'search', maxlength: 300, placeholder: 'Rule, URL, status code or message' });
+  const pages = el('nav', { class: 'row report-pagination', 'aria-label': fixQueue ? t('Prioritized fix pages') : t('Finding pages') });
+  const search = el('input', { type: 'search', maxlength: 300, placeholder: t('Rule, URL, status code or message') });
   const category = el('select', {}, el('option', { value: '' }, t('All categories')));
   const classification = el('select', {}, el('option', { value: '' }, t('All classes')),
     ...Object.entries(classificationLabels).map(([value, name]) => el('option', { value }, name)));
@@ -1607,7 +1607,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     if (empty) {
       selectedHeading = null;
       inspector.replaceChildren(emptyState(fixQueue ? clear.disabled ? t('No prioritized fixes') : t('No matching fixes') : t('No findings match these filters'),
-        fixQueue && clear.disabled ? 'Review All checks for everything Sonjoo measured.' : 'Change the search or reset your filters.',
+        fixQueue && clear.disabled ? t('Review All checks for everything Sonjoo measured.') : t('Change the search or reset your filters.'),
         fixQueue && clear.disabled && link('#report-findings', t('Open all checks'), 'button')));
       return;
     }
@@ -1636,7 +1636,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   if (fixQueue && context.result.reportSummary?.lostPointsByCategory?.length) {
     const breakdown = context.result.reportSummary.lostPointsByCategory.map((row) =>
       [row.categoryName, row.estimatedPoints + ' pts']);
-    host.append(disclosure('Estimated points lost by category', descriptionList(breakdown, 'report-small-facts')));
+    host.append(disclosure(t('Estimated points lost by category'), descriptionList(breakdown, 'report-small-facts')));
   }
   const filterNote = el('p', { class: 'report-snapshot-note', role: 'status', hidden: true });
   workbench.before(filterNote);
@@ -1644,7 +1644,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     search.value = saved?.search ?? '';
     const unavailable = saved?.category && !options.has(saved.category);
     filterNote.hidden = !unavailable;
-    if (unavailable) filterNote.textContent = 'The selected category is unavailable in this audit. Showing all categories with your other filters.';
+    if (unavailable) filterNote.textContent = t('The selected category is unavailable in this audit. Showing all categories with your other filters.');
     category.value = unavailable ? '' : saved?.category ?? '';
     classification.value = saved?.classification ?? '';
     status.value = saved?.status ?? defaultStatus;
@@ -1771,9 +1771,9 @@ export async function renderReport(main, route) {
     main.removeAttribute('aria-busy');
     const missing = error.status === 404;
     const message = missing
-      ? retained ? 'Temporary reports expire after 15 minutes or when another audit starts. Open Reports to find saved audits.'
-        : 'This report is missing or has been removed from Reports.'
-      : (error.message ?? 'The report could not be opened.');
+      ? retained ? t('Temporary reports expire after 15 minutes or when another audit starts. Open Reports to find saved audits.')
+        : t('This report is missing or has been removed from Reports.')
+      : (error.message ?? t('The report could not be opened.'));
     const actions = el('div', { class: 'row' },
       link('/history', t('Open saved reports'), 'button primary'),
       missing ? link('/run', t('New audit'), 'button') : button(t('Retry'), () => renderReport(main, route)));
@@ -1816,7 +1816,7 @@ export async function renderReport(main, route) {
     project.textContent = site;
   }
   const meta = el('div', { class: 'report-record' });
-  const state = retained ? context.saveFailed ? 'Automatic save failed' : t('Temporary report')
+  const state = retained ? context.saveFailed ? t('Automatic save failed') : t('Temporary report')
     : validation ? t('Fix validation') : context.audit?.source === 'schedule' ? t('Scheduled crawl') : t('Saved report');
   meta.append(el('span', { class: 'report-chip', 'data-tone': context.saveFailed ? 'warn' : 'record' }, state));
   const scoringVersion = context.result.run?.scoringVersion ?? context.result.scoringVersion
@@ -1916,7 +1916,7 @@ export async function renderReport(main, route) {
       }
     } catch (error) {
       host.replaceChildren(sectionHeading(titles[key]));
-      showError(host, error.message || 'This view could not be loaded.');
+      showError(host, error.message || t('This view could not be loaded.'));
       host.append(button(t('Retry'), () => loadModule(section, key, true)));
     } finally {
       host.removeAttribute('aria-busy');
