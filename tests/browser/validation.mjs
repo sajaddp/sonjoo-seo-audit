@@ -26,7 +26,6 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   const main = page.locator('main');
   await page.goto(base);
-  await main.getByRole('heading', { name: 'Audit overview', exact: true }).waitFor();
 
   async function json(path) {
     const response = await page.request.get(base + path);
@@ -85,6 +84,9 @@ try {
 
   await phase('original');
   const baselinePath = await savedCrawl();
+  // An empty workspace shows setup until the first saved audit exists.
+  await page.reload();
+  await main.getByRole('heading', { name: 'Audit overview', exact: true }).waitFor();
   const baselineId = baselinePath.split('/').at(-1);
   const baseline = await json('/api' + baselinePath);
   const baselinePage = await json(`/api${baselinePath}/crawl?${new URLSearchParams({ url: missing, view: 'detail' })}`);
@@ -188,7 +190,7 @@ try {
   await page.goto(`${base}${baselinePath}#finding-${duplicateRule}`);
   const findings = main.locator('#report-findings .report-inspector');
   await findings.locator(`#finding-${duplicateRule}`).waitFor();
-  await findings.getByText('Scored', { exact: true }).waitFor();
+  await findings.locator('.report-issue-meta').getByText('Scored', { exact: true }).waitFor();
   const fixQueue = main.locator('#fix-queue .report-inspector');
   await page.goto(`${base}${baselinePath}#fix-${duplicateRule}`);
   const crossAction = await openAction(fixQueue.locator('summary[aria-label="Validate fix"]'), 'Website crawl');
