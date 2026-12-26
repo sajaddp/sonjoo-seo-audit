@@ -256,6 +256,45 @@ was present for 94.4% of the final run. All 1,000 pages rendered and the
 7,001 unmeasured results. The score remained 97. All nine step 5 trials
 passed SQLite integrity and direct versus saved JSON digest checks.
 
+## Step 6 · Adaptive settling
+
+The normal desktop capture can take its snapshot after 200 ms of network
+quiet if the page has finished loading, the DOM has been stable for 150 ms,
+fonts are loaded, both FCP and LCP are observed, and there are no pending
+network requests. Script execution, interactive embeds, animations and
+other signs of dynamic content rule out this shortcut. This checks the
+debugger's script events as well as the current DOM because a script can
+remove itself after scheduling more work. A separate three-page CDP trace
+of stable pages observed 208–230 ms from load to snapshot.
+
+Scripted and mobile pages keep a 500 ms window. For default captures,
+recent mutations and outstanding requests can extend the wait up to
+the existing one-second settling cap. The DOM observer retains only a
+timestamp. Configured waits and capture deadlines still take precedence.
+A site can schedule work beyond any bounded wait. Use a ready selector
+when the site has a specific indicator for completion.
+
+[Release trials](evidence/issue-152-step-6.csv) use the same rendered
+fixture. In the stable variant we removed the executable script elements,
+keeping JSON-LD, static links, images and CSS. Chromium, JavaScript and
+all 402 checks stayed enabled. The delayed case uses the step 2 fixture.
+Medians are shown for repeated trials.
+
+| Pages | Scenario | Pairs | Step 5 s | Step 6 s | Requests per run |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 10 | Stable | 3 | 8.86 | 7.75 | 95 |
+| 10 | Scripted | 3 | 8.19 | 7.40 | 105 |
+| 12 | Delayed JS | 1 | 17.05 | 15.41 | 135 |
+| 100 | Scripted | 1 | 59.82 | 53.06 | 915 |
+
+All 16 runs passed the SQLite, browser coverage and re-export checks.
+Paired rule statuses by path, scores and unmeasured counts matched. All
+12 late requests completed on each build with at most two simultaneous
+requests. All 18 browser unit and 14 live tests passed, including two
+delayed DOM changes without a network request. Only stable pages qualify
+for the shorter wait. The difference on scripted pages illustrates the
+variability of this shared host and does not establish a speedup there.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)

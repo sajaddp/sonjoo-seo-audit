@@ -790,6 +790,7 @@ struct Cdp<'a> {
     styles: HashMap<String, String>,
     loaded: bool,
     last_network: Instant,
+    page_script: bool,
     status: u16,
     interacting: bool,
     main_frame: Option<String>,
@@ -861,6 +862,7 @@ impl<'a> Cdp<'a> {
             styles: HashMap::new(),
             loaded: false,
             last_network: Instant::now(),
+            page_script: false,
             status: 0,
             interacting: false,
             main_frame: None,
@@ -1087,6 +1089,46 @@ impl<'a> Cdp<'a> {
         }
         Ok(())
     }
+    fn settle(&mut self, modified: bool) -> Result<()> {
+        let start = Instant::now();
+        let until = start + Duration::from_secs(1);
+        // Only desktop's default profile tracks executed scripts via the debugger.
+        let mut early = !modified && !self.mobile_viewport && !self.page_script;
+        loop {
+            let quiet = Duration::from_millis(if early { 200 } else { 500 });
+            let ready = if modified {
+                self.last_network
+            } else {
+                self.last_network.max(start)
+            } + quiet;
+            let remaining = ready.min(until).saturating_duration_since(Instant::now());
+            if !remaining.is_zero() {
+                self.pump_for(remaining)?;
+                continue;
+            }
+            if modified || Instant::now() >= until {
+                return Ok(());
+            }
+            let state = self
+                .eval("globalThis.seoAuditReadings?.().readiness?.()", false)
+                .or_else(|_| {
+                    self.check()?;
+                    Ok::<_, anyhow::Error>(Value::Null)
+                })?;
+            if early && (self.page_script || state != "static") {
+                early = false;
+                continue;
+            }
+            if self.last_network.elapsed() < quiet {
+                continue;
+            }
+            if state != "changing" && !self.requests.keys().any(|id| id.starts_with("network:")) {
+                return Ok(());
+            }
+            self.wait(150.min(until.saturating_duration_since(Instant::now()).as_millis() as u64))?;
+        }
+    }
+
     fn event(&mut self, event: Value) -> Result<()> {
         let method = event["method"].as_str().unwrap_or("");
         let p = &event["params"];
@@ -1129,6 +1171,10 @@ impl<'a> Cdp<'a> {
                 }
             }
             "Page.loadEventFired" if session == self.session => self.loaded = true,
+            // A bootstrap script may remove itself after scheduling a timer.
+            "Debugger.scriptParsed" if p["url"].as_str().is_some_and(|url| !url.is_empty()) => {
+                self.page_script = true;
+            }
             "Runtime.exceptionThrown" => {
                 let e = &p["exceptionDetails"];
                 let text = e["exception"]["description"]
@@ -2065,15 +2111,7 @@ fn capture(
         if let Some(ms) = profile.settle_ms {
             c.wait(ms)?;
         } else {
-            let until = Instant::now() + Duration::from_secs(1);
-            loop {
-                let quiet = c.last_network + Duration::from_millis(500);
-                let remaining = quiet.min(until).saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    break;
-                }
-                c.pump_for(remaining)?;
-            }
+            c.settle(modified)?;
         }
         phase = "collection";
         activity(if mobile {

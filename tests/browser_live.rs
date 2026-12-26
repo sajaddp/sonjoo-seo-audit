@@ -336,6 +336,33 @@ fn cancellation_kills_browser_and_returns_promptly() {
 }
 #[test]
 #[ignore = "requires a Chromium executable"]
+fn settling_keeps_paint_metrics_and_late_dom_only_changes() {
+    let (_fixture, port) = fixture();
+    let url = url::Url::parse(&format!("http://127.0.0.1:{port}/unchanged")).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let fetcher = Fetcher::new(&url, 5000).with_cancel(cancel.clone());
+    let options = BrowserOptions::default();
+    let browser = BrowserSession::new(&options, cancel.clone()).unwrap();
+    let page = browser
+        .render(url.as_str(), &fetcher, &options, cancel.clone())
+        .unwrap();
+    assert!(page.html.contains("Stable"));
+    for metric in ["fcp", "lcp"] {
+        assert!(page.cwv[metric].is_number(), "{}", page.cwv);
+    }
+    let late = browser
+        .render(
+            url.join("/late-dom").unwrap().as_str(),
+            &fetcher,
+            &options,
+            cancel,
+        )
+        .unwrap();
+    assert!(late.html.contains("Final result"), "{}", late.html);
+}
+
+#[test]
+#[ignore = "requires a Chromium executable"]
 fn three_parallel_pages_keep_contexts_isolated() {
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/browser")).unwrap();

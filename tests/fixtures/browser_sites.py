@@ -60,6 +60,15 @@ class Site(http.server.BaseHTTPRequestHandler):
             body = b'<iframe src="/changing"></iframe><iframe srcdoc="<p>inline</p>"></iframe><iframe src="/large-frame"></iframe><iframe src="/unchanged"></iframe><iframe sandbox srcdoc="<p>private</p>"></iframe>'
         elif self.path == '/unchanged':
             body = b'<main>Stable</main>'
+        elif self.path == '/late-dom':
+            body = b'''<!doctype html><main>Loading</main><script>
+              addEventListener('load', () => setTimeout(() => {
+                const main = document.querySelector('main');
+                main.textContent = 'Updating';
+                setTimeout(() => { main.innerHTML = '<a href="/finished">Final result</a>'; }, 110);
+              }, 420));
+              document.currentScript.remove();
+            </script>'''
         elif self.path == '/changing':
             body = b'<main>Initial</main><script>document.querySelector("main").textContent="Updated"</script>'
         elif self.path == '/large-frame':
