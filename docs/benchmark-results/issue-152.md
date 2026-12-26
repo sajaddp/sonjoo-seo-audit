@@ -559,6 +559,50 @@ samples. Allocations dropped throughout, but the medium Persian input
 took 15.4% longer. The rendered change was mostly in the browser window,
 and peak tree RSS did not decrease.
 
+## Step 15 · SQLite persistence
+
+Keep the existing transaction and prepared insert. The comparison query
+looks for distinct failed rules, so index only failures by audit, rule and
+category. Page and rule filters retain their own indexes. On first open,
+an existing database builds the new index before dropping the old status
+index. This one-time scan is outside the fresh-database timings. Freed
+pages can be reused without shrinking an existing file.
+
+Discarded a 16-row insert experiment. In two nine-pair trials the median
+save time increased from 547 to 606 ms and from 523 to 550 ms.
+
+[Save timings](evidence/issue-152-step-15-storage.csv) use the stock
+100-page loopback fixture without rendering, external links, sitemap
+discovery or crawl delays. Each optimized build collected one spooled
+audit before timing. After one warm-up each, alternate the order of
+the builds for nine pairs, using a fresh initialized database per save.
+Time only `Store::save_spooled_with`, including commit. Run SQLite quick
+and foreign key checks outside timing. Compare sorted URL, category,
+rule, status, score, weight, reason, advisory and scoring role across saves.
+
+| Metric | Step 14 | Step 15 | Change |
+| --- | ---: | ---: | ---: |
+| Median save time | 515.8 ms | 474.7 ms | -8.0% |
+| Used SQLite bytes | 18,546,688 | 17,928,192 | -3.3% |
+| Indexed outcomes in the replaced index | 40,200 | 1,102 | -97.3% |
+
+All 40,200 findings remained stored. Only four of nine pairs saved
+faster, so the timing improvement is uncertain. The size reduction
+was consistent across all pairs and depends on the share of failures.
+
+[Rendered trials](evidence/issue-152-step-15.csv)
+
+| Pages | Pairs | Step 14 s | Step 15 s | Time change | Peak tree MiB before / after | Requests before / after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 3 | 7.33 | 7.32 | -0.1% | 1,156 / 1,149 | 95 / 95 |
+
+[Three HTTP-only pairs](evidence/issue-152-step-15-http.csv) follow the
+step 14 protocol. Median wall time rose from 2.371 to 2.453 s (+3.5%).
+Rendered wall time was essentially flat. These measurements do not
+establish an end-to-end speedup. All 12 runs passed storage and re-export
+checks. Within each workload, per-path rule statuses, overall score,
+unmeasured count and request totals matched.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)

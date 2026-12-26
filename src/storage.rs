@@ -2142,7 +2142,10 @@ CREATE INDEX IF NOT EXISTS idx_audits_status ON audits(status);
 CREATE INDEX IF NOT EXISTS idx_categories_audit ON audit_categories(audit_id);
 CREATE INDEX IF NOT EXISTS idx_results_audit ON audit_results(audit_id);
 CREATE INDEX IF NOT EXISTS idx_results_rule ON audit_results(audit_id, rule_id);
-CREATE INDEX IF NOT EXISTS idx_results_status ON audit_results(audit_id, status);
+-- Cross-rule comparisons only scan failures. Keep other outcomes out of this index.
+CREATE INDEX IF NOT EXISTS idx_results_fail ON audit_results(audit_id, rule_id, category_id)
+    WHERE status='fail';
+DROP INDEX IF EXISTS idx_results_status;
 CREATE INDEX IF NOT EXISTS idx_results_page ON audit_results(audit_id, page_url_hash);
 CREATE INDEX IF NOT EXISTS idx_comparisons_current ON audit_comparisons(current_audit_id);
 CREATE INDEX IF NOT EXISTS idx_comparisons_domain ON audit_comparisons(domain);
@@ -4224,6 +4227,46 @@ mod tests {
     }
     fn audit_for(results: Vec<Value>) -> Value {
         json!({"url":"https://example.com/","overallScore":75,"timestamp":"2026-11-23T00:00:00.000Z","crawledPages":results.len(),"categoryResults":[engine::category_result("core",results)],"coverage":{"pages":["https://example.com/"],"detail":"per-page"}})
+    }
+
+    #[test]
+    fn failure_index_preserves_existing_results_and_counts_each_rule_once() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path().join("audits.db"))?;
+        let report = audit_for(vec![
+            result_for("fail", "Missing", "https://example.com/a"),
+            result_for("fail", "Missing", "https://example.com/b"),
+            result_for("warn", "Short", "https://example.com/c"),
+        ]);
+        let saved = store.save(&report, "cli")?;
+        store.connection()?.execute_batch(
+            "DROP INDEX idx_results_fail;
+             CREATE INDEX idx_results_status ON audit_results(audit_id, status);",
+        )?;
+        let db = store.connection()?;
+        let fixed = store.save(
+            &audit_for(vec![result_for("pass", "OK", "https://example.com/a")]),
+            "cli",
+        )?;
+        let id = |audit: &str| {
+            db.query_row("SELECT id FROM audits WHERE audit_id=?", [audit], |r| {
+                r.get::<_, i64>(0)
+            })
+        };
+        assert_eq!(
+            changed_issue_count(&db, id(&saved)?, id(&fixed)?, false)?,
+            1
+        );
+        assert_eq!(store.raw(&saved)?, report);
+        let (old, partial): (bool, bool) = db.query_row(
+            "SELECT count(*) FILTER (WHERE name='idx_results_status'),
+             count(*) FILTER (WHERE name='idx_results_fail' AND partial)
+             FROM pragma_index_list('audit_results')",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        assert!(!old && partial);
+        Ok(())
     }
 
     #[test]
