@@ -219,7 +219,7 @@ try {
   assert.equal(await fixQueue.locator('.report-issue-rank').getAttribute('aria-label'), 'Priority ' + rank);
   await search.clear();
   await fixQueue.locator(`a[href="#fix-${diagnosticRule}"]`).press('Enter');
-  await fixQueue.getByText('Diagnostic only', { exact: true }).waitFor();
+  await fixQueue.locator('.report-issue-meta').getByText('Diagnostic only', { exact: true }).waitFor();
   assert.equal(await fixQueue.getByText('Estimated score impact', { exact: true }).count(), 0);
   await fixQueue.locator(`a[href="#fix-${titleRule}"]`).press('Enter');
   await fixQueue.getByRole('heading', { name: 'Give pages distinct titles', exact: true }).waitFor();
