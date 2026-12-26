@@ -414,6 +414,45 @@ without injected latency. All 14 runs preserved per-path rule statuses,
 scores and unmeasured counts within each workload. Browser coverage,
 SQLite integrity and re-export checks passed.
 
+## Step 10 · Page analysis and link indexing
+
+Record page identity, normalized internal link targets and nofollow flags
+in the temporary SQLite link index during rule evaluation. Keep the first
+sitemap observation with a known completion state in the same pass.
+Resolve link targets and compute scores after the index is complete.
+This preserves forward references, repeated links and last-observation
+semantics for duplicate page URLs. Temporary storage now scales with
+internal links as well as pages. No new workers or durable tables are needed.
+
+Two separate ten-page traces (`strace -ff -b execve -y -e trace=lseek`)
+showed 290 vs 248 absolute seeks in the capture journal (`.frames`).
+Of these, 64 vs 43 targeted evidence records. Each page has a body at
+its append offset followed by an evidence record. The change saves two
+decodes per page and one for the first sitemap observation in this fixture.
+These counts describe file access, not physical disk I/O.
+
+[Untraced release trials](evidence/issue-152-step-10.csv) used the same
+rendered fixture and default limits as step 9. Both sizes use three pairs.
+
+| Pages | Pairs | Step 9 s | Step 10 s | Time change | Peak tree MiB before / after | Requests before / after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 3 | 8.45 | 8.66 | +2.4% | 1,115 / 1,115 | 95 / 95 |
+| 100 | 3 | 61.79 | 58.05 | -6.0% | 1,122 / 1,127 | 815 / 815 |
+
+The browser window varied by more than the overall change at 100 pages.
+Time after the last browser sample actually rose from 3.98 to 4.12 s.
+In [three additional 100-page pairs](evidence/issue-152-step-10-http.csv)
+with `--no-render` and both crawl delays set to zero on loopback,
+median time fell from 3.83 to 3.53 s (7.9%) with 414 requests per run.
+Neither comparison establishes a general speedup. An earlier prototype
+that still reopened pages for outgoing links was discarded after its
+100-page rendered median rose from 61.05 to 65.18 s.
+
+All 20 final runs passed SQLite integrity and re-export checks. Within
+each workload, per-path rule statuses, score and unmeasured counts
+matched. Rendered trials also matched on link scores, ranking summaries
+and sitemap coverage after replacing the fixture's ephemeral origin.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)

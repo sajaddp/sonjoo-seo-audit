@@ -1,7 +1,7 @@
 //! Internal link scoring and site graph construction.
 //! This is an informational PageRank metric; it never changes audit scoring.
 use crate::{
-    context::{Context, ContextAccess},
+    context::Context,
     engine::{google_directives, robots_allowed},
 };
 use anyhow::{Context as _, Result};
@@ -66,101 +66,142 @@ pub(crate) fn canonical(context: &Context) -> Option<String> {
     None
 }
 
-fn index_pages(
-    contexts: &(impl ContextAccess + ?Sized),
-    normalize: &impl Fn(&str) -> String,
-) -> Result<Connection> {
-    let db = crate::resource::temporary_database()?;
-    db.execute_batch("CREATE TABLE pages(id INTEGER PRIMARY KEY, url TEXT UNIQUE, ordinal INTEGER, status INTEGER,
+pub(crate) struct LinkIndex {
+    db: Connection,
+    pagination: Regex,
+    hostname: Option<String>,
+}
+
+impl LinkIndex {
+    pub(crate) fn new() -> Result<Self> {
+        let db = crate::resource::temporary_database()?;
+        db.execute_batch("CREATE TABLE pages(id INTEGER PRIMARY KEY, url TEXT UNIQUE, ordinal INTEGER, status INTEGER,
             redirect TEXT, canonical TEXT, limited INTEGER, eligible INTEGER);
         CREATE TABLE nodes(id INTEGER PRIMARY KEY,url TEXT UNIQUE,canonical INTEGER, eligible INTEGER DEFAULT 0, score REAL);
-        CREATE TABLE sources(node INTEGER, ordinal INTEGER, url TEXT);
+        CREATE TABLE links(ordinal INTEGER, target TEXT, nofollow INTEGER);
+        CREATE INDEX by_source ON links(ordinal);
+        CREATE TABLE sources(node INTEGER, ordinal INTEGER);
         CREATE INDEX by_node ON sources(node); BEGIN;")?;
-    let pagination =
-        Regex::new(r"(?i)[?&](page|p|pg|paged)=\d+|/page/\d+/?$").expect("constant regex");
-    // On duplicate normalized URLs the last observation replaces the first,
-    // retaining the first insertion position.
-    let mut insert = db.prepare_cached(
-        "INSERT INTO pages(url,ordinal,status,redirect,canonical,limited,eligible)
+        let pagination =
+            Regex::new(r"(?i)[?&](page|p|pg|paged)=\d+|/page/\d+/?$").expect("constant regex");
+        Ok(Self {
+            db,
+            pagination,
+            hostname: None,
+        })
+    }
+
+    pub(crate) fn record(
+        &mut self,
+        ordinal: usize,
+        context: &Context,
+        normalize: &impl Fn(&str) -> String,
+    ) -> Result<()> {
+        // On duplicate normalized URLs the last observation replaces the first,
+        // retaining the first insertion position.
+        let mut insert = self.db.prepare_cached(
+            "INSERT INTO pages(url,ordinal,status,redirect,canonical,limited,eligible)
         VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(url) DO UPDATE SET ordinal=?2,status=?3,
         redirect=?4,canonical=?5,limited=?6,eligible=?7",
-    )?;
-    for ordinal in 0..contexts.len() {
-        contexts.with_context(ordinal, |context| -> Result<()> {
-            // Contexts fetched through a redirect can retain the final URL; the
-            // first recorded hop is the crawl's requested URL, as upstream records it.
-            let requested = if context.redirect_chain.len() > 1 {
-                context
-                    .redirect_chain
-                    .first()
-                    .and_then(|hop| hop["url"].as_str())
-                    .unwrap_or(context.url.as_str())
-            } else {
-                context.url.as_str()
-            };
-            let key = normalize(requested);
-            let indexed;
-            let recorded = if let Some(peers) = &context.peers {
-                indexed = peers.lookup(crate::peers::Identity::Normalized, &key)?;
-                indexed.as_ref()
-            } else {
-                context.site_pages.iter().find(|page| {
-                    page["url"]
-                        .as_str()
-                        .is_some_and(|url| normalize(url) == key)
-                })
-            };
-            let rate_limited = recorded.is_some_and(|page| page["rateLimited"] == true);
-            let canonical = canonical(context);
-            let directives = google_directives(context);
-            let noindex = directives
-                .iter()
-                .any(|value| value == "noindex" || value == "none")
-                || recorded.is_some_and(|page| page["noindex"] == true);
-            let blocked = recorded.is_some_and(|page| page["disallowed"] == true)
-                || Url::parse(requested).is_ok_and(|url| {
-                    !robots_allowed(
-                        context.robots_txt.as_deref().unwrap_or(""),
-                        &url,
-                        crate::AUDIT_USER_AGENT,
-                    )
-                });
-            let eligible = !rate_limited
-                && (200..300).contains(&context.status)
-                && !noindex
-                && !blocked
-                && canonical.as_ref().is_none_or(|url| normalize(url) == key)
-                && !pagination.is_match(requested)
-                && !context.has("link[rel=prev]")
-                && !recorded.is_some_and(|page| page["isPaginated"] == true);
-            let redirect = if context.redirect_chain.len() > 1 {
-                context
-                    .redirect_chain
-                    .last()
-                    .and_then(|hop| hop["url"].as_str())
-                    .map(normalize)
-            } else {
-                None
-            };
-            insert.execute(params![
-                key,
-                ordinal,
-                context.status,
-                redirect,
-                canonical,
-                rate_limited,
-                eligible
-            ])?;
-            Ok(())
-        })??;
+        )?;
+        // Contexts fetched through a redirect can retain the final URL; the
+        // first recorded hop is the crawl's requested URL, as upstream records it.
+        let requested = if context.redirect_chain.len() > 1 {
+            context
+                .redirect_chain
+                .first()
+                .and_then(|hop| hop["url"].as_str())
+                .unwrap_or(context.url.as_str())
+        } else {
+            context.url.as_str()
+        };
+        let key = normalize(requested);
+        let indexed;
+        let recorded = if let Some(peers) = &context.peers {
+            indexed = peers.lookup(crate::peers::Identity::Normalized, &key)?;
+            indexed.as_ref()
+        } else {
+            context.site_pages.iter().find(|page| {
+                page["url"]
+                    .as_str()
+                    .is_some_and(|url| normalize(url) == key)
+            })
+        };
+        let rate_limited = recorded.is_some_and(|page| page["rateLimited"] == true);
+        let canonical = canonical(context).as_deref().map(normalize);
+        let directives = google_directives(context);
+        let noindex = directives
+            .iter()
+            .any(|value| value == "noindex" || value == "none")
+            || recorded.is_some_and(|page| page["noindex"] == true);
+        let blocked = recorded.is_some_and(|page| page["disallowed"] == true)
+            || Url::parse(requested).is_ok_and(|url| {
+                !robots_allowed(
+                    context.robots_txt.as_deref().unwrap_or(""),
+                    &url,
+                    crate::AUDIT_USER_AGENT,
+                )
+            });
+        let eligible = !rate_limited
+            && (200..300).contains(&context.status)
+            && !noindex
+            && !blocked
+            && canonical.as_ref().is_none_or(|url| url == &key)
+            && !self.pagination.is_match(requested)
+            && !context.has("link[rel=prev]")
+            && !recorded.is_some_and(|page| page["isPaginated"] == true);
+        let redirect = if context.redirect_chain.len() > 1 {
+            context
+                .redirect_chain
+                .last()
+                .and_then(|hop| hop["url"].as_str())
+                .map(normalize)
+        } else {
+            None
+        };
+        insert.execute(params![
+            key,
+            ordinal,
+            context.status,
+            redirect,
+            canonical,
+            rate_limited,
+            eligible
+        ])?;
+        if ordinal == 0 {
+            self.hostname = context.url.host_str().map(str::to_owned);
+        }
+        // Keep only the edges needed after redirect resolution. Repeated links
+        // and nofollow links both contribute to the original outdegree.
+        if context.status != 0 && !rate_limited {
+            let mut edge = self
+                .db
+                .prepare_cached("INSERT INTO links VALUES(?1,?2,?3)")?;
+            for link in context.links.iter().filter(|link| link.is_internal) {
+                let target = normalize(&link.href);
+                if target != key
+                    && Url::parse(&target)
+                        .is_ok_and(|url| url.host_str() == self.hostname.as_deref())
+                {
+                    edge.execute(params![ordinal, target, link.is_no_follow])?;
+                }
+            }
+        }
+        Ok(())
     }
-    drop(insert);
-    Ok(db)
+}
+
+fn index_pages(contexts: &[Context]) -> Result<LinkIndex> {
+    let mut index = LinkIndex::new()?;
+    for (ordinal, context) in contexts.iter().enumerate() {
+        index.record(ordinal, context, &|url| normalize_for(contexts, url))?;
+    }
+    Ok(index)
 }
 
 #[cfg(test)]
 fn pages_from_contexts(contexts: &[Context]) -> Vec<TestPage<'_>> {
-    let db = index_pages(contexts, &|url| normalize_for(contexts, url)).unwrap();
+    let db = index_pages(contexts).unwrap().db;
     let mut stmt = db
         .prepare("SELECT url,ordinal,limited,eligible FROM pages ORDER BY id")
         .unwrap();
@@ -224,7 +265,7 @@ pub fn write_link_score_summary(contexts: &[Context], output: impl std::io::Writ
         link_scores: &'a LinkScores,
         link_score_summary: &'a Value,
     }
-    let scores = link_scores(contexts, |url| normalize_for(contexts, url))?;
+    let scores = link_scores(index_pages(contexts)?)?;
     serde_json::to_writer(
         output,
         &Report {
@@ -237,7 +278,8 @@ pub fn write_link_score_summary(contexts: &[Context], output: impl std::io::Writ
 
 /// Convenience for callers explicitly requesting an owned JSON value.
 pub fn link_score_summary(contexts: &[Context]) -> Value {
-    link_scores(contexts, |url| normalize_for(contexts, url))
+    index_pages(contexts)
+        .and_then(link_scores)
         .and_then(|scores| scores.value())
         .expect("computing link score summary")
 }
@@ -269,11 +311,8 @@ fn node(db: &Connection, url: &str) -> Result<Option<usize>> {
         .optional()?)
 }
 
-pub(crate) fn link_scores(
-    contexts: &(impl ContextAccess + ?Sized),
-    normalize: impl Fn(&str) -> String,
-) -> Result<LinkScores> {
-    let db = index_pages(contexts, &normalize)?;
+pub(crate) fn link_scores(index: LinkIndex) -> Result<LinkScores> {
+    let db = index.db;
     let mut n = 0usize;
     {
         let mut scan =
@@ -302,29 +341,25 @@ pub(crate) fn link_scores(
                 continue;
             };
             if let Some(canonical) = r.get::<_, Option<String>>(5)?
-                && let Some(target) =
-                    node(&db, &normalize(&canonical))?.filter(|&target| target != from)
+                && let Some(target) = node(&db, &canonical)?.filter(|&target| target != from)
             {
                 db.prepare_cached("UPDATE nodes SET canonical=?2 WHERE id=?1")?
                     .execute(params![from, target])?;
             }
             if r.get::<_, u16>(2)? != 0 && !r.get::<_, bool>(3)? {
-                db.prepare_cached("INSERT INTO sources VALUES(?1,?2,?3)")?
-                    .execute(params![from, r.get::<_, usize>(1)?, key])?;
+                db.prepare_cached("INSERT INTO sources VALUES(?1,?2)")?
+                    .execute(params![from, r.get::<_, usize>(1)?])?;
             }
         }
     }
-    let entry = (!contexts.is_empty())
-        .then(|| contexts.url(0))
-        .transpose()?
-        .and_then(|url| Url::parse(&url).ok());
-    let hostname = entry.as_ref().and_then(Url::host_str);
     let mut graph = graph::Builder::new(n)?;
     {
         let mut scan = db.prepare("SELECT id,canonical FROM nodes ORDER BY id")?;
         let mut rows = scan.query([])?;
-        let mut sources =
-            db.prepare("SELECT ordinal,url FROM sources WHERE node=?1 ORDER BY rowid")?;
+        let mut links = db.prepare(
+            "SELECT l.target,l.nofollow FROM sources s JOIN links l ON l.ordinal=s.ordinal
+             WHERE s.node=?1 ORDER BY s.rowid,l.rowid",
+        )?;
         while let Some(r) = rows.next()? {
             let from = r.get::<_, usize>(0)?;
             if let Some(target) = r.get::<_, Option<usize>>(1)? {
@@ -333,31 +368,20 @@ pub(crate) fn link_scores(
                 continue;
             }
             let mut degree = 0usize;
-            let mut pages = sources.query([from])?;
-            while let Some(page) = pages.next()? {
-                let key = page.get_ref(1)?.as_str()?;
-                contexts.with_context(page.get(0)?, |context| -> Result<()> {
-                    for link in context.links.iter().filter(|link| link.is_internal) {
-                        let target = normalize(&link.href);
-                        if target == key
-                            || !Url::parse(&target).is_ok_and(|u| u.host_str() == hostname)
-                        {
-                            continue;
-                        }
-                        if let Some(target) = node(&db, &target)?.filter(|&t| t != from) {
-                            degree = degree.checked_add(1).context("Link degree overflow")?;
-                            if !link.is_no_follow {
-                                graph.follow(target)?;
-                            }
-                        }
+            let mut edges = links.query([from])?;
+            while let Some(edge) = edges.next()? {
+                if let Some(target) = node(&db, edge.get_ref(0)?.as_str()?)?.filter(|&t| t != from)
+                {
+                    degree = degree.checked_add(1).context("Link degree overflow")?;
+                    if !edge.get::<_, bool>(1)? {
+                        graph.follow(target)?;
                     }
-                    Ok(())
-                })??;
+                }
             }
             graph.finish_row(degree)?;
         }
     }
-    db.execute_batch("DROP TABLE sources; DROP TABLE pages;")?;
+    db.execute_batch("DROP TABLE links; DROP TABLE sources; DROP TABLE pages;")?;
     graph.scores(|id, score| {
         anyhow::ensure!(
             db.prepare_cached("UPDATE nodes SET score=?2 WHERE id=?1")?
@@ -1857,7 +1881,7 @@ mod ranking_selection_tests {
                 "linkScores":map,
                 "linkScoreSummary":{"pages":urls.len(),"top":top,"lowestIndexable":lowest}
             });
-            let db = index_pages(&[] as &[Context], &normalize_url).unwrap();
+            let db = LinkIndex::new().unwrap().db;
             for (i, url) in urls.iter().enumerate() {
                 db.execute(
                     "INSERT INTO nodes(id,url,eligible,score) VALUES(?1,?2,?3,?4)",

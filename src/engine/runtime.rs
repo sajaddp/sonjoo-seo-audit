@@ -119,6 +119,21 @@ impl JournalCollection {
         self.pages.len()
     }
 }
+fn sitemap_coverage(page: &Context) -> Option<(bool, Option<Vec<Value>>)> {
+    let inventory = page.sitemap_inventory.as_deref()?;
+    let complete = inventory["complete"].as_bool()?;
+    let gaps = inventory["gaps"].as_array().filter(|gaps| {
+        !gaps.is_empty()
+            && !(gaps.len() == 1
+                && crate::sitemap::sitemap_absent(&gaps[0])
+                && page
+                    .robots_txt
+                    .as_deref()
+                    .is_none_or(|body| crate::sitemap::sitemap_declarations(body).next().is_none()))
+    });
+    Some((complete, gaps.cloned()))
+}
+
 fn number(config: &Value, section: &str, key: &str, fallback: f64) -> f64 {
     config[section][key].as_f64().unwrap_or(fallback)
 }
@@ -1252,6 +1267,19 @@ fn analyze_contexts_with_rows(
         .unwrap_or(crate::AUDIT_USER_AGENT);
     let check_robots =
         !stored_analysis && (compare_crawlers || active_ids.contains("technical-robots-txt-valid"));
+    // Stage graph input and the first sitemap observation while the page is
+    // decoded for rules. Link resolution still needs the complete index.
+    let mut sitemap = None;
+    let site_filters = (page_count > 0).then(|| pages.filters(0).clone());
+    let normalize = |url: &str| {
+        site_filters.as_ref().map_or_else(
+            || url.to_owned(),
+            |filters| crate::url_filter::UrlFilter::normalize_with_options(url, filters),
+        )
+    };
+    let mut link_index = (opts.crawl && !stored_analysis)
+        .then(crate::site::LinkIndex::new)
+        .transpose()?;
     let mut browser_coverage = BrowserCoverage::default();
     let mut active_ids = Some(active_ids);
     for i in 0..page_count {
@@ -1261,6 +1289,12 @@ fn analyze_contexts_with_rows(
             progress(
                 json!({"activity":null,"lastCheckedCategory":null,"pages":{"completed":i,"total":page_count,"currentUrl":page.url.as_str()}}),
             );
+            if let Some(index) = &mut link_index {
+                index.record(i, page, &normalize)?;
+            }
+            if sitemap.is_none() {
+                sitemap = sitemap_coverage(page);
+            }
             // Only the current page needs the rule selection during evaluation.
             if let Some(check) = &external {
                 page.external_link_check = Arc::new(check.page(page)?);
@@ -1637,34 +1671,12 @@ fn analyze_contexts_with_rows(
         result["run"]["maxDepth"] = json!(depth);
     }
     scoring.publish(&mut result);
-    for index in 0..pages.len() {
-        let evidence = pages.with_context(index, |page| {
-            let inventory = page.sitemap_inventory.as_deref()?;
-            let gaps = inventory["gaps"].as_array().filter(|gaps| {
-                !gaps.is_empty()
-                    && !(gaps.len() == 1
-                        && crate::sitemap::sitemap_absent(&gaps[0])
-                        && page.robots_txt.as_deref().is_none_or(|body| {
-                            crate::sitemap::sitemap_declarations(body).next().is_none()
-                        }))
-            });
-            Some((inventory["complete"].as_bool()?, gaps.cloned()))
-        })?;
-        if let Some((complete, gaps)) = evidence {
-            result["coverage"]["sitemapComplete"] = json!(complete);
-            if let Some(gaps) = gaps {
-                result["coverage"]["sitemapGaps"] = Value::Array(gaps);
-            }
-            break;
+    if let Some((complete, gaps)) = sitemap {
+        result["coverage"]["sitemapComplete"] = json!(complete);
+        if let Some(gaps) = gaps {
+            result["coverage"]["sitemapGaps"] = Value::Array(gaps);
         }
     }
-    let normalize = |url: &str| {
-        if pages.is_empty() {
-            url.to_owned()
-        } else {
-            crate::url_filter::UrlFilter::normalize_with_options(url, pages.filters(0))
-        }
-    };
     if opts.crawl {
         let discovery = crawl_report.get("discovery");
         result["run"]["discoverSitemaps"] = json!(
@@ -1677,9 +1689,9 @@ fn analyze_contexts_with_rows(
             result["coverage"]["discovery"] = discovery.clone();
         }
         result["extras"] = json!({});
-        if !stored_analysis {
+        if let Some(index) = link_index {
             let _graph = budget.acquire("Link Score tile and files", 10 * 1024 * 1024)?;
-            let scores = crate::site::link_scores(&pages, normalize)?;
+            let scores = crate::site::link_scores(index)?;
             if scores.len != 0 {
                 result["extras"] = json!({"linkScores":null,"linkScoreSummary":scores.summary});
                 disk.scores = Some(scores);
@@ -1890,6 +1902,51 @@ fn analyze_contexts_with_rows(
 #[cfg(test)]
 mod result_sink_tests {
     use super::*;
+
+    #[test]
+    fn spooled_analysis_resolves_forward_links_and_keeps_first_sitemap_evidence() -> Result<()> {
+        let opts = AuditOptions {
+            url: "https://example.test/".into(),
+            categories: vec!["crawl".into()],
+            crawl: true,
+            ..Default::default()
+        };
+        let mut config = crate::config::default_config();
+        config["rules"]["enable"] = json!(["crawl-canonical-form-drift"]);
+        config["external_links"]["enabled"] = false.into();
+        let mut pages = [
+            Context::from_html(&opts.url, r#"<a href="/next">Next</a>"#),
+            Context::from_html("https://example.test/next", r#"<a href="/last">Last</a>"#),
+            Context::from_html("https://example.test/last", "Last"),
+        ];
+        let gaps = json!([{"url":"https://example.test/broken.xml","reason":"timeout"}]);
+        pages[1].sitemap_inventory = Some(Arc::new(json!({"complete":false,"gaps":gaps})));
+        pages[2].sitemap_inventory = Some(Arc::new(json!({"complete":true})));
+        let expected = crate::site::link_score_summary(&pages);
+        assert_eq!(expected["linkScoreSummary"]["pages"], 3);
+        let mut spool = PageSpool::new()?;
+        for page in pages {
+            spool.append(page)?;
+        }
+        let collected = SpoolCollected {
+            attempted: spool.len(),
+            pages: spool,
+            failures: 0,
+            crawl_report: json!({}),
+            page_records: crate::crawl_inventory::Inventory::new()?,
+            crawl_snapshot: None,
+        };
+        let report = analyze_spooled_contexts(&opts, &config, collected, Arc::default(), |_| {})?
+            .into_value()?;
+        assert_eq!(report["coverage"]["sitemapComplete"], false);
+        assert_eq!(report["coverage"]["sitemapGaps"], gaps);
+        assert_eq!(report["extras"]["linkScores"], expected["linkScores"]);
+        assert_eq!(
+            report["extras"]["linkScoreSummary"],
+            expected["linkScoreSummary"]
+        );
+        Ok(())
+    }
 
     #[test]
     fn extraction_spool_refuses_overflow_without_partial_records() -> Result<()> {
