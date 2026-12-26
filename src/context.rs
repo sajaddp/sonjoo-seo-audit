@@ -50,6 +50,16 @@ pub(crate) fn link_info(url: Url, element: ElementRef<'_>, is_internal: bool) ->
     }
 }
 
+// Reuse the assembled buffer. Preserve whitespace between adjacent DOM nodes.
+fn trim_text(mut text: String) -> String {
+    text.truncate(text.trim_end().len());
+    let leading = text.len() - text.trim_start().len();
+    if leading != 0 {
+        text.drain(..leading);
+    }
+    text
+}
+
 pub(crate) fn trimmed_text(element: ElementRef<'_>) -> Cow<'_, str> {
     let mut fragments = element.text().peekable();
     let first = fragments.next().unwrap_or_default();
@@ -59,7 +69,7 @@ pub(crate) fn trimmed_text(element: ElementRef<'_>) -> Cow<'_, str> {
     // Whitespace between adjacent text nodes is significant.
     let mut text = first.to_owned();
     text.extend(fragments);
-    Cow::Owned(text.trim().to_owned())
+    Cow::Owned(trim_text(text))
 }
 
 pub(crate) fn anchor_text(link: ElementRef<'_>) -> Cow<'_, str> {
@@ -289,10 +299,17 @@ fn parse_cookie(header: &str) -> Option<Value> {
 
 /// Match JavaScript whitespace used by the pinned visible-text normalizer.
 pub fn normalize_whitespace(value: &str) -> String {
-    static SPACE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]+").unwrap()
-    });
-    SPACE.replace_all(value, " ").trim_matches(' ').to_owned()
+    let mut out = String::with_capacity(value.len());
+    for word in value
+        .split(crate::rules::group2::jsonld::is_js_whitespace)
+        .filter(|s| !s.is_empty())
+    {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
 }
 
 pub(crate) fn declared_language(element: ElementRef<'_>) -> Option<icu_locale::LanguageIdentifier> {
@@ -1135,7 +1152,7 @@ impl Context {
                 true
             });
         }
-        out.trim().to_owned()
+        trim_text(out)
     }
 
     fn visit_visible_text(
@@ -1203,6 +1220,16 @@ impl Context {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trimming_reuses_the_text_buffer_and_preserves_internal_spaces() {
+        let text = String::from("\u{2003}  متن  فارسی\nEnglish\u{a0}");
+        let buffer = text.as_ptr();
+        let trimmed = trim_text(text);
+        assert_eq!(trimmed, "متن  فارسی\nEnglish");
+        assert_eq!(trimmed.as_ptr(), buffer);
+        assert!(trim_text(" \n\u{2003}".into()).is_empty());
+    }
 
     #[test]
     fn response_timing_preserves_fast_samples_and_thresholds() {

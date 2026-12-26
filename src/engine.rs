@@ -469,7 +469,7 @@ fn run_rules(
     last_category_update: &mut Option<std::time::Instant>,
     progress: &mut dyn FnMut(Value),
 ) -> Result<Vec<(&'static RuleDefinition, Value)>> {
-    let mut results = vec![];
+    let mut results = Vec::with_capacity(active_rules.len());
     for category in category_definitions() {
         if ctx.fetcher.cancelled() {
             bail!("aborted: Audit cancelled");
@@ -498,7 +498,7 @@ fn run_rules(
             .chain(rules::group3::run_for_site(ctx, &selected, opts.staging))
             .chain(rules::group4::run_filtered(ctx, &selected));
         ctx.check_parser_memory()?;
-        let mut raw = HashMap::new();
+        let mut raw = HashMap::with_capacity(selected_rules.len());
         for result in all {
             let Some(rule_id) = result["ruleId"].as_str() else {
                 bail!("Rule in category {id} returned a result without a rule ID");
@@ -538,8 +538,7 @@ fn run_rules(
             bodies.check()?;
         }
         ctx.fetcher.check_body_staging()?;
-        let mut rows = vec![];
-        for rule in &selected_rules {
+        for rule in selected_rules {
             let rule_id = rule.id;
             let mut row = if (400..600).contains(&ctx.status) && requires_intended_page(id, rule_id)
             {
@@ -600,7 +599,7 @@ fn run_rules(
                     json!({"event":"rule-complete","ruleId":rule_id,"ruleName":rule.name,"result":row}),
                 );
             }
-            rows.push(row);
+            results.push((rule, row));
         }
         if !cli_progress
             && last_category_update
@@ -609,7 +608,6 @@ fn run_rules(
             *last_category_update = Some(std::time::Instant::now());
             progress(json!({"lastCheckedCategory":category.name}));
         }
-        results.extend(selected_rules.into_iter().zip(rows));
     }
     Ok(results)
 }

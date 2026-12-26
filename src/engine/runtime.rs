@@ -648,7 +648,8 @@ fn validate_entry(page: &Context) -> Result<()> {
 
 /// Match the reference's refusal order before any rule can score an error document.
 fn unauditable_reason(url: &str, content_type: Option<&str>, html: &str) -> Option<String> {
-    if crate::context::normalize_whitespace(html).is_empty() {
+    use crate::rules::group2::jsonld::is_js_whitespace;
+    if html.chars().all(is_js_whitespace) {
         return Some(format!(
             "{url} returned an empty response body, so there is nothing to audit"
         ));
@@ -658,7 +659,7 @@ fn unauditable_reason(url: &str, content_type: Option<&str>, html: &str) -> Opti
         .split(';')
         .next()
         .unwrap_or("")
-        .trim_matches(|c: char| crate::context::normalize_whitespace(&c.to_string()).is_empty())
+        .trim_matches(is_js_whitespace)
         .to_ascii_lowercase();
     if !media_type.is_empty()
         && !["text/html", "application/xhtml+xml"].contains(&media_type.as_str())
@@ -1902,6 +1903,20 @@ fn analyze_contexts_with_rows(
 #[cfg(test)]
 mod result_sink_tests {
     use super::*;
+
+    #[test]
+    fn response_checks_use_javascript_whitespace_without_rewriting_the_body() {
+        let url = "https://example.test/";
+        assert!(unauditable_reason(url, Some("text/html"), "\u{feff}\t\u{00a0}").is_some());
+        assert_eq!(
+            unauditable_reason(
+                url,
+                Some("\u{feff}TEXT/HTML\u{2028}; charset=utf-8"),
+                "\u{85}"
+            ),
+            None
+        );
+    }
 
     #[test]
     fn spooled_analysis_resolves_forward_links_and_keeps_first_sitemap_evidence() -> Result<()> {

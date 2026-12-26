@@ -2,6 +2,7 @@
 use super::{group4::language_tag, not_measured, pass, warn};
 use crate::context::Context;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use unicode_segmentation::UnicodeSegmentation;
 
 const ID: &str = "i18n-content-language";
@@ -21,15 +22,18 @@ const MARKERS: [(&str, &str); 3] = [
     ),
 ];
 
-pub(super) fn fold_arabic(word: &str) -> String {
-    word.chars()
-        .filter_map(|ch| match ch {
-            'ي' | 'ى' => Some('ی'),
-            'ك' => Some('ک'),
-            '\u{640}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{200c}' => None,
-            _ => Some(ch),
-        })
-        .collect()
+pub(super) fn fold_arabic(word: &str) -> Cow<'_, str> {
+    let fold = |ch| match ch {
+        'ي' | 'ى' => Some('ی'),
+        'ك' => Some('ک'),
+        '\u{640}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{200c}' => None,
+        _ => Some(ch),
+    };
+    if word.chars().all(|ch| fold(ch) == Some(ch)) {
+        Cow::Borrowed(word)
+    } else {
+        Cow::Owned(word.chars().filter_map(fold).collect())
+    }
 }
 
 fn detect(sample: &str) -> (usize, Option<&'static str>) {
@@ -56,7 +60,7 @@ fn detect(sample: &str) -> (usize, Option<&'static str>) {
         for (i, (_, markers)) in MARKERS.iter().enumerate() {
             if let Some(index) = markers
                 .split(' ')
-                .position(|m| m == if i == 1 { &folded } else { &word })
+                .position(|m| m == if i == 1 { folded.as_ref() } else { &word })
             {
                 hits[i] += 1;
                 distinct[i] |= 1 << index;

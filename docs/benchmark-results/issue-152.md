@@ -504,6 +504,61 @@ sample fell from 0.545 to 0.515 s. These short runs do not establish an
 overall speedup. All six matched on per-path statuses, score, unmeasured
 count and requests, with successful SQLite and re-export checks.
 
+## Step 14 · Borrow text and move finding messages
+
+Trim assembled text in its original buffer. Borrow DOM IDs and unchanged
+keyword keys. Retain Unicode normalization for non-ASCII English words
+and Persian spelling variants. Move owned messages directly into findings
+while preserving the original field order.
+
+[Allocation counts](evidence/issue-152-step-14-alloc.csv) use the same
+content inputs as step 13 and an in-memory `Context::from_html` to isolate
+the checks from worker startup. A counting wrapper around Rust's system
+allocator records allocations, zeroed allocations and reallocations at the
+new requested size. Counts are process-wide during a single category call,
+after four warm-ups. Three samples per build. Bytes are cumulative requests,
+not peak memory. The instrumented harness is excluded from time measurements.
+
+| Language | Repetitions | Allocations before / after | Requested bytes before / after |
+| --- | ---: | ---: | ---: |
+| en | 20 | 1,808 / 1,189 | 114,516 / 92,802 |
+| en | 200 | 9,549 / 4,070 | 268,798 / 163,128 |
+| en | 800 | 35,349 / 13,670 | 782,400 / 397,129 |
+| fa | 20 | 2,128 / 1,391 | 136,849 / 109,506 |
+| fa | 200 | 7,276 / 2,997 | 361,246 / 211,701 |
+| fa | 800 | 18,676 / 5,397 | 1,051,249 / 523,102 |
+
+[Content timings](evidence/issue-152-step-14-content.csv) follow the step 13 protocol.
+
+| Language | HTML bytes | Step 13 ms | Step 14 ms | Time change |
+| --- | ---: | ---: | ---: | ---: |
+| en | 2,091 | 0.307 | 0.234 | -23.9% |
+| en | 20,271 | 1.573 | 1.130 | -28.2% |
+| en | 80,871 | 4.900 | 4.351 | -11.2% |
+| fa | 3,211 | 1.137 | 1.110 | -2.4% |
+| fa | 31,471 | 6.940 | 8.012 | +15.4% |
+| fa | 125,671 | 19.882 | 19.078 | -4.0% |
+
+[Rendered trials](evidence/issue-152-step-14.csv)
+
+| Pages | Pairs | Step 13 s | Step 14 s | Time change | Peak tree MiB before / after | Requests before / after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 3 | 7.54 | 7.17 | -5.0% | 1,151 / 1,155 | 95 / 95 |
+
+An initial variant had higher medians on both workloads. The final version
+also tests for an empty body without normalizing the whole response,
+reuses the existing JavaScript whitespace predicate, writes findings
+directly into the result vector and avoids an extra lowercase ASCII copy.
+
+[Three HTTP-only pairs](evidence/issue-152-step-14-http.csv) used the
+stock 100-page fixture, no rendering and zero crawl delays. Median wall
+time fell from 2.484 to 2.304 s. All 12 audits matched on per-path rule
+statuses, score and unmeasured count within each workload. SQLite and
+re-export checks passed. All 27 content results matched on the six
+samples. Allocations dropped throughout, but the medium Persian input
+took 15.4% longer. The rendered change was mostly in the browser window,
+and peak tree RSS did not decrease.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)

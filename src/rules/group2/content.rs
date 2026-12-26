@@ -1,7 +1,7 @@
 use super::*;
 use crate::rules::language;
 use icu_normalizer::ComposingNormalizerBorrowed;
-use std::{collections::HashMap, sync::LazyLock};
+use std::{borrow::Cow, collections::HashMap, sync::LazyLock};
 use unicode_segmentation::UnicodeSegmentation;
 fn pixel_width(s: &str) -> u64 {
     s.chars()
@@ -503,7 +503,6 @@ fn keywords(main: &str, english: bool, persian: bool) -> Value {
     static STOP: LazyLock<HashSet<String>> = LazyLock::new(|| {
         serde_json::from_str(include_str!("stopwords.json")).expect("stopword table")
     });
-    let normalizer = ComposingNormalizerBorrowed::new_nfc();
     let mut total = 0;
     let mut n = 0;
     let mut counts = HashMap::new();
@@ -514,13 +513,15 @@ fn keywords(main: &str, english: bool, persian: bool) -> Value {
         }
         let key = if persian {
             language::fold_arabic(word)
+        } else if word.is_ascii() && !word.bytes().any(|b| b.is_ascii_uppercase()) {
+            Cow::Borrowed(word)
         } else {
-            normalizer.normalize(&word.to_lowercase()).into_owned()
+            Cow::Owned(crate::context::fold_text(word))
         };
         let stop = if persian {
             language::persian_stop_word(&key)
         } else {
-            STOP.contains(&key)
+            STOP.contains(key.as_ref())
         };
         if !stop {
             counts.entry(key).or_insert((0, n, word)).0 += 1;
@@ -730,13 +731,13 @@ fn ratio(ctx: &Context, body: &str) -> Value {
 fn broken_html(ctx: &Context) -> Value {
     static LABEL: LazyLock<Selector> = LazyLock::new(|| Selector::parse("label").unwrap());
     let mut issues = vec![];
-    let mut ids: Vec<(String, usize)> = vec![];
+    let mut ids: Vec<(&str, usize)> = vec![];
     for e in ctx.select("[id]") {
         if let Some(id) = e.value().attr("id").filter(|s| !s.is_empty()) {
-            if let Some((_, n)) = ids.iter_mut().find(|(s, _)| s == id) {
+            if let Some((_, n)) = ids.iter_mut().find(|(s, _)| *s == id) {
                 *n += 1
             } else {
-                ids.push((id.to_owned(), 1))
+                ids.push((id, 1))
             }
         }
     }
@@ -1877,6 +1878,16 @@ mod unicode_tests {
                 .iter()
                 .any(|word| word["word"] == "می‌روم" && word["count"] == 75)
         );
+    }
+
+    #[test]
+    fn borrowed_and_normalized_keywords_share_counts() {
+        let text = "audit Audit AUDIT ".repeat(80);
+        let result = keywords(&text, true, false);
+        assert_eq!(result["details"]["topicTerm"], "audit");
+        assert_eq!(result["details"]["topicTermCount"], 240);
+        assert!(matches!(language::fold_arabic("کتاب"), Cow::Borrowed(_)));
+        assert_eq!(language::fold_arabic("كِتاب"), "کتاب");
     }
 
     #[test]
