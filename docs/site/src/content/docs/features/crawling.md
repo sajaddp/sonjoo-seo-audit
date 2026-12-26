@@ -95,7 +95,9 @@ Use the crawl controls to adjust scope. Use `--max-pages` or `crawler.max_pages`
 
 By default, the crawler follows its user agent's `robots.txt` rules for discovered URLs and fixed list seeds. A single-page audit or the explicit entry URL of a linked crawl is fetched for analysis even if a robots rule would block crawl discovery. Project configuration controls the user agent, global and per-host pacing, and per-host concurrency. HTTP 429 and 503 responses can pause requests to the affected host and can trigger up to three retries, subject to the crawl deadline and `Retry-After` policy. The inventory and coverage distinguish measured pages from errors, rate limits, and URLs that were not fetched.
 
-In a rendered audit, Sonjoo can start one more page while Chromium waits for a loaded page to settle. This requires a free worker, available memory and a per-host limit above one. The new page and late browser requests share the same per-host request limit. The global page limit and the browser’s settling time still apply.
+For rendered audits, `crawler.concurrency` is an upper limit. Sonjoo also checks the available CPU count and the remaining memory budget. It can run up to two jobs on a single CPU to overlap network waits, subject to your settings and available memory. Under memory pressure, it lets active captures finish before starting more work.
+
+When a page finishes loading, Sonjoo can start another page during the settling period. A healthy host can overlap up to one settling page per request slot. A per-host limit of one disables overlap. Late browser requests and new page fetches share the per-host request limit. The default limits remain three pages globally and two requests per host.
 
 The crawler limits a host to one new request at a time after a 429 or 503, or after two consecutive slow or overloaded responses. It uses recent successful response times to detect a sustained slowdown. Three healthy responses restore the configured concurrency ceiling. Global, per-host and robots delays still apply. Open **Collection details** in Activity to see the latest change and its reason.
 

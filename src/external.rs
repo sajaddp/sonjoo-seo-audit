@@ -423,7 +423,7 @@ pub(crate) fn prepare_from_source(
         .unwrap_or(5.)
         .ceil()
         .max(1.) as usize;
-    let workers = workers.min(budget.worker_capacity());
+    let workers = workers.min(budget.worker_capacity(false));
     let db = Mutex::new(db);
     let cursor = AtomicUsize::new(0);
     if let Some(fetcher) = &fetcher {

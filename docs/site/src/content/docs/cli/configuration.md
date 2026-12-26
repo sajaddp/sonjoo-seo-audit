@@ -118,6 +118,8 @@ block_resources = ["media"]
 
 `timeout_ms` accepts 1,000–300,000 ms and cannot extend the existing rendering deadline. `ready_selector` waits for a CSS selector to match. `settle_ms` accepts 0–5,000 ms and replaces the normal post-readiness settling strategy when set. `block_resources` accepts `image`, `font`, `media`, `stylesheet`, `script`, `fetch`, and `xhr`. These settings also apply when passed through a supported API or site profile.
 
+With the default profile, stable desktop pages without executable scripts may settle after 200 ms of network quiet once Chromium reports paint and font readiness. Scripted and mobile pages retain a 500 ms observation window. Recent DOM changes or pending requests can extend the default wait up to one second. For content that appears later, set `ready_selector` to a specific element that signals completion.
+
 To inspect content revealed by an interaction, enable Chromium and explicitly authorize the steps under **Browser interactions** in a crawl profile, or configure them here.
 
 ~~~toml

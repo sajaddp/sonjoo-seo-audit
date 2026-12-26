@@ -606,12 +606,12 @@ impl HostState {
     }
 
     fn can_dispatch(&self, limit: usize) -> bool {
-        // Overlap at most one local rendering tail. Serial and pressured
-        // hosts retain the original limit, even with idle workers.
+        // Each settled navigation can free one slot for the next page. Wait for
+        // a successful response before overlapping more than one per host.
+        let overlap = if self.latency_ms.is_some() { limit } else { 1 };
         self.active < self.concurrency(limit)
-            || (self.active == limit
-                && limit > 1
-                && self.settling > 0
+            || (limit > 1
+                && self.active.saturating_sub(self.settling.min(overlap)) < limit
                 && !self.slowed
                 && self.pressure == 0
                 && self.consecutive_failures == 0
@@ -2048,7 +2048,9 @@ fn crawl_internal(
     }
     let mut active = 0usize;
     let mut fatal = None;
-    let slots = options.concurrency.min(admission.worker_capacity());
+    let slots = options
+        .concurrency
+        .min(admission.worker_capacity(renderer.is_some()));
     let host_limit = options.per_host_concurrency.unwrap_or(slots).min(slots);
     std::thread::scope(|scope| -> Result<()> {
         // Each worker can send a start, a settling notice and a terminal event.
@@ -2083,6 +2085,11 @@ fn crawl_internal(
             {
                 let next_depth = queue.next_depth();
                 if active != 0 && next_depth != active_depth {
+                    break;
+                }
+                // Keep the ordinary slots usable even when there is no room
+                // to overlap another navigation with a settling page.
+                if overlap && active >= host_limit && !admission.has_render_headroom() {
                     break;
                 }
                 let Some(reservation) = admission.reserve_page() else {
@@ -3214,6 +3221,31 @@ mod pacing_tests {
         host.adapt(429, 10.);
         host.active = 1;
         assert!(!host.can_dispatch(2));
+    }
+
+    #[test]
+    fn healthy_hosts_reuse_only_the_slots_of_settling_pages() {
+        let mut host = HostState {
+            active: 3,
+            settling: 2,
+            ..Default::default()
+        };
+        assert!(!host.can_dispatch(2));
+        host.adapt(200, 20.);
+        assert!(host.can_dispatch(2));
+        host.settling = 1;
+        assert!(!host.can_dispatch(2));
+        host.active = 4;
+        host.settling = 4;
+        assert!(!host.can_dispatch(2));
+        host.active = 3;
+        host.settling = 2;
+        host.adapt(503, 20.);
+        assert!(!host.can_dispatch(2));
+        for _ in 0..3 {
+            host.adapt(200, 20.);
+        }
+        assert!(host.can_dispatch(2));
     }
 
     #[test]

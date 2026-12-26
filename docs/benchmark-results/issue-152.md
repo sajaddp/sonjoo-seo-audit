@@ -7,7 +7,7 @@ persistence and compressed JSON export. The browser was present for 575.53 s
 entire 34.85 s after the last browser sample would save only 5.7% here.
 
 See [the step 2 comparison](#step-2-comparison) for the updated scheduler
-and the [final 1,000-page check](#final-1000-page-check) for the combined results.
+and [step 7](#step-7-render-concurrency) for the latest 1,000-page comparison.
 
 ## Baseline
 
@@ -232,7 +232,7 @@ The 16 library tests and two CLI and transaction tests passed, including
 a comparison of decompressed and plain JSON with indexed evidence.
 Clippy passed for the library and CLI with warnings denied.
 
-### Final 1,000-page check
+### Step 5 at 1,000 pages
 
 One full run per build used the same rendered fixture and 402 selected
 rules. For the final large run the work directory was on tmpfs due to
@@ -249,9 +249,9 @@ comparison. Do not interpret small timing differences as a speedup.
 | CLI peak MiB | 85.82 | 91.33 | 89.16 |
 | Combined sampled peak MiB | 951.89 | 1,148.69 | 1,142.00 |
 
-The final run took 17.2% less time than the initial local build, with
+The step 5 run took 17.2% less time than the initial local build, with
 20.0% higher peak tree RSS. It took 0.5% longer than step 2. Chromium
-was present for 94.4% of the final run. All 1,000 pages rendered and the
+was present for 94.4% of the step 5 run. All 1,000 pages rendered and the
 402,000 rule statuses by path matched the original build, including
 7,001 unmeasured results. The score remained 97. All nine step 5 trials
 passed SQLite integrity and direct versus saved JSON digest checks.
@@ -294,6 +294,73 @@ requests. All 18 browser unit and 14 live tests passed, including two
 delayed DOM changes without a network request. Only stable pages qualify
 for the shorter wait. The difference on scripted pages illustrates the
 variability of this shared host and does not establish a speedup there.
+
+## Step 7 render concurrency
+
+The configured worker count remains a ceiling. Rendered crawls use the
+available CPU count, allowing up to two jobs on a single CPU to overlap
+I/O waits. Network-only workers keep their existing limits. Every worker
+still goes through the same local and process memory admission checks.
+When overlap is enabled and the ordinary slots are busy, dispatch also
+checks for one spare worker allowance after admitting the next render.
+This leaves room for growing captures. It does not cap Chromium RSS.
+
+A first pass applied the spare allowance to ordinary slots too. With a
+640 MiB Sonjoo budget, this serialized a two-slot crawl and raised the
+10-page time from 7.92 to 12.67 seconds. The final policy limits this
+extra check to work beyond the ordinary slots. The table below uses
+the corrected build.
+
+After a healthy response, each settling page can free a slot for another
+navigation, up to one overlap per host slot. A serial host, backoff or
+latency pressure prevents overlap. Initial requests and late browser
+requests share HTTP permits and pacing. The default three-worker,
+two-request configuration has room for just one overlap.
+
+[Release trials](evidence/issue-152-step-7.csv) compared step 6 with
+step 7 on the same local rendered workload. Set `crawler.concurrency` to
+6 for the wide runs. The single-CPU, delayed and memory cases also use
+6. Keep the per-host limit at 2 except for the serial run (1). Use
+`taskset -c 0` for the single-CPU run and `memory_budget_bytes = 671088640`
+for the memory case. Times and sampled peaks use medians for repeated
+trials. The peak includes the whole browser process tree.
+
+Both 1,000-page runs used tmpfs, as in step 5. Only compare timings
+within a pair. The step 5 large run used a different concurrency limit.
+
+| Pages | Scenario | Pairs | Step 6 s | Step 7 s | Time change | Step 6 MiB | Step 7 MiB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 640 MiB | 3 | 10.48 | 10.57 | +0.9% | 956 | 942 |
+| 10 | Serial host | 1 | 13.21 | 13.13 | -0.6% | 760 | 762 |
+| 10 | One CPU | 1 | 21.13 | 20.99 | -0.6% | 1,138 | 956 |
+| 10 | Wide | 3 | 8.64 | 9.60 | +11.2% | 1,131 | 1,287 |
+| 12 | Delayed JS | 1 | 14.59 | 13.20 | -9.6% | 1,119 | 1,281 |
+| 100 | Default | 1 | 58.15 | 57.95 | -0.3% | 1,157 | 1,139 |
+| 100 | Wide | 1 | 58.49 | 57.29 | -2.1% | 1,139 | 1,307 |
+| 1,000 | Wide | 1 | 578.42 | 572.21 | -1.1% | 1,157 | 1,329 |
+
+The wide setting cost about 172 MiB more peak tree RSS at 1,000 pages.
+The browser window grew from 538.97 to 542.24 seconds while processing
+after the browser fell from 39.34 to 29.85 seconds. This single run does
+not establish faster rendering. Ten-page wide runs were slower and the
+default pair was close. Keep the defaults. Extra overlap may help when
+waiting on slow resources, and the CPU cap saved about 182 MiB on one CPU.
+
+All 24 runs passed coverage, SQLite and re-export checks. Scores, request
+counts, unmeasured counts and every rule status by path matched within
+each pair. Both large runs matched the 402,000 statuses from step 5, with
+a score of 97 and 7,001 unmeasured results. Both delayed runs completed
+all 12 late requests with at most two simultaneous handlers.
+
+The fixture's `max_active` counts handlers through cleanup after writing
+the response. A separate assertion expecting at most two handlers failed
+on the 1,000-page step 7 trial (three). That run did not time individual
+responses, so the exact overlap is unknown. A diagnostic 100-page rerun
+counted from entry to `Handler.response` until just before `respond` sent
+the headers, delaying work by 25 ms and cleanup after sending by 20 ms.
+Across 915 requests, at most two awaited a response even with four
+handlers active. The diagnostic run passed the report checks and is
+excluded from the timing comparison.
 
 ## Method and reproduction
 

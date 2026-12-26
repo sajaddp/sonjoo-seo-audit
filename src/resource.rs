@@ -512,12 +512,22 @@ impl MemoryBudget {
         }
     }
     /// Upper bound for queue sizing. Admission still checks both live totals.
-    pub(crate) fn worker_capacity(&self) -> usize {
-        // Network workers also wait on I/O. Bound queue allocation even for
-        // very large user concurrency and byte maxima.
+    pub(crate) fn worker_capacity(&self, rendered: bool) -> usize {
+        // Allow one job to make progress while another waits on I/O even on
+        // one core. Renderers otherwise scale one per available CPU.
         let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        let workers = if rendered {
+            cpus.max(2)
+        } else {
+            cpus.saturating_mul(4)
+        };
         let slots = ((self.ceiling - FIXED_BYTES) / self.worker_bytes) as usize;
-        slots.min(cpus.saturating_mul(4)).max(1)
+        slots.min(workers).max(1)
+    }
+
+    // For extra overlap, leave one worker's allowance for growing captures.
+    pub(crate) fn has_render_headroom(&self) -> bool {
+        self.available() as u64 / self.worker_bytes >= 2
     }
 
     pub(crate) fn reserve(&self) -> Option<Reservation> {
@@ -845,6 +855,17 @@ mod tests {
         assert!(admission.reserve().is_some());
         drop(second);
         assert_eq!(admission.ledger.lock().unwrap().used, FIXED_BYTES);
+    }
+
+    #[test]
+    fn extra_render_workers_follow_cpu_and_remaining_memory() {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        let automatic = MemoryBudget::new(true, AUTOMATIC).unwrap();
+        assert_eq!(automatic.worker_capacity(true), cpus.max(2));
+        let budget = MemoryBudget::new(true, FIXED_BYTES + 2 * automatic.worker_bytes).unwrap();
+        assert_eq!(budget.worker_capacity(true), 2);
+        let _page = budget.reserve_page().unwrap();
+        assert!(!budget.has_render_headroom());
     }
 
     #[test]
