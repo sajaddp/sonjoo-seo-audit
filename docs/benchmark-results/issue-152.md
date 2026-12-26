@@ -175,6 +175,35 @@ agreed on per-path rule status, score, unmeasured count and HTTP request
 count. The delayed fixture completed 12 of 12 fetches with at most two
 requests in flight. All 18 browser unit and 13 live integration tests passed.
 
+## Step 4 · Missing-page requests
+
+A random URL at the origin root checks the site's 404 response. The crawl
+now shares the finding and its actual test URL across pages on that origin.
+The per-run cache holds findings only, with a 64-entry admission ceiling.
+Private responses, network profiles, redirects, soft 404s, transport
+failures and non-404 statuses cannot populate it. Page-specific checks
+and requests with different methods or Accept headers remain separate.
+
+[Release trials](evidence/issue-152-step-4.csv) include three interleaved
+10-page pairs, one delayed JavaScript pair and a separate pair with a
+100 ms server delay on the random missing path alone (labels ending in
+`probe`). The 100-page reference comes from step 3.
+
+| Pages | Scenario | Step 3 s | Step 4 s | Requests before / after |
+| ---: | --- | ---: | ---: | ---: |
+| 10 | Standard, median | 7.79 | 7.46 | 114 / 105 |
+| 12 | Delayed JS | 13.70 | 13.42 | 146 / 135 |
+| 10 | Delayed 404 | 8.74 | 7.46 | 114 / 105 |
+| 100 | Standard | 55.04 | 50.69 | 1,014 / 915 |
+
+The delayed server counted ten random requests before and one after.
+The standard 100-page browser window varied by almost six seconds, so
+the wall-time difference cannot be attributed to fewer probes alone.
+All 11 trials retained the same path and rule statuses as step 2, passed
+SQLite checks and matched their saved exports. All 28 group 1 tests passed,
+including a local server test for private, rate-limited, redirected and
+soft 404 responses and isolation across origins.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)

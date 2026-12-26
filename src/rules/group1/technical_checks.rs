@@ -1210,7 +1210,6 @@ fn amp_pairing(c: &Context) -> Value {
 }
 
 fn technical_network(c: &Context, o: &mut Vec<Value>) {
-    let base = c.url.origin().ascii_serialization();
     let effective_origin = c.document_url().origin().ascii_serialization();
     let robots_url = format!("{effective_origin}/robots.txt");
     let sm_url = format!("{effective_origin}/sitemap.xml");
@@ -1304,42 +1303,10 @@ fn technical_network(c: &Context, o: &mut Vec<Value>) {
         o.push(www_redirect(c));
     }
     if c.rule_enabled("technical-404-page") {
-        let test_url = format!(
-            "{base}/seo-audit-test-nonexistent-page-{:016x}",
-            rand::random::<u64>()
-        );
-        o.push(match technical_probe(c, &test_url) {
-            Err(error) => not_measured(
-                "technical-404-page",
-                format!("Failed to test 404 page: {error}"),
-                json!({"testUrl":test_url,"error":error.to_string()}),
-                "could-not-verify",
-            ),
-            Ok(r)=>{let s=r.redirect_chain.first().and_then(|p|p["statusCode"].as_u64()).unwrap_or(r.status as u64);if matches!(s, 401 | 403) || u16::try_from(s).is_ok_and(probe_unavailable) {
-                not_measured("technical-404-page", format!("Could not verify the not-found response (HTTP {s})"),
-                    json!({"testUrl":test_url,"statusCode":s}), "could-not-verify")
-            } else if s==200{fail("technical-404-page","Non-existent page returned 200 instead of 404 (soft 404 issue)",json!({"testUrl":test_url,"statusCode":s,"issue":"Soft 404 - returns 200 for non-existent pages"}))}else if (300..400).contains(&s){warn("technical-404-page",format!("Non-existent page redirects ({s}) instead of returning 404"),json!({"testUrl":test_url,"statusCode":s,"issue":"Redirect on 404 - may cause crawl issues"}))}else if s!=404{warn("technical-404-page",format!("Non-existent page returned {s} instead of 404"),json!({"testUrl":test_url,"statusCode":s}))}else{
-let Ok(_lease) = c.admit_probe(&r) else { return };
-let lower=r.html.to_lowercase();
-let navigation=re(r#"(?i)<(nav|header|footer)[\s>]|class=["'][^"']*(nav|menu)"#).is_match(&r.html);let error_document = scraper::Html::parse_document(&r.html);
-let english = crate::context::english_document(&error_document);
-let known_server_text = lower.contains("the requested url was not found on this server");
-if !english && !known_server_text {
-    let details = json!({"testUrl":test_url,"statusCode":s,"hasNavigation":navigation});
-    if navigation {
-        pass("technical-404-page", "The observed HTTP 404 response provides navigation", details)
-    } else {
-        not_measured("technical-404-page",
-            "HTTP 404 is correct; localized error-page content could not be assessed",
-            details, "could-not-verify")
-    }
-} else {
-let substantial=jslen(re(r"\s+").replace_all(&re("<[^>]*>").replace_all(&r.html," ")," ").trim())>500;let helpful=["nav","menu","header","footer","search","home","homepage","go back","return","sorry","oops","looking for","help","contact"].iter().filter(|s|lower.contains(**s)).count();let default=["apache","not found","the requested url","was not found on this server","nginx","internet information services","iis","error 404","404 error","404 not found","page not found","file not found","not found"].iter().any(|s|lower.contains(s));let custom=(navigation||substantial||helpful>=3)&&!(default&&!navigation&&!substantial);let mut indicators=Vec::new();let mut issues:Vec<String>=Vec::new();if navigation{indicators.push("Has navigation elements".into());}else{issues.push("Missing navigation elements".into());}
-if substantial{indicators.push("Has substantial content".into());}else{issues.push("Limited content on error page".into());}
-if helpful>=3{indicators.push(format!("Has {helpful} helpful content indicators"));}
-if re(r"(?i)<title[^>]*>[^<]+</title>").is_match(&r.html){indicators.push("Has title tag".into());}
-if default&&!navigation&&!substantial{issues.push("Appears to be a default server error page".into());}
-if helpful<2{issues.push("Missing helpful content (search, suggestions, contact info)".into());}let d=json!({"testUrl":test_url,"statusCode":s,"isCustom":custom,"hasNavigation":navigation,"hasHelpfulContent":helpful>=2,"indicators":indicators,"issues":issues});if custom{pass("technical-404-page","Site has a custom 404 page with proper navigation and content",d)}else if navigation||helpful>=2{warn("technical-404-page","404 page exists but could be improved",d)}else{fail("technical-404-page","404 page appears to be a default server error page",d)}}}}});
+        let Some(result) = missing_page_probe(c) else {
+            return;
+        };
+        o.push(result);
     }
     if c.rule_enabled("technical-amp-pairing") {
         let mut pairing = amp_pairing(c);
@@ -1352,6 +1319,201 @@ if helpful<2{issues.push("Missing helpful content (search, suggestions, contact 
         o.push(pairing);
     }
 }
+
+fn missing_page_probe(c: &Context) -> Option<Value> {
+    // This random path tests the origin's error page, independent of the crawled path.
+    let base = c.url.origin().ascii_serialization();
+    let key = format!("technical-404-page:{base}");
+    let share = c.crawl_links.is_some()
+        && !c.private_response()
+        && !c.fetcher.cancelled()
+        && c.fetcher.network_evidence().is_none();
+    let cache = || {
+        c.site_analysis_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    };
+    if share && let Some(row) = cache().get(&key) {
+        return Some(row.clone());
+    }
+    let test_url = format!(
+        "{base}/seo-audit-test-nonexistent-page-{:016x}",
+        rand::random::<u64>()
+    );
+    let response = technical_probe(c, &test_url);
+    let reusable = share
+        && response.as_ref().is_ok_and(|page| {
+            page.status == 404
+                && page.redirect_chain.len() <= 1
+                && !crate::captures::private_response(&page.headers)
+        });
+    let result = match response {
+        Err(error) => not_measured(
+            "technical-404-page",
+            format!("Failed to test 404 page: {error}"),
+            json!({"testUrl":test_url,"error":error.to_string()}),
+            "could-not-verify",
+        ),
+        Ok(r) => {
+            let s = r
+                .redirect_chain
+                .first()
+                .and_then(|p| p["statusCode"].as_u64())
+                .unwrap_or(r.status as u64);
+            if matches!(s, 401 | 403) || u16::try_from(s).is_ok_and(probe_unavailable) {
+                not_measured(
+                    "technical-404-page",
+                    format!("Could not verify the not-found response (HTTP {s})"),
+                    json!({"testUrl":test_url,"statusCode":s}),
+                    "could-not-verify",
+                )
+            } else if s == 200 {
+                fail(
+                    "technical-404-page",
+                    "Non-existent page returned 200 instead of 404 (soft 404 issue)",
+                    json!({"testUrl":test_url,"statusCode":s,"issue":"Soft 404 - returns 200 for non-existent pages"}),
+                )
+            } else if (300..400).contains(&s) {
+                warn(
+                    "technical-404-page",
+                    format!("Non-existent page redirects ({s}) instead of returning 404"),
+                    json!({"testUrl":test_url,"statusCode":s,"issue":"Redirect on 404 - may cause crawl issues"}),
+                )
+            } else if s != 404 {
+                warn(
+                    "technical-404-page",
+                    format!("Non-existent page returned {s} instead of 404"),
+                    json!({"testUrl":test_url,"statusCode":s}),
+                )
+            } else {
+                let _lease = c.admit_probe(&r).ok()?;
+                let lower = r.html.to_lowercase();
+                let navigation = re(r#"(?i)<(nav|header|footer)[\s>]|class=["'][^"']*(nav|menu)"#)
+                    .is_match(&r.html);
+                let error_document = scraper::Html::parse_document(&r.html);
+                let english = crate::context::english_document(&error_document);
+                let known_server_text =
+                    lower.contains("the requested url was not found on this server");
+                if !english && !known_server_text {
+                    let details =
+                        json!({"testUrl":test_url,"statusCode":s,"hasNavigation":navigation});
+                    if navigation {
+                        pass(
+                            "technical-404-page",
+                            "The observed HTTP 404 response provides navigation",
+                            details,
+                        )
+                    } else {
+                        not_measured(
+                            "technical-404-page",
+                            "HTTP 404 is correct; localized error-page content could not be assessed",
+                            details,
+                            "could-not-verify",
+                        )
+                    }
+                } else {
+                    let substantial = jslen(
+                        re(r"\s+")
+                            .replace_all(&re("<[^>]*>").replace_all(&r.html, " "), " ")
+                            .trim(),
+                    ) > 500;
+                    let helpful = [
+                        "nav",
+                        "menu",
+                        "header",
+                        "footer",
+                        "search",
+                        "home",
+                        "homepage",
+                        "go back",
+                        "return",
+                        "sorry",
+                        "oops",
+                        "looking for",
+                        "help",
+                        "contact",
+                    ]
+                    .iter()
+                    .filter(|s| lower.contains(**s))
+                    .count();
+                    let default = [
+                        "apache",
+                        "not found",
+                        "the requested url",
+                        "was not found on this server",
+                        "nginx",
+                        "internet information services",
+                        "iis",
+                        "error 404",
+                        "404 error",
+                        "404 not found",
+                        "page not found",
+                        "file not found",
+                        "not found",
+                    ]
+                    .iter()
+                    .any(|s| lower.contains(s));
+                    let custom = (navigation || substantial || helpful >= 3)
+                        && !(default && !navigation && !substantial);
+                    let mut indicators = Vec::new();
+                    let mut issues: Vec<String> = Vec::new();
+                    if navigation {
+                        indicators.push("Has navigation elements".into());
+                    } else {
+                        issues.push("Missing navigation elements".into());
+                    }
+                    if substantial {
+                        indicators.push("Has substantial content".into());
+                    } else {
+                        issues.push("Limited content on error page".into());
+                    }
+                    if helpful >= 3 {
+                        indicators.push(format!("Has {helpful} helpful content indicators"));
+                    }
+                    if re(r"(?i)<title[^>]*>[^<]+</title>").is_match(&r.html) {
+                        indicators.push("Has title tag".into());
+                    }
+                    if default && !navigation && !substantial {
+                        issues.push("Appears to be a default server error page".into());
+                    }
+                    if helpful < 2 {
+                        issues.push(
+                            "Missing helpful content (search, suggestions, contact info)".into(),
+                        );
+                    }
+                    let d = json!({"testUrl":test_url,"statusCode":s,"isCustom":custom,"hasNavigation":navigation,"hasHelpfulContent":helpful>=2,"indicators":indicators,"issues":issues});
+                    if custom {
+                        pass(
+                            "technical-404-page",
+                            "Site has a custom 404 page with proper navigation and content",
+                            d,
+                        )
+                    } else if navigation || helpful >= 2 {
+                        warn(
+                            "technical-404-page",
+                            "404 page exists but could be improved",
+                            d,
+                        )
+                    } else {
+                        fail(
+                            "technical-404-page",
+                            "404 page appears to be a default server error page",
+                            d,
+                        )
+                    }
+                }
+            }
+        }
+    };
+    if reusable {
+        let mut cache = cache();
+        if cache.len() < 64 {
+            cache.insert(key, result.clone());
+        }
+    }
+    Some(result)
+}
+
 fn www_redirect(c: &Context) -> Value {
     let id = "technical-www-redirect";
     let Some(domain) = c.url.domain() else {

@@ -127,6 +127,58 @@ fn captured_robots_access_error_cannot_prove_absent_policy() {
 }
 
 #[test]
+fn only_direct_public_not_found_evidence_is_reused_within_an_origin() {
+    use std::io::{BufRead, BufReader, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for (status, headers) in [
+            (429, ""),
+            (200, ""),
+            (404, "Cache-Control: private\r\n"),
+            (302, "Location: /redirected\r\n"),
+            (404, ""),
+            (404, ""),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            for line in BufReader::new(&stream).lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            write!(
+                stream,
+                "HTTP/1.1 {status} Test\r\n{headers}Content-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        }
+    });
+    let mut c = Context::from_html(&url, "");
+    c.active_rule_ids = Some(HashSet::from(["technical-404-page".into()]));
+    c.crawl_links = Some(Arc::new(CrawlLinksCache::new(&c.site_pages)));
+    let probe = |c: &Context| {
+        let mut rows = Vec::new();
+        technical(c, &mut rows);
+        get(&rows, "technical-404-page")
+    };
+    for code in [429, 200, 404, 302] {
+        assert_eq!(probe(&c)["details"]["statusCode"], code);
+        assert!(c.site_analysis_cache.lock().unwrap().is_empty());
+    }
+    let saved = probe(&c);
+    assert_eq!(saved["details"]["statusCode"], 404);
+    server.join().unwrap();
+    c.url.set_path("/next");
+    assert_eq!(probe(&c), saved);
+    c.headers.insert("cache-control".into(), "no-store".into());
+    assert_ne!(probe(&c)["details"]["testUrl"], saved["details"]["testUrl"]);
+    c.headers.clear();
+    c.url.set_scheme("https").unwrap();
+    assert_ne!(probe(&c)["details"]["testUrl"], saved["details"]["testUrl"]);
+}
+
+#[test]
 fn not_found_probe_retains_transport_error_as_unmeasured() {
     let mut context = Context::from_html("https://example.test/", "<title>Guide</title>");
     context.active_rule_ids = Some(HashSet::from(["technical-404-page".into()]));
