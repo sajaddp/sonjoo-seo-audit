@@ -143,6 +143,38 @@ The CSV records the SHA-256 of sorted (path, rule ID, status) triples.
 Timestamps and timing evidence vary, so cross-build equality applies
 only to those checks.
 
+## Step 3 · Browser setup and polling
+
+The top-level target is already configured before navigation. Only child
+sessions need the additional setup before resuming. Two separate ten-page
+CDP traces showed a reduction from 20 to 10 commands each for
+`Fetch.enable`, `Network.enable`, `Network.setBlockedURLs` and
+`Target.setAutoAttach`, and from 10 to zero debugger resumes on this
+fixture without child targets. Each page still gets its own context, all
+normal probes, the 500 ms quiet interval and the one-second settling cap.
+Each socket read during a wait is now limited by the time left. Static
+probe scripts are concatenated at compile time.
+
+[Release trials](evidence/issue-152-step-3.csv) used the step 2 settings.
+The first three ten-page pairs varied enough to warrant two more.
+All five pairs are included. Step 2 references used the archived step 2
+release binary before the unrelated change to printing. Traced runs are
+excluded. In steps 3–5, `browser` and `tail` are the sampled browser
+window and time from the last browser observation to CLI exit in seconds.
+`ref` marks a reference trial for the indicated step.
+
+| Pages | Trials per build | Step 2 median s | Step 3 median s | Peak tree MiB, before / after |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 5 | 8.05 | 8.60 | 1,131 / 1,122 |
+| 100 | 1 | 52.71 | 55.04 | 1,153 / 1,159 |
+
+Command counts improved but elapsed time increased by 6.8% and 4.4% in
+these samples. There is no demonstrated end-to-end speedup from this step.
+The 10-page ranges overlap (7.15–8.84 s and 7.35–9.55 s). The two builds
+agreed on per-path rule status, score, unmeasured count and HTTP request
+count. The delayed fixture completed 12 of 12 fetches with at most two
+requests in flight. All 18 browser unit and 13 live integration tests passed.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)

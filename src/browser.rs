@@ -300,6 +300,7 @@ fn connect_cdp(
         .ok_or_else(|| anyhow!("CDP endpoint has no port"))?;
     let timeout = remaining_render_time(deadline)?.min(Duration::from_secs(2));
     let stream = TcpStream::connect_timeout(&SocketAddr::new(ip, port), timeout)?;
+    stream.set_nodelay(true)?;
     // Chromium can expose DevTools before it is ready to answer the upgrade.
     // Resume the same handshake so partial responses and cancellation are preserved.
     stream.set_nonblocking(true)?;
@@ -777,7 +778,6 @@ struct Cdp<'a> {
     waiting: HashSet<u64>,
     transient: Option<u64>,
     session: String,
-    sessions: HashSet<String>,
     fetcher: Option<&'a Fetcher>,
     cancel: Arc<AtomicBool>,
     deadline: Instant,
@@ -849,7 +849,6 @@ impl<'a> Cdp<'a> {
             waiting: HashSet::new(),
             transient: None,
             session: String::new(),
-            sessions: HashSet::new(),
             fetcher,
             cancel,
             deadline,
@@ -1041,9 +1040,14 @@ impl<'a> Cdp<'a> {
             .map_or(Value::Null, Value::take))
     }
     fn pump(&mut self) -> Result<()> {
+        self.pump_for(Duration::from_millis(50))
+    }
+    fn pump_for(&mut self, limit: Duration) -> Result<()> {
         self.memory.check()?;
         cancelled(&self.cancel)?;
-        let timeout = remaining_render_time(self.deadline)?.min(Duration::from_millis(50));
+        let timeout = remaining_render_time(self.deadline)?
+            .min(limit)
+            .min(Duration::from_millis(50));
         if timeout != self.read_timeout {
             self.socket.get_ref().set_read_timeout(Some(timeout))?;
             self.read_timeout = timeout;
@@ -1075,8 +1079,11 @@ impl<'a> Cdp<'a> {
     }
     fn wait(&mut self, millis: u64) -> Result<()> {
         let until = Instant::now() + Duration::from_millis(millis);
-        while Instant::now() < until {
-            self.pump()?
+        while let Some(remaining) = until
+            .checked_duration_since(Instant::now())
+            .filter(|t| !t.is_zero())
+        {
+            self.pump_for(remaining)?;
         }
         Ok(())
     }
@@ -1086,9 +1093,11 @@ impl<'a> Cdp<'a> {
         let session = event["sessionId"].as_str().unwrap_or("").to_string();
         match method {
             "Fetch.requestPaused" => self.fulfill(p, &session)?,
-            "Target.attachedToTarget" if self.fetcher.is_some() => {
+            // The browser-level event is the page we explicitly attach and
+            // configure before navigating. Auto-attached children still need
+            // interception before they can resume.
+            "Target.attachedToTarget" if self.fetcher.is_some() && !session.is_empty() => {
                 let child = p["sessionId"].as_str().unwrap_or("").to_string();
-                self.sessions.insert(child.clone());
                 self.notify(
                     "Fetch.enable",
                     json!({"patterns":[{"urlPattern":"*","requestStage":"Request"}]}),
@@ -1953,9 +1962,9 @@ fn capture(
             )?;
         }
         if !modified {
-            let init = format!(
-                "{}\n{}",
+            let init = concat!(
                 include_str!("../assets/browser/web-vitals.attribution.iife.js"),
+                "\n",
                 include_str!("../assets/browser/collect.js")
             );
             c.page(
@@ -2056,12 +2065,14 @@ fn capture(
         if let Some(ms) = profile.settle_ms {
             c.wait(ms)?;
         } else {
-            let settle = Instant::now();
-            while settle.elapsed() < Duration::from_millis(1000) {
-                c.pump()?;
-                if c.last_network.elapsed() >= Duration::from_millis(500) {
+            let until = Instant::now() + Duration::from_secs(1);
+            loop {
+                let quiet = c.last_network + Duration::from_millis(500);
+                let remaining = quiet.min(until).saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
                     break;
                 }
+                c.pump_for(remaining)?;
             }
         }
         phase = "collection";
@@ -2204,12 +2215,12 @@ fn capture(
             if let Ok(images) = c.eval(include_str!("../assets/browser/images.js"), false) {
                 probes["imageSizing"] = images
             }
-            let axe = format!(
-                "{}\n{}",
+            let axe = concat!(
                 include_str!("../assets/browser/axe.min.js"),
+                "\n",
                 include_str!("../assets/browser/accessibility.js")
             );
-            match c.eval(&axe, true) {
+            match c.eval(axe, true) {
                 Ok(axe) => probes["axe"] = axe,
                 Err(e) => {
                     c.check()?;
@@ -2831,7 +2842,7 @@ mod tests {
             5000,
         );
         let accepted = server.join().unwrap();
-        connection?;
+        assert!(connection?.socket.get_ref().nodelay()?);
         assert!(accepted);
         Ok(())
     }
