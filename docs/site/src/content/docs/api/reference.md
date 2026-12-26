@@ -21,7 +21,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/runs/:runId/result` | Read the report envelope for a retained run. Findings are aggregated per rule. |
 | `GET` | `/api/runs/:runId/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a retained run. |
 | `GET` | `/api/runs/:runId/export` | Download a retained report or an individual issue. |
-| `POST` | `/api/runs/:runId/export` | Download a branded PDF or preview a retained report for Google Sheets. |
+| `POST` | `/api/runs/:runId/export` | Download a branded HTML or PDF report or preview a retained report for Google Sheets. |
 | `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export its inventory. |
 | `POST` | `/api/runs/:runId/save` | Save a retained result that is still unsaved and return its `auditId`. |
 | `GET` | `/api/events` | Stream progress via server-sent events. |
@@ -31,7 +31,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/database/clear` | Clear all saved audits, comparisons, crawl schedules, and the retained report. Send `{"confirm":true}` as JSON. Returns `204` on success or `409` while an audit is running. |
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
 | `GET` | `/api/audits/:id/export` | Download a saved report or an individual issue. |
-| `POST` | `/api/audits/:id/export` | Download a branded PDF or preview a saved report for Google Sheets. |
+| `POST` | `/api/audits/:id/export` | Download a branded HTML or PDF report or preview a saved report for Google Sheets. |
 | `GET` | `/api/audits/:id/captures` | List private artifacts for an exact `url`, read an `item`, download it with `download=1` or stream the archive with `export=warc` or `export=wacz`. Use `replay=1` for saved pages, optionally with `url` for page resources and `offset` for pagination. Read a WARC resource by `resource` ID. |
 | `DELETE` | `/api/audits/:id/captures` | Delete all private captures for this audit. |
 | `POST` | `/api/search-console` | [Manage the Google Search Console session](../evidence-and-exports/#google-search-console). |
@@ -84,7 +84,7 @@ Use the field mapping returned by `GET /api` to [match spreadsheet headers to JS
 
 ## Professional downloads
 
-Choose the saved or retained report route to [download a PDF or workbook, or preview a Google Sheets export](../evidence-and-exports/#professional-downloads).
+Choose the saved or retained report route to [download client HTML, a PDF or a workbook, or preview a Google Sheets export](../evidence-and-exports/#professional-downloads).
 
 ## Start request options
 

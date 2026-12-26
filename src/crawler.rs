@@ -211,12 +211,12 @@ impl JournalPages {
 
 pub type PageRenderer<'a> = dyn Fn(&str, &Fetcher) -> Result<BrowserResult> + Sync + 'a;
 pub(crate) type AuditRenderer<'a> =
-    dyn Fn(&str, &Fetcher, &mut CaptureMemory) -> Result<BrowserResult> + Sync + 'a;
+    dyn Fn(&str, &Fetcher, &mut CaptureMemory, &dyn Fn()) -> Result<BrowserResult> + Sync + 'a;
 
 fn adapt_renderer<'a>(
     renderer: &'a PageRenderer<'a>,
-) -> impl Fn(&str, &Fetcher, &mut CaptureMemory) -> Result<BrowserResult> + 'a {
-    move |url, fetcher, _| renderer(url, fetcher)
+) -> impl Fn(&str, &Fetcher, &mut CaptureMemory, &dyn Fn()) -> Result<BrowserResult> + 'a {
+    move |url, fetcher, _, _| renderer(url, fetcher)
 }
 
 #[derive(Clone, Debug)]
@@ -588,6 +588,7 @@ impl RobotsMatcher {
 #[derive(Default)]
 struct HostState {
     active: usize,
+    settling: usize,
     consecutive_failures: usize,
     consecutive_backoffs: usize,
     latency_ms: Option<f64>,
@@ -602,6 +603,19 @@ struct HostState {
 impl HostState {
     fn concurrency(&self, ceiling: usize) -> usize {
         if self.slowed { 1 } else { ceiling }
+    }
+
+    fn can_dispatch(&self, limit: usize) -> bool {
+        // Overlap at most one local rendering tail. Serial and pressured
+        // hosts retain the original limit, even with idle workers.
+        self.active < self.concurrency(limit)
+            || (self.active == limit
+                && limit > 1
+                && self.settling > 0
+                && !self.slowed
+                && self.pressure == 0
+                && self.consecutive_failures == 0
+                && self.extra_delay_ms == 0)
     }
 
     // Only completed transport observations influence new dispatches. A single
@@ -680,8 +694,21 @@ struct Pacing {
     last_global: Option<Instant>,
     last_host: HashMap<String, Instant>,
 }
+impl Default for Pacing {
+    fn default() -> Self {
+        Self {
+            next_global: Instant::now(),
+            next_host: HashMap::new(),
+            paused: HashMap::new(),
+            last_global: None,
+            last_host: HashMap::new(),
+        }
+    }
+}
+
 enum Event {
     Started(String),
+    Settling(String),
     Finished(
         String,
         Box<Result<FetchedPage>>,
@@ -703,9 +730,10 @@ impl Drop for WorkerStop {
     }
 }
 
-type Job<'scope> = Box<dyn FnOnce(&dyn Fn(String)) -> Event + Send + 'scope>;
+type Job<'scope> = Box<dyn FnOnce(&dyn Fn(Event)) -> Event + Send + 'scope>;
 
 struct Worker<'scope> {
+    settling: bool,
     jobs: mpsc::SyncSender<Job<'scope>>,
     thread: std::thread::ScopedJoinHandle<'scope, ()>,
 }
@@ -723,14 +751,13 @@ fn spawn_worker<'scope, 'env>(
         .stack_size(crate::resource::WORKER_STACK)
         .spawn_scoped(scope, move || {
             let _stack = stack;
-            let started = |url| {
-                let _ = events.send((index, Event::Started(url)));
+            let notify = |event| {
+                let _ = events.send((index, event));
             };
             for job in inbox {
                 // A missing terminal event would leave the coordinator waiting.
-                let event =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&started)))
-                        .unwrap_or(Event::WorkerPanicked);
+                let event = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&notify)))
+                    .unwrap_or(Event::WorkerPanicked);
                 let failed = matches!(event, Event::WorkerPanicked);
                 if events.send((index, event)).is_err() || failed {
                     break;
@@ -738,7 +765,11 @@ fn spawn_worker<'scope, 'env>(
             }
         })
         .context("Could not start crawl worker")?;
-    Ok(Worker { jobs, thread })
+    Ok(Worker {
+        jobs,
+        thread,
+        settling: false,
+    })
 }
 
 fn epoch_ms() -> u64 {
@@ -1228,9 +1259,10 @@ fn wait_turn(
     host: &str,
     cancel: &AtomicBool,
     deadline: Option<Instant>,
-    global_delay_ms: u64,
-    host_delay_ms: u64,
-) -> Result<Option<Instant>> {
+    (global_delay_ms, host_delay_ms): (u64, u64),
+    transport: Option<&Fetcher>,
+) -> Result<Option<(Instant, Option<crate::context::SlotGuard>)>> {
+    let mut slot = None;
     loop {
         stopped(cancel)?;
         let now = Instant::now();
@@ -1248,11 +1280,25 @@ fn wait_turn(
             allowed = allowed.max(*last + Duration::from_millis(host_delay_ms));
         }
         if now >= allowed {
+            if let Some(fetcher) = transport
+                && slot.is_none()
+            {
+                // Late browser requests and initial HTML share one host budget.
+                // Never block under the pacing lock. Recheck delays after admission.
+                drop(pacing);
+                slot = match fetcher.take_slot(host, deadline) {
+                    Ok(guard) => Some(guard),
+                    Err(_) if deadline.is_some_and(|d| Instant::now() >= d) => return Ok(None),
+                    Err(error) => return Err(error),
+                };
+                continue;
+            }
             pacing.last_global = Some(now);
             pacing.last_host.insert(host.into(), now);
-            return Ok(Some(now));
+            return Ok(Some((now, slot)));
         }
         drop(pacing);
+        drop(slot.take());
         std::thread::sleep((allowed - now).min(Duration::from_millis(20)));
     }
 }
@@ -1906,13 +1952,7 @@ fn crawl_internal(
     if let Some(journal) = journal {
         queue.enqueue_in_journal(journal)?;
     }
-    let mut pacing = Pacing {
-        next_global: Instant::now(),
-        next_host: HashMap::new(),
-        paused: HashMap::new(),
-        last_global: None,
-        last_host: HashMap::new(),
-    };
+    let mut pacing = Pacing::default();
     if journal.is_none()
         && let Some(snapshot) = &options.resume
     {
@@ -1958,8 +1998,8 @@ fn crawl_internal(
                         &host(url.as_str()),
                         &cancel,
                         options.deadline,
-                        options.delay_ms,
-                        options.per_host_delay_ms.max(crawl_delay),
+                        (options.delay_ms, options.per_host_delay_ms.max(crawl_delay)),
+                        None,
                     )?
                     .is_some())
                 },
@@ -2011,9 +2051,9 @@ fn crawl_internal(
     let slots = options.concurrency.min(admission.worker_capacity());
     let host_limit = options.per_host_concurrency.unwrap_or(slots).min(slots);
     std::thread::scope(|scope| -> Result<()> {
-        // At most a start and a terminal event per active worker. Drop
-        // the receiver before the scope joins workers on an early exit.
-        let (tx, rx) = mpsc::sync_channel(2 * slots);
+        // Each worker can send a start, a settling notice and a terminal event.
+        let (tx, rx) = mpsc::sync_channel(3 * slots);
+        let overlap = renderer.is_some() && host_limit > 1 && host_limit < slots;
         let mut workers = Vec::new();
         let mut idle = Vec::new();
         let worker_stop = WorkerStop::default();
@@ -2133,20 +2173,21 @@ fn crawl_internal(
                 } else {
                     idle.pop().expect("an idle worker was reserved")
                 };
-                let job: Job<'_> = Box::new(move |started| {
+                let job: Job<'_> = Box::new(move |notify| {
                     match wait_turn(
                         until,
                         &worker_pacing,
                         &h,
                         &worker_cancel,
                         deadline,
-                        global_delay,
-                        host_delay,
+                        (global_delay, host_delay),
+                        overlap.then_some(&worker_fetcher),
                     ) {
                         Ok(None) => Event::Deadline(url, reservation),
-                        Ok(Some(_)) => {
-                            started(url.clone());
+                        Ok(Some((_, slot))) => {
+                            notify(Event::Started(url.clone()));
                             let fetched = worker_fetcher.fetch_crawl_page(&url, timeout, deadline);
+                            drop(slot);
                             if deadline.is_some()
                                 && fetched
                                     .as_ref()
@@ -2215,7 +2256,11 @@ fn crawl_internal(
                                         let result = if expired() {
                                             timeout_error()
                                         } else {
-                                            render(&url, &render_fetcher, &mut memory)
+                                            render(&url, &render_fetcher, &mut memory, &|| {
+                                                if overlap && (200..400).contains(&page.status) {
+                                                    notify(Event::Settling(h.clone()));
+                                                }
+                                            })
                                         };
                                         Box::new((result, memory))
                                     })
@@ -2270,6 +2315,11 @@ fn crawl_internal(
                     &url,
                     false,
                 ),
+                Event::Settling(h) => {
+                    if !std::mem::replace(&mut workers[worker].settling, true) {
+                        hosts.get_mut(&h).unwrap().settling += 1;
+                    }
+                }
                 Event::Deadline(url, _reservation) => {
                     idle.push(worker);
                     active -= 1;
@@ -2294,6 +2344,9 @@ fn crawl_internal(
                     let h = host(&url);
                     let state = hosts.get_mut(&h).unwrap();
                     state.active = state.active.saturating_sub(1);
+                    if std::mem::take(&mut workers[worker].settling) {
+                        state.settling -= 1;
+                    }
                     if journal.is_none() {
                         stopped(&cancel)?;
                     }
@@ -3141,15 +3194,62 @@ mod robots_tests {
 mod pacing_tests {
     use super::*;
     #[test]
+    fn overlap_requires_a_healthy_parallel_host_and_one_settling_page() {
+        let mut host = HostState {
+            active: 2,
+            ..Default::default()
+        };
+        assert!(!host.can_dispatch(2));
+        host.settling = 1;
+        assert!(host.can_dispatch(2));
+        host.active = 3;
+        host.settling = 2;
+        assert!(!host.can_dispatch(2));
+        host.active = 1;
+        host.settling = 1;
+        assert!(!host.can_dispatch(1));
+        host.active = 2;
+        host.adapt(500, 10.);
+        assert!(!host.can_dispatch(2));
+        host.adapt(429, 10.);
+        host.active = 1;
+        assert!(!host.can_dispatch(2));
+    }
+
+    #[test]
+    fn late_browser_requests_share_slots_with_paced_html_fetches() -> Result<()> {
+        let url = Url::parse("https://example.com/")?;
+        let fetcher = Fetcher::new(&url, 1000);
+        let host = url.authority();
+        let _first = fetcher.take_slot(host, None)?;
+        let second = fetcher.take_slot(host, None)?;
+        let now = Instant::now();
+        let pacing = Mutex::new(Pacing::default());
+        let cancel = AtomicBool::new(false);
+        let next = |deadline| {
+            wait_turn(
+                now,
+                &pacing,
+                host,
+                &cancel,
+                Some(deadline),
+                (0, 0),
+                Some(&fetcher),
+            )
+        };
+        assert!(next(now + Duration::from_millis(30))?.is_none());
+        assert!(pacing.lock().unwrap().last_global.is_none());
+        drop(second);
+        let (_, slot) = next(Instant::now() + Duration::from_secs(2))?.unwrap();
+        assert!(slot.is_some());
+        assert!(pacing.lock().unwrap().last_global.is_some());
+        Ok(())
+    }
+
+    #[test]
     fn late_parallel_workers_cannot_burst_through_reserved_start_times() {
         let now = Instant::now();
-        let pacing = Mutex::new(Pacing {
-            next_global: now,
-            next_host: HashMap::new(),
-            paused: HashMap::new(),
-            last_global: None,
-            last_host: HashMap::new(),
-        });
+        let pacing = Mutex::new(Pacing::default());
         let cancel = AtomicBool::new(false);
         let mut starts = std::thread::scope(|scope| {
             let workers = (0..4)
@@ -3161,11 +3261,12 @@ mod pacing_tests {
                             "example.com",
                             &cancel,
                             None,
-                            40,
-                            40,
+                            (40, 40),
+                            None,
                         )
                         .unwrap()
                         .unwrap()
+                        .0
                     })
                 })
                 .collect::<Vec<_>>();
@@ -3305,10 +3406,12 @@ mod journal_render_tests {
         let options = CrawlOptions {
             respect_robots: false,
             max_pages: 1,
+            per_host_concurrency: Some(2),
             ..CrawlOptions::default()
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        let render = |_: &str, _: &Fetcher, _: &mut CaptureMemory| {
+        let render = |_: &str, _: &Fetcher, _: &mut CaptureMemory, on_settle: &dyn Fn()| {
+            on_settle();
             assert!(!panic_in_renderer, "injected renderer panic");
             cancel.store(true, Ordering::Relaxed);
             bail!("aborted: Browser render cancelled")

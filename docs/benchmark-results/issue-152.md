@@ -1,0 +1,217 @@
+# Rendered audit baseline for issue #152
+
+Measured on 2026-12-26 before changing the engine. A 1,000-page local site
+took **610.49 s** with JavaScript enabled, all 402 rules selected, SQLite
+persistence and compressed JSON export. The browser was present for 575.53 s
+(94.3%). Start with the scheduling of rendered pages. Even eliminating the
+entire 34.85 s after the last browser sample would save only 5.7% here.
+
+See [the step 2 comparison](#step-2-comparison) for the updated scheduler.
+
+## Baseline
+
+[Per-run measurements](evidence/issue-152.csv) include the sensitivity test.
+Each column below is the median of individual trials, except the time range.
+The single 1,000-page run gives a scale reference, not a variance estimate.
+
+| Pages | Runs | Wall s (min–max) | Pages/s | CPU s | Browser window s | Time after browser s | Rule rows |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 5 | 2.40 (2.11–3.33) | 0.42 | 1.90 | 2.07 | 0.30 | 402 |
+| 10 | 3 | 9.51 (8.62–9.77) | 1.05 | 7.66 | 8.65 | 0.59 | 4,020 |
+| 100 | 3 | 64.05 (62.87–74.08) | 1.56 | 49.64 | 60.48 | 3.53 | 40,200 |
+| 1,000 | 1 | 610.49 | 1.64 | 478.13 | 575.53 | 34.85 | 402,000 |
+
+| Pages | CLI peak MiB | Browser tree peak MiB | Combined peak MiB | SQLite MiB | JSON.gz MiB | HTTP requests |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 46.8 | 722.6 | 747.9 | 0.53 | 0.045 | 23 |
+| 10 | 62.6 | 895.7 | 933.1 | 3.15 | 0.153 | 114 |
+| 100 | 73.2 | 913.6 | 948.2 | 18.26 | 1.163 | 1,014 |
+| 1,000 | 84.0 | 910.3 | 950.4 | 181.80 | 11.307 | 10,014 |
+
+The 1,000-page command consumed about 0.78 CPU cores on average, including
+waited descendants. The CLI itself consumed about 58 CPU seconds. Browser
+workers dominate sampled RSS. Neither sustained CPU saturation nor physical
+disk contention is established by this run.
+
+## Verification
+
+All 15 timed trials returned the expected set of paths, complete browser
+measurements and 402 stored results per page. SQLite quick checks passed.
+Every crawl detected the intentionally missing title on `/category/00001`.
+Using [the repository verifier](../../tests/fixtures/crawl_benchmark/verify_audit.py)
+with ijson 3.6.0, we compared each direct export against the `result` of
+`sonjoo report AUDIT_ID --format json.gz` in the same home. Ordered findings
+and full JSON event digests matched within each trial. The CSV digest is
+the latter SHA-256. Dynamic ports and timings vary between runs.
+
+Page coverage and rule measurements differ. At 1,000 pages, 7,001 of 402,000
+results were marked unmeasured (6,000 could not be verified, 1,000 disabled,
+one unspecified). The audit completed with zero failed pages. The separate
+crawl diagnostic reported `coverage-gap` because [the stop condition](https://github.com/sajaddp/sonjoo-seo-audit/blob/758bc0fcee06036f88bee02e8724e458ac1d96e8/src/crawler.rs#L2986)
+counts an incomplete sitemap even when discovery was disabled.
+
+## What slowed the crawl
+
+[The scheduler](https://github.com/sajaddp/sonjoo-seo-audit/blob/758bc0fcee06036f88bee02e8724e458ac1d96e8/src/crawler.rs#L2011) limits active pages per host.
+It [renders each page](https://github.com/sajaddp/sonjoo-seo-audit/blob/758bc0fcee06036f88bee02e8724e458ac1d96e8/src/crawler.rs#L2218) before
+[releasing its slot](https://github.com/sajaddp/sonjoo-seo-audit/blob/758bc0fcee06036f88bee02e8724e458ac1d96e8/src/crawler.rs#L2293). On one local host with
+three workers, we varied only that cap. Both groups kept the same delays.
+
+| Host cap | Wall s, three trials | Median pages/s | Median tree peak MiB | Requests per trial |
+| ---: | --- | ---: | ---: | ---: |
+| 2 | 64.05, 62.87, 74.08 | 1.56 | 948.2 | 1,014 |
+| 3 | 49.39, 49.92, 52.21 | 2.00 | 1,136.5 | 1,014 |
+
+Median time fell 22.1%, throughput rose 28.3% and peak tree RSS rose
+19.9%. All six runs had the same score (97), 701 unmeasured rule results
+and identical status counts by URL path and rule. Timing evidence varies.
+These were sequential groups on a shared machine, so repeat with interleaved
+trials before changing policy. Extra concurrency also increases host load.
+
+A separate 10-page run traced local Chrome DevTools Protocol messages using
+`strace -ff -b execve -ttt -T -xx -s 768 -e trace=sendto,recvfrom` on the
+synthetic fixture. Intervals use outgoing command timestamps and the end
+of the receive call for the load event. These medians include protocol and
+tracer overhead. Workers overlap, so the intervals cannot be added to wall time.
+
+| Observed interval | Median ms | Samples |
+| --- | ---: | ---: |
+| Browser context creation request to navigation | 180 | 10 |
+| Navigation request to observed load event | 118 | 9 |
+| Load event to DOM snapshot request | 525 | 9 |
+| Accessibility script evaluation request to next evaluation | 239 | 10 |
+| Context creation request to disposal request, overall | 1,132 | 10 |
+
+One load event was unavailable in the bounded trace. The
+[default settling loop](https://github.com/sajaddp/sonjoo-seo-audit/blob/758bc0fcee06036f88bee02e8724e458ac1d96e8/src/browser.rs#L2036) waits for 500 ms of
+network quiet, polling for up to about one second. Shortening that delay
+could miss late JavaScript content. The [accessibility check](https://github.com/sajaddp/sonjoo-seo-audit/blob/758bc0fcee06036f88bee02e8724e458ac1d96e8/src/browser.rs#L2188)
+also contributes evidence. Keep both checks.
+
+Of 10,014 fixture requests at 1,000 pages, 5,010 occurred after the last
+browser sample. About 14 s remained at the first sample after all requests.
+A separate 10-page request log showed HEAD, regular GET, Markdown content
+negotiation, .md alternatives and missing-page probes. Repeated paths can
+serve different checks. Local timings cannot establish their cost on the web.
+
+## Step 2 comparison
+
+The new scheduler allows one additional page per healthy host once a
+successful page reaches the settling phase of its last viewport. Initial
+HTML fetches and subsequent browser traffic use the same HTTP permits
+during overlap. Global worker and memory admission still apply. The
+scheduler rechecks pacing after obtaining a permit. A per-host cap of one,
+backoff or host pressure disables extra admission. The browser still waits
+for network quiet and runs the same checks.
+
+Both versions were built locally with Rust 1.100.1 and
+`cargo build --release --locked --bin sonjoo` from the baseline commit,
+before and after the scheduler change. The [paired measurements](evidence/issue-152-step-2.csv)
+use the [baseline protocol](#method-and-reproduction) with a per-host
+request cap of **two** on both sides. Timings below replace the published
+binary as the comparison reference to keep builds comparable. Runs at
+1, 10 and 100 pages alternated pair order. Each 1,000-page run was timed
+once, separately. Values are medians, with RSS in MiB.
+
+| Pages | Runs per build | Before s | After s | Time saved | Before peak tree | After peak tree |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 5 | 1.85 | 1.78 | Control | 751 | 749 |
+| 10 | 3 | 8.03 | 7.69 | 4.2% | 944 | 1,129 |
+| 100 | 3 | 61.77 | 53.41 | 13.5% | 945 | 1,137 |
+| 1,000 | 1 | 606.97 | 499.67 | 17.7% | 952 | 1,149 |
+
+The single-page command bypasses crawl scheduling. Treat differences there
+as run-to-run noise. Overlapping browser contexts trades extra memory for
+time. Sampled tree RSS can double-count shared pages. These local runs
+cannot predict a speedup for live sites or prove memory safety under load.
+
+A separate 12-page fixture removed static navigation. Each page waited
+300 ms, requested a stylesheet via `fetch`, then inserted links. Document
+and asset handlers delayed responses by 75 ms. Both builds rendered all 12
+pages and completed all 12 delayed requests. The server observed at most
+two simultaneous requests in both runs. Elapsed time fell from 17.26 s
+to 13.78 s in this single comparison.
+
+At 1,000 pages the observed browser window fell from 569.92 to 465.21 s.
+Throughput rose 21.5% and CPU time fell from 475.27 to 444.04 s.
+The peak summed RSS increased 20.7%, mostly in Chromium.
+
+All 26 reports passed the path, browser coverage, SQLite and re-export
+checks described above. For each workload the score, HTTP request count,
+unmeasured result count and status of each rule on each path matched.
+The CSV records the SHA-256 of sorted (path, rule ID, status) triples.
+Timestamps and timing evidence vary, so cross-build equality applies
+only to those checks.
+
+## Method and reproduction
+
+The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
+matches the publisher's archive checksum. The extracted executable's SHA-256 was
+`033346ab2c8c0c7a618275773957fe3bb9f96ac4e8697bbbc8967f3317fb237c`.
+Source and fixtures were at `758bc0fcee06036f88bee02e8724e458ac1d96e8`.
+The shared Debian 13 host used Linux 6.18.64 x86_64, AMD EPYC 9V74, a four-CPU
+quota, a 16 GiB cgroup and overlay storage. Memory policy was Automatic.
+Chromium 156.0.8078.79 rendered desktop pages. This isolated runner needed
+sandboxing disabled for the synthetic loopback fixture only. Keep the sandbox
+enabled on a normal host.
+
+Use Python 3.12 from the repository root. Start the repository's rendered
+fixture (seed 719777) in a separate terminal, replacing 100 with the page count.
+
+```bash
+python3 tests/fixtures/crawl_benchmark/generator.py serve rendered 100
+```
+
+Set `CLI` to the absolute path of the extracted executable and `URL` to the
+printed loopback origin with a trailing slash. Use a fresh directory, database and browser per run.
+This uses all default rules. The stock verifier's render mode filters to
+the JavaScript category, so its timings are not directly comparable.
+
+```bash
+n=100
+work=$(mktemp -d)
+(
+    cd "$work" || exit 1
+    export SONJOO_HOME="$work/home" SONJOO_CHROMIUM=/usr/bin/chromium
+    export NO_PROXY=127.0.0.1,localhost BROWSER=none
+    cat > sonjoo.toml <<'TOML'
+[crawler]
+concurrency=3
+per_host_concurrency=2
+delay_ms=100
+per_host_delay_ms=200
+[external_links]
+enabled=false
+TOML
+    set --
+    if [ "$n" -gt 1 ]; then
+        set -- --crawl --max-pages "$n" --no-discover-sitemaps
+    fi
+    time "$CLI" audit "$URL" --render --save --format json.gz \
+        --output audit.json.gz --config sonjoo.toml --fail-under 0 "$@"
+)
+```
+
+Change only `per_host_concurrency` to 3 for the local sensitivity test.
+The one-page case is a single audit. Larger cases include static navigation and
+links added by JavaScript. The test excludes external links and sitemap discovery to keep
+the workload local and repeatable. It does not model WAN latency, heavy SPAs,
+mobile captures or sustained pressure on the memory limit.
+
+## Reading the evidence
+
+- Wall time spans CLI launch through exit, including browser startup, SQLite save
+  and gzip export. It excludes server setup and subsequent verification.
+  Trials ran sequentially. Warm-ups and tracing are excluded.
+- CPU seconds are user plus system time reported by Linux `RUSAGE_CHILDREN`
+  from a fresh parent per trial. This includes waited descendants and can miss
+  detached processes. The CLI-only counter is the last live sample.
+- psutil 7.2.2 sampled the CLI and its descendants at approximately 25 ms
+  intervals below 100 pages and 100 ms otherwise. The browser window runs
+  from the first to last observed descendant. It includes fetching, pacing,
+  waiting and overlapping work. It is not exclusive rendering time.
+- Tree RSS is the maximum simultaneous sum of sampled RSS. Shared browser pages
+  can count more than once, and sampling can miss spikes. CLI I/O counters
+  reflect the last Linux process sample, including reaped children where
+  accounted. They do not measure storage latency or physical throughput.
+  File sizes are the final SQLite file and compressed direct export.

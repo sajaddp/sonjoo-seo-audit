@@ -1647,6 +1647,7 @@ pub(crate) struct RenderContext<'a> {
     pub crawl_deadline: Option<Instant>,
     pub memory: &'a mut CaptureMemory,
     pub activity: &'a mut dyn FnMut(&str),
+    pub on_settle: &'a dyn Fn(),
 }
 
 /// A shared browser with independent disposable contexts and CDP connections.
@@ -1686,6 +1687,7 @@ impl BrowserSession {
                 crawl_deadline: None,
                 memory: &mut CaptureMemory::standalone()?,
                 activity: &mut |_| {},
+                on_settle: &|| {},
             },
         )
     }
@@ -1763,15 +1765,13 @@ pub fn probe() -> Result<()> {
     Ok(())
 }
 
-/// Print a Sonjoo-authored document from a private file, without an audit transport.
+/// Print a Sonjoo-authored HTML stream in a fresh, offline document.
 pub(crate) fn print_local_html(
-    path: &Path,
+    mut html: impl Read,
     mut output: impl Write,
     cancel: Arc<AtomicBool>,
 ) -> Result<()> {
     cancelled(&cancel)?;
-    let url = url::Url::from_file_path(path)
-        .map_err(|_| anyhow!("Could not open the temporary PDF report document"))?;
     let executable = discover_executable().map_err(|_| {
         anyhow!("PDF export requires local Chromium. Install Chromium or set SONJOO_CHROMIUM.")
     })?;
@@ -1795,24 +1795,38 @@ pub(crate) fn print_local_html(
     c.page("Network.enable", json!({}))?;
     c.page(
         "Network.setBlockedURLs",
-        json!({"urls":["http://*","https://*","ws://*","wss://*","ftp://*"]}),
+        json!({"urls":["http://*","https://*","ws://*","wss://*","ftp://*","file://*"]}),
     )?;
     c.page(
         "Emulation.setScriptExecutionDisabled",
         json!({"value":true}),
     )?;
-    c.loaded = false;
-    let navigation = c.page("Page.navigate", json!({"url":url.as_str()}))?;
-    if let Some(error) = navigation["errorText"].as_str() {
-        bail!("Chromium could not read the temporary PDF report document ({error})");
+    // Stream into about:blank. No file URL permissions or local server are needed.
+    // Base64 keeps markup out of the expression and TextDecoder joins split UTF-8.
+    c.eval(
+        "document.open(); const decoder = new TextDecoder('utf-8', {fatal:true});",
+        false,
+    )?;
+    let mut buffer = [0; 48 * 1024];
+    loop {
+        let n = html.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        c.eval(
+            &format!(
+                "document.write(decoder.decode(Uint8Array.from(atob('{}'), b => b.charCodeAt(0)), {{stream:true}}))",
+                STANDARD.encode(&buffer[..n])
+            ),
+            false,
+        )?;
     }
+    c.loaded = false;
+    c.eval("document.write(decoder.decode()); document.close()", false)?;
     while !c.loaded {
         c.pump()?;
     }
-    let frame = c.page("Page.getFrameTree", json!({}))?;
-    if frame["frameTree"]["frame"]["url"].as_str() != Some(url.as_str())
-        || c.eval("document.fonts.ready.then(() => document.readyState)", true)? != "complete"
-    {
+    if c.eval("document.fonts.ready.then(() => document.readyState)", true)? != "complete" {
         bail!("Chromium did not finish loading the PDF report document");
     }
     let response = c.page(
@@ -1859,6 +1873,7 @@ fn capture(
         crawl_deadline,
         memory,
         activity,
+        on_settle,
     } = rendering;
     let deadline =
         Instant::now() + Duration::from_millis(profile.capture_timeout(options.timeout_ms));
@@ -2033,6 +2048,10 @@ fn capture(
             }
         }
         phase = "settling";
+        // A mobile capture still needs its own navigation after desktop.
+        if mobile == options.mobile && (200..400).contains(&c.status) {
+            on_settle();
+        }
         activity("Waiting for the rendered page to settle…");
         if let Some(ms) = profile.settle_ms {
             c.wait(ms)?;
@@ -2565,6 +2584,7 @@ mod tests {
                 crawl_deadline: Some(expired),
                 memory: &mut CaptureMemory::standalone().unwrap(),
                 activity: &mut |_| {},
+                on_settle: &|| {},
             },
             cancel,
             false,
@@ -2721,16 +2741,14 @@ mod tests {
                 Ok(())
             }
         }
-        let directory = tempfile::tempdir().unwrap();
-        let document = directory.path().join("print.html");
-        fs::write(&document, "<h1>Local report</h1>").unwrap();
+        let document = "<h1>Local report</h1>".as_bytes();
         let cancel = Arc::new(AtomicBool::new(false));
-        let error = print_local_html(&document, Sink(None), cancel.clone()).unwrap_err();
+        let error = print_local_html(document, Sink(None), cancel.clone()).unwrap_err();
         assert_eq!(
             error.downcast_ref::<std::io::Error>().unwrap().kind(),
             ErrorKind::BrokenPipe
         );
-        let error = print_local_html(&document, Sink(Some(cancel.clone())), cancel).unwrap_err();
+        let error = print_local_html(document, Sink(Some(cancel.clone())), cancel).unwrap_err();
         assert!(error.to_string().contains("cancelled"), "{error}");
     }
 
@@ -2740,21 +2758,17 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
-        let directory = tempfile::tempdir().unwrap();
-        let document = directory.path().join("print preview.html");
-        fs::write(
-            &document,
-            format!(
-                "<!doctype html><meta charset=utf-8><title>Offline SEO report</title>\
-                 <h1>SEO report</h1><p>آزمون</p>\
-                 <img src=\"http://{address}/probe-image\">\
-                 <script>fetch('http://{address}/probe-script')</script>"
-            ),
-        )
-        .unwrap();
+        let prefix = "<!doctype html><meta charset=utf-8><title>Offline SEO report</title><h1>SEO report</h1><p>";
+        // Split the first Persian character between CDP chunks.
+        let document = format!(
+            "{prefix}{}آزمون</p>\
+             <img src=\"http://{address}/probe-image\">\
+             <script>fetch('http://{address}/probe-script')</script>",
+            " ".repeat(48 * 1024 - prefix.len() - 1)
+        );
         let mut bytes = Vec::new();
         let cancel = Arc::new(AtomicBool::new(false));
-        print_local_html(&document, &mut bytes, cancel.clone()).unwrap();
+        print_local_html(document.as_bytes(), &mut bytes, cancel).unwrap();
         assert!(bytes.starts_with(b"%PDF-"));
         assert!(bytes.windows(5).any(|window| window == b"%%EOF"));
         assert!(

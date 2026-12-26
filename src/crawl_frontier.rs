@@ -205,7 +205,7 @@ impl<'a> CrawlQueue<'a> {
         let ready = |host: &str| {
             hosts
                 .get(host)
-                .is_none_or(|state| state.abandoned || state.active < state.concurrency(limit))
+                .is_none_or(|state| state.abandoned || state.can_dispatch(limit))
         };
         // A sitemap can load the entire same-host frontier before the first fetch.
         // Wait for a worker event if every host is already at its concurrency limit.

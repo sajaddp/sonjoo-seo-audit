@@ -50,7 +50,8 @@ try {
     await file.saveAs(path);
     const bytes = await readFile(path);
     assert(bytes.length > 500);
-    assert(bytes.subarray(0, extension === 'pdf' ? 5 : 2).equals(Buffer.from(extension === 'pdf' ? '%PDF-' : 'PK')));
+    const signature = Buffer.from({ pdf: '%PDF-', xlsx: 'PK', html: '<!doctype html>' }[extension]);
+    assert(bytes.subarray(0, signature.length).equals(signature));
     return path;
   }
 
@@ -142,6 +143,24 @@ with ZipFile(argv[1]) as archive:
   await exportReport.press('Enter');
   await download(main.getByRole('link', { name: 'Excel workbook', exact: true }), 'report', 'xlsx');
   await checkSheets(saved, 'report');
+  await exportReport.click();
+  const client = await download(main.getByRole('link', { name: 'Client HTML', exact: true }), 'report', 'html');
+  const standard = await readFile(client, 'utf8');
+  assert(standard.includes('SEO audit report | Sonjoo') && standard.includes('Executive summary'));
+  assert(standard.includes('@page') && standard.includes('script-src \'none\''));
+  await exportReport.click();
+  await main.getByRole('button', { name: 'Branded HTML', exact: true }).click();
+  const htmlDialog = main.getByRole('dialog', { name: 'Brand the HTML report' });
+  assert.equal(await htmlDialog.getByRole('button', { name: 'Preview PDF' }).count(), 0);
+  await htmlDialog.getByLabel('Agency name').fill('Morgan & Birch <SEO>');
+  await htmlDialog.getByLabel('Client name').fill('بازار مشتری');
+  await htmlDialog.getByLabel('White label', { exact: false }).check();
+  await htmlDialog.getByLabel('Prioritized findings').uncheck();
+  const branded = await download(htmlDialog.getByRole('button', { name: 'Download HTML' }), 'branded', 'html');
+  const white = await readFile(branded, 'utf8');
+  assert(white.includes('Morgan &amp; Birch &lt;SEO&gt;') && white.includes('بازار مشتری'));
+  assert(!white.includes('Sonjoo') && !white.includes('Prioritized findings') && !white.includes('<script'));
+  await htmlDialog.waitFor({ state: 'hidden' });
   await exportReport.click();
   await download(main.getByRole('link', { name: 'Client PDF', exact: true }), 'report', 'pdf');
   await exportReport.click();
@@ -247,6 +266,8 @@ with ZipFile(argv[1]) as archive:
   await exportReport.click();
   await download(main.getByRole('link', { name: 'Excel workbook', exact: true }), 'retained', 'xlsx');
   await checkSheets(retained, 'retained');
+  await exportReport.click();
+  await download(main.getByRole('link', { name: 'Client HTML', exact: true }), 'retained', 'html');
 
   await page.setViewportSize({ width: 1360, height: 900 });
   const found = new URL('/healthy', target).href;
@@ -291,7 +312,7 @@ with ZipFile(argv[1]) as archive:
     assert.deepEqual(scoredHeaders.slice(0, 5), ['Affected URL', 'Outcome', 'Score', 'Recorded observation', 'Recommended fix']);
     assert.deepEqual(scoredRecords.map((record) => record.slice(0, 3)), [[brokenReference, 'warn', '90']]);
   }
-  console.log('Playwright verified Google Sheets previews, report, branded PDF, scored issues, advisory evidence, filtered inventory and retained exports.');
+  console.log('Playwright verified Google Sheets previews, client and branded HTML and PDF, scored issues, advisory evidence, filtered inventory and retained exports.');
 } finally {
   await browser.close();
 }

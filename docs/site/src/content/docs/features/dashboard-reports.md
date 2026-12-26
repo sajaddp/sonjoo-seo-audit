@@ -343,7 +343,8 @@ Completed validations appear in **Reports** alongside the original audit. Their 
 | Google Sheets | **Export report → Google Sheets** | A new spreadsheet in My Drive with the same tabs as the full Excel report. |
 | Excel (XLSX) | **Export report**, URL inventory **Export**, or **Export issue** | Filterable sheets with frozen headers, recorded measurements and issue evidence. A full crawl workbook includes the page inventory. |
 | PDF | **Export report**, URL inventory **Export**, or **Export issue** | A client-ready executive report, printable inventory, or issue brief with recorded evidence. Requires local Chromium. |
-| HTML | Dashboard and HTTP **Export report**, or CLI `--format html` | A standalone human-readable report suitable for offline review. |
+| Client HTML | **Export report → Client HTML** or **Branded HTML** | A standalone client report with the same content and print layout as the PDF. No Chromium installation required. |
+| Offline HTML | **Export report → Offline HTML**, HTTP or CLI `--format html` | A detailed technical report for offline review. |
 | Markdown | Dashboard, HTTP or CLI `--format markdown` | Findings and recommendations suitable for an issue or handoff. |
 | JSON | Dashboard, HTTP or CLI `--format json` | Structured categories, coverage and recorded details for automation. Includes a CLI gate result when recorded. |
 | AI-readable text | Dashboard, HTTP or CLI `--format llm`; MCP can return bounded excerpts | Prioritized text for review by a person or agent. Use JSON or per-rule results when full evidence is required. |
@@ -363,13 +364,15 @@ Need one row per scheduled crawl in an existing sheet? Use [scheduled delivery](
 
 ### Download a PDF or a selection
 
-Choose **Client PDF** for a summary with prioritized fixes and coverage limits. For a client-specific copy, choose **Branded PDF**, enter the agency and client names and optionally add a PNG logo. **White label** removes Sonjoo branding.
+Choose **Client HTML** for an offline summary with prioritized fixes and coverage limits. For a custom copy, choose **Branded HTML**, enter the agency and client names and optionally add a PNG logo. **White label** removes Sonjoo branding. Fonts and images travel with the file.
+
+Open the HTML in a browser and press **Ctrl+P** or **⌘P**. Choose **Save as PDF**, select A4 and turn off browser headers and footers. Enable background graphics to preserve the colors. With local Chromium, **Client PDF** and **Branded PDF** print the same HTML directly from Sonjoo.
 
 Open **Custom summary or repair plan** and use **Insert evidence** to cite this audit. For example, `[pages: 12]` cites measured pages, `[coverage: 66.67%]` cites measured pages divided by attempted pages, and `[failed rules: 2]` counts failed rules. Insert a repair ID, its affected URL count or its current effort estimate. Single-page response times support milliseconds and seconds.
 
-Sonjoo checks bracketed citations locally before preview and download. A contradiction shows the recorded value. An unknown repair ID, unsupported unit or uncited number needs review. Correct the text or acknowledge the warnings. Review other prose and forecasts yourself. The PDF includes your notes with the citations. Remove sensitive information before exporting.
+Sonjoo checks bracketed citations locally before preview and download. A contradiction shows the recorded value. An unknown repair ID, unsupported unit or uncited number needs review. Correct the text or acknowledge the warnings. Review other prose and forecasts yourself. The client report includes your notes with the citations. Remove sensitive information before exporting.
 
-Under **Include in the PDF**, select at least one section. For **Rule coverage** and **Check outcomes**, choose **Chart**, **Table** or both independently. Coverage includes rules that do not apply, so its total can differ from the outcome count. The summary, scope and measurement limits stay in the PDF. Choose **Preview PDF → Open PDF preview** and check the names, page breaks and evidence before downloading. Changes apply only to this copy.
+For either branded format, select at least one section. For **Rule coverage** and **Check outcomes**, choose **Chart**, **Table** or both independently. Coverage includes rules that do not apply, so its total can differ from the outcome count. The summary, scope and measurement limits stay in the report. For a branded PDF, choose **Preview PDF → Open PDF preview** and check the names, page breaks and evidence before downloading. Changes apply only to this copy.
 
 In **URL inventory**, Excel and PDF downloads use the current search, filters and sort across the full selection, including rows on other pages. Choose Excel for the complete analysis columns or PDF for the primary page columns. **Export issue** includes recorded affected URL evidence for a non-advisory failure or warning. **Export evidence** includes recorded observations for an advisory finding, including unmeasured rows. Both label gaps or historical samples. Professional downloads exclude private configuration and redact recognizable secrets in recorded evidence. Review client-facing files before sharing. [Professional download routes](../../api/evidence-and-exports/#professional-downloads)
 

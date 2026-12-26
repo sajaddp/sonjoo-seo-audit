@@ -479,8 +479,8 @@ fn routes() -> Value {
      {"method":"POST","path":"/api/audits/:id/validation","purpose":"Start a scoped fix validation against a saved audit"},
      {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete one stored audit and everything under it"},
      {"method":"GET","path":"/api/audits/:id/rules/:ruleId/pages","purpose":"Every page one rule ran on, for the per-rule drill-down"},
-     {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in an existing format"},
-     {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded PDF or preview a saved audit for Google Sheets"},
+     {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in client HTML and other formats"},
+     {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded HTML or PDF report or preview a saved audit for Google Sheets"},
      {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
      {"method":"GET","path":"/api/audits/:id/captures","purpose":"Inspect or export private crawl captures"},
      {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
@@ -516,8 +516,8 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/runs/:runId","purpose":"The state of a run, current or just finished"},
      {"method":"GET","path":"/api/runs/:runId/result","purpose":"A finished run's detail from memory, for a result that was not saved"},
      {"method":"GET","path":"/api/runs/:runId/rules/:ruleId/pages","purpose":"Every page one rule ran on in a retained report"},
-     {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download a retained audit or issue, including XLSX and PDF"},
-     {"method":"POST","path":"/api/runs/:runId/export","purpose":"Download a branded PDF or preview a retained audit for Google Sheets"},
+     {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download a retained audit or issue, including client HTML, XLSX and PDF"},
+     {"method":"POST","path":"/api/runs/:runId/export","purpose":"Download a branded HTML or PDF report or preview a retained audit for Google Sheets"},
      {"method":"GET","path":"/api/runs/:runId/crawl","purpose":"Inspect or export the crawl from a retained run"},
      {"method":"POST","path":"/api/runs/:runId/save","purpose":"Store a finished run that could not be saved the first time"},
      {"method":"GET","path":"/api/events","purpose":"Live run progress as Server-Sent Events"}
@@ -997,7 +997,7 @@ fn invalid_export(format: &str) -> Response {
         format!("\"{format}\" is not an export format."),
         None,
         Some(
-            json!({"option":"format","allowed":["html","markdown","json","json.gz","llm","xlsx","pdf"]}),
+            json!({"option":"format","allowed":["html","client-html","markdown","json","json.gz","llm","xlsx","pdf"]}),
         ),
     )
 }
@@ -1026,6 +1026,7 @@ enum ProfessionalFormat {
     Repairs,
     Xlsx,
     Sheets,
+    ClientHtml,
     Pdf,
 }
 
@@ -1034,6 +1035,7 @@ impl ProfessionalFormat {
         match value? {
             "xlsx" => Some(Self::Xlsx),
             "repairs" => Some(Self::Repairs),
+            "client-html" => Some(Self::ClientHtml),
             "pdf" => Some(Self::Pdf),
             _ => None,
         }
@@ -1042,6 +1044,7 @@ impl ProfessionalFormat {
     fn download_type(self) -> (&'static str, &'static str) {
         match self {
             Self::Repairs | Self::Xlsx | Self::Sheets => ("xlsx", crate::sheets::XLSX),
+            Self::ClientHtml => ("html", "text/html; charset=utf-8"),
             Self::Pdf => ("pdf", "application/pdf"),
         }
     }
@@ -1076,14 +1079,14 @@ async fn professional_branding(req: Request) -> Result<Branding, Box<Response>> 
         return Err(Box::new(fail(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "unsupported-media-type",
-            "Send PDF branding as application/json.",
+            "Send report branding as application/json.",
         )));
     }
     let bytes = to_bytes(req.into_body(), 360 * 1024).await.map_err(|_| {
         Box::new(fail(
             StatusCode::PAYLOAD_TOO_LARGE,
             "payload-too-large",
-            "PDF branding exceeds the upload limit.",
+            "Report branding exceeds the upload limit.",
         ))
     })?;
     let input: ExportBranding = serde_json::from_slice(&bytes).map_err(|_| {
@@ -1132,6 +1135,9 @@ async fn professional_download(
     {
         return option_error("Choose the page inventory and pass its search, sort or filters.");
     }
+    if format == ProfessionalFormat::ClientHtml && (is_inventory || rule.is_some()) {
+        return option_error("Choose a full audit for the client HTML report.");
+    }
     if format == ProfessionalFormat::Repairs && (is_inventory || rule.is_some()) {
         return option_error("Select a full audit for the repair workbook.");
     }
@@ -1149,8 +1155,12 @@ async fn professional_download(
         }
         Branding::default()
     } else if req.method() == "POST" {
-        if format != ProfessionalFormat::Pdf || rule.is_some() {
-            return option_error("Branding is available for the full PDF report.");
+        if !matches!(
+            format,
+            ProfessionalFormat::Pdf | ProfessionalFormat::ClientHtml
+        ) || rule.is_some()
+        {
+            return option_error("Branding is available for full client HTML and PDF reports.");
         }
         match professional_branding(req).await {
             Ok(value) => value,
@@ -1163,7 +1173,11 @@ async fn professional_download(
         return fail(
             StatusCode::SERVICE_UNAVAILABLE,
             "browser-unavailable",
-            "PDF export requires a supported local Chromium browser. Install it or choose Excel XLSX.",
+            if is_inventory || rule.is_some() {
+                "PDF export requires a supported local Chromium browser. Install it or choose Excel XLSX."
+            } else {
+                "Direct PDF export requires local Chromium. Download the client HTML and print it to PDF in your browser."
+            },
         );
     }
     let Ok(permit) = app.export_slots.clone().try_acquire_owned() else {
@@ -1231,7 +1245,10 @@ async fn professional_download(
                 selection,
                 filters: &query,
             },
-            None if rule.is_some() || matches!(format,ProfessionalFormat::Pdf|ProfessionalFormat::Repairs) => ExportInventory::Omit,
+            None if rule.is_some() || matches!(
+                format,
+                ProfessionalFormat::Pdf | ProfessionalFormat::ClientHtml | ProfessionalFormat::Repairs
+            ) => ExportInventory::Omit,
             None => ExportInventory::All,
         };
         let report = source
@@ -1281,6 +1298,9 @@ async fn professional_download(
                             "title":sheet_title, "tabs":tabs, "target":report.header["url"],
                             "auditedAt":report.header["timestamp"], "pages":report.header["crawledPages"]
                         }));
+                    }
+                    ProfessionalFormat::ClientHtml => {
+                        professional::pdf::write_document(&report, &branding, &mut writer)?
                     }
                     ProfessionalFormat::Pdf => {
                         professional::pdf::write(report, branding, &mut writer, cancel)?
@@ -3381,7 +3401,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             {
                 let Some(format) = format else {
                     return option_error(
-                        "Choose format=pdf for a branded PDF or format=sheets for a Google Sheets preview.",
+                        "Choose format=client-html or format=pdf for a branded report or format=sheets for a Google Sheets preview.",
                     );
                 };
                 return professional_download(

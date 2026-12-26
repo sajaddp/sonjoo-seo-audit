@@ -145,12 +145,15 @@ function rerunLink({ base, result, audit, retained }) {
 }
 
 function brandingDialog(context, restoreFocus) {
-  const narrative = narrativeEditor(context.citations);
+  const narrative = narrativeEditor(() => context.citations());
   const agency = el('input', { id: 'pdf-agency', type: 'text', maxlength: 100 });
   const client = el('input', { id: 'pdf-client', type: 'text', maxlength: 100 });
   const logo = el('input', { id: 'pdf-logo', type: 'file', accept: 'image/png,.png', 'aria-describedby': 'pdf-logo-hint' });
   const feedback = el('p', { class: 'report-feedback', role: 'status' });
-  const download = el('button', { type: 'submit', class: 'button primary' }, t('Download PDF'));
+  const download = el('button', { type: 'submit', class: 'button primary' });
+  const heading = el('h2', { id: 'report-branding-title' });
+  const legend = el('legend');
+  let format;
   const close = button(t('Cancel'), () => dialog.close());
   const whiteLabel = el('input', { type: 'checkbox' });
   const sections = [['findings', t('Prioritized findings')], ['categories', t('Category scores and coverage')],
@@ -169,7 +172,7 @@ function brandingDialog(context, restoreFocus) {
     field(t('Agency name'), agency), field(t('Client name'), client), field(t('Agency logo'), logo),
     el('p', { id: 'pdf-logo-hint', class: 'muted' }, t('PNG, up to 256 KB. Branding applies to this download.')),
     el('label', { class: 'pdf-choice' }, whiteLabel, t('White label · Remove Sonjoo branding')),
-    el('fieldset', { class: 'pdf-sections' }, el('legend', {}, t('Include in the PDF')), sections,
+    el('fieldset', { class: 'pdf-sections' }, legend, sections,
       [['coverage', t('Rule coverage')], ['outcomes', t('Check outcomes')]].map(([key, title]) =>
         el('div', { class: 'pdf-distribution' }, el('span', {}, title),
           ['Chart', 'Table'].map(part => el('label', {}, el('input', {
@@ -178,7 +181,7 @@ function brandingDialog(context, restoreFocus) {
       el('p', { class: 'muted' }, t('Summary, scope and score limits are always included. Sections without data are omitted.'))),
     narrative.element, feedback, openPreview, el('div', { class: 'row' }, download, preview, close));
   const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },
-    el('h2', { id: 'report-branding-title' }, t('Brand the PDF report')), form);
+    heading, form);
   form.addEventListener('input', clearPreview);
   dialog.addEventListener('close', () => { clearPreview(); restoreFocus.focus(); });
   dialog.addEventListener('cancel', (event) => { if (download.disabled) event.preventDefault(); });
@@ -205,7 +208,9 @@ function brandingDialog(context, restoreFocus) {
     const body = { agency: agency.value, client: client.value, whiteLabel: whiteLabel.checked, sections: selected };
     if (narrative.draft.value.trim()) body.narrative = narrative.draft.value;
     for (const input of form.querySelectorAll('input, textarea, select')) input.disabled = true;
-    feedback.textContent = t('Preparing PDF…');
+    const html = format === 'client-html';
+    const failure = html ? t('Could not generate the HTML. Try again.') : t('Could not generate the PDF. Try again.');
+    feedback.textContent = html ? t('Preparing HTML…') : t('Preparing PDF…');
     try {
       if (file) {
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -213,12 +218,12 @@ function brandingDialog(context, restoreFocus) {
         for (const byte of bytes) binary += String.fromCharCode(byte);
         body.logo = btoa(binary);
       }
-      const response = await fetch(`${context.base}/export?format=pdf`, {
+      const response = await fetch(`${context.base}/export?format=${format}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
-        throw new Error(error?.error?.message ?? t('Could not generate the PDF. Try again.'));
+        throw new Error(error?.error?.message ?? failure);
       }
       const url = URL.createObjectURL(await response.blob());
       if (event.submitter === preview) {
@@ -229,7 +234,7 @@ function brandingDialog(context, restoreFocus) {
         return;
       }
       const filename = response.headers.get('Content-Disposition')?.match(/filename="([a-z0-9.-]+)"/i)?.[1];
-      const attachment = el('a', { href: url, download: filename ?? 'seo-report.pdf' });
+      const attachment = el('a', { href: url, download: filename ?? (html ? 'seo-report.html' : 'seo-report.pdf') });
       form.append(attachment);
       attachment.click();
       attachment.remove();
@@ -238,14 +243,24 @@ function brandingDialog(context, restoreFocus) {
       feedback.textContent = '';
       dialog.close();
     } catch (error) {
-      feedback.textContent = error.message || t('Could not generate the PDF. Try again.');
+      feedback.textContent = error.message || failure;
     } finally {
       for (const input of form.querySelectorAll('input, textarea, select')) input.disabled = false;
       download.disabled = preview.disabled = close.disabled = false;
       if (!openPreview.hidden && event.submitter === preview) openPreview.focus();
     }
   });
-  return { dialog, open() { narrative.refresh(); dialog.showModal(); } };
+  function open(type) {
+    format = type;
+    const html = type === 'client-html';
+    heading.textContent = html ? t('Brand the HTML report') : t('Brand the PDF report');
+    legend.textContent = html ? t('Include in the HTML') : t('Include in the PDF');
+    download.textContent = html ? t('Download HTML') : t('Download PDF');
+    preview.hidden = html;
+    narrative.refresh();
+    dialog.showModal();
+  }
+  return { dialog, open };
 }
 
 function reportMenu(toggle) {
@@ -363,18 +378,19 @@ function reportTools(context, site) {
   } }, 'Google Sheets')));
   addFormat('Repair tracker · Excel', 'repairs');
   addFormat('AI-readable text', 'llm');
-  context.pdfAvailable.then(available => {
-    if (!available) {
-      formats.append(el('li', { class: 'report-download-hint' }, 'PDF requires Chromium'));
-      return;
-    }
-    const branding = brandingDialog(context, toggle);
-    actions.append(branding.dialog);
+  const branding = brandingDialog(context, toggle);
+  actions.append(branding.dialog);
+  function clientFormats(format, standard, branded) {
+    addFormat(standard, format);
     formats.append(el('li', {}, el('button', { type: 'button', onClick: () => {
       exports.open = false;
-      branding.open();
-    } }, 'Branded PDF')));
-    addFormat('Client PDF', 'pdf');
+      branding.open(format);
+    } }, branded)));
+  }
+  clientFormats('client-html', t('Client HTML'), t('Branded HTML'));
+  context.pdfAvailable.then(available => {
+    if (available) clientFormats('pdf', t('Client PDF'), t('Branded PDF'));
+    else formats.append(el('li', { class: 'report-download-hint' }, t('Open Client HTML and print to save as PDF.')));
   });
   for (const [title, format] of [['Excel workbook', 'xlsx'], ['JSON', 'json'], ['Markdown', 'markdown'], ['Offline HTML', 'html']]) {
     addFormat(title, format);

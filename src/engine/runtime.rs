@@ -399,7 +399,8 @@ fn collect_pages_impl(
         };
         let render = |url: &str,
                       fetcher: &Fetcher,
-                      memory: &mut crate::browser::CaptureMemory|
+                      memory: &mut crate::browser::CaptureMemory,
+                      on_settle: &dyn Fn()|
          -> Result<crate::browser::BrowserResult> {
             let mut browser_options = browser_options.clone();
             if let Some(slots) = &mobile_slots {
@@ -419,6 +420,7 @@ fn collect_pages_impl(
                         crawl_deadline: deadline,
                         memory,
                         activity: &mut |_| {},
+                        on_settle,
                     },
                 ),
                 Err(error) => Err(anyhow!("Chromium unavailable: {error:#}")),
@@ -699,6 +701,7 @@ fn render_single(
                 crawl_deadline: None,
                 memory: &mut memory,
                 activity: &mut |activity| progress(json!({"activity":activity})),
+                on_settle: &|| {},
             },
         );
         memory.check()?;

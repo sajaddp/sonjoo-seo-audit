@@ -154,7 +154,7 @@ impl FetchedPage {
 mod transport;
 
 pub(crate) use transport::{BodyLimitExceeded, page_headers, rejected_head};
-pub(crate) use transport::{CrawlRedirectDenied, RedirectLoop};
+pub(crate) use transport::{CrawlRedirectDenied, RedirectLoop, SlotGuard};
 pub use transport::{
     Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions, parse_retry_after,
 };

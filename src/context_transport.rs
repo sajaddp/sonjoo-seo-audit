@@ -1307,7 +1307,7 @@ impl Fetcher {
         }
         unreachable!("four bounded attempts return")
     }
-    fn take_slot(&self, host: &str, deadline: Option<Instant>) -> Result<SlotGuard> {
+    pub(crate) fn take_slot(&self, host: &str, deadline: Option<Instant>) -> Result<SlotGuard> {
         let mut scheduler = self
             .shared
             .scheduler
@@ -1979,7 +1979,7 @@ fn interrupted(error: &anyhow::Error) -> bool {
     let message = error.to_string();
     message.starts_with("aborted:") || message.starts_with("abandoned:")
 }
-struct SlotGuard {
+pub(crate) struct SlotGuard {
     shared: Arc<Shared>,
     host: String,
     ticket: u64,
