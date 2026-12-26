@@ -78,14 +78,11 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             d,
         )
     };
+    let (readability, density) = text_checks(ctx, &main, english, persian);
     let mut out = vec![
         count,
-        if persian {
-            persian_reading(ctx, &main)
-        } else {
-            reading(ctx, &main, english)
-        },
-        keywords(&main, english, persian),
+        readability,
+        density,
         if dictionary {
             word_segmentation_unavailable("content-article-links")
         } else {
@@ -458,6 +455,40 @@ fn reading(ctx: &Context, main: &str, english: bool) -> Value {
         )
     }
 }
+fn text_checks(ctx: &Context, main: &str, english: bool, persian: bool) -> (Value, Value) {
+    let readability = || {
+        if persian {
+            persian_reading(ctx, main)
+        } else {
+            reading(ctx, main, english)
+        }
+    };
+    let density = || keywords(main, english, persian);
+    // Only the immutable text crosses threads. Small samples cost less than
+    // starting a worker, and a busy audit can always run both checks inline.
+    if main.len() >= 16 * 1024
+        && (english || persian)
+        && let Some(lease) = &ctx.capture_lease
+        && std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 1)
+        && let Some(_stack) = lease.budget.reserve_stack()
+    {
+        return std::thread::scope(|scope| {
+            let worker = std::thread::Builder::new()
+                .stack_size(crate::resource::WORKER_STACK)
+                .spawn_scoped(scope, density);
+            let result = readability();
+            let counts = match worker {
+                Ok(handle) => handle
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                Err(_) => density(),
+            };
+            (result, counts)
+        });
+    }
+    (readability(), density())
+}
+
 fn keywords(main: &str, english: bool, persian: bool) -> Value {
     if !english && !persian {
         return not_measured(
@@ -1846,6 +1877,34 @@ mod unicode_tests {
                 .iter()
                 .any(|word| word["word"] == "می‌روم" && word["count"] == 75)
         );
+    }
+
+    #[test]
+    fn long_text_checks_preserve_evidence_and_order_with_a_worker_budget() {
+        for (lang, sentence) in [
+            (
+                "en",
+                "The web crawler visits each page and records the title. ",
+            ),
+            (
+                "fa",
+                "هر صفحه یک عنوان دارد. پیوندهای داخلی را بررسی می‌کنیم. ",
+            ),
+        ] {
+            let main = sentence.repeat(400);
+            let mut page =
+                Context::from_html("https://example.test/", &format!("<html lang={lang}>"));
+            let check = |ctx: &Context| text_checks(ctx, &main, lang == "en", lang == "fa");
+            let expected = check(&page);
+            assert_eq!(expected.0["ruleId"], "content-reading-level");
+            assert_eq!(expected.1["ruleId"], "content-keyword-stuffing");
+            page.capture_lease = Some(
+                crate::resource::MemoryBudget::reader()
+                    .acquire("test", 1)
+                    .unwrap(),
+            );
+            assert_eq!(check(&page), expected);
+        }
     }
 
     #[test]

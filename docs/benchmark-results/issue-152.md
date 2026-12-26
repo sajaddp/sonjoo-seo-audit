@@ -453,6 +453,57 @@ each workload, per-path rule statuses, score and unmeasured counts
 matched. Rendered trials also matched on link scores, ranking summaries
 and sitemap coverage after replacing the fixture's ephemeral origin.
 
+## Step 13 · Independent content checks
+
+For captured English and Persian samples of at least 16 KiB, readability
+and keyword density can run together. Only the immutable text and language
+flags go to a single scoped worker. The caller keeps the DOM, site state
+and result order. A second CPU and a stack reservation from the existing
+audit budget are required. Inline execution covers small inputs and
+unavailable resources. No worker outlives the pair of checks.
+
+[Content timings](evidence/issue-152-step-13-content.csv) measure the full
+27-result content category on a captured context. For each size, the
+optimized harness loads one loopback page with `collect_spooled_audit`,
+reads it with `page_at(0)` and calls `group2::run_filtered` for `content`.
+One warm-up and five batches of ten calls per process, in old/new/new/old
+order. The table gives median milliseconds per call over ten batches.
+Inputs use a single main paragraph repeating the following strings 20,
+200 or 800 times, with a trailing space and matching HTML language.
+
+- en — The web crawler discovers every linked page. A clear heading helps visitors find useful information.
+- fa — عنوان صفحه به خواننده کمک می‌کند. پیوندهای داخلی مسیر دسترسی به مطلب را نشان می‌دهند.
+
+| Language | HTML bytes | Step 10 ms | Step 13 ms | Time change |
+| --- | ---: | ---: | ---: | ---: |
+| en | 2,091 | 0.214 | 0.226 | +5.6% |
+| en | 20,271 | 1.383 | 1.226 | -11.3% |
+| en | 80,871 | 5.573 | 3.970 | -28.8% |
+| fa | 3,211 | 1.066 | 1.012 | -5.1% |
+| fa | 31,471 | 7.173 | 7.153 | -0.3% |
+| fa | 125,671 | 21.386 | 21.047 | -1.6% |
+
+All 27 outputs matched in order across builds. The largest English sample
+benefited most. The Persian differences were small relative to run-to-run
+variation. Short samples execute inline on both builds.
+
+For steps 13–15 the end-to-end workload is the rendered ten-page fixture
+with `site.layout["bodyBytes"] = 24576` before serving it, so the content
+worker can run. The release CLI uses the same 3/2 limits, saving, compressed
+JSON export and verification as above. Each comparison uses three pairs in
+old/new, new/old, old/new order. Compare only within a pair of builds.
+
+[Rendered trials](evidence/issue-152-step-13.csv)
+
+| Pages | Pairs | Step 10 s | Step 13 s | Time change | Peak tree MiB before / after | Requests before / after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 3 | 6.36 | 6.58 | +3.4% | 1,145 / 1,151 | 95 / 95 |
+
+The full audit median rose 3.4% while the median after the last browser
+sample fell from 0.545 to 0.515 s. These short runs do not establish an
+overall speedup. All six matched on per-path statuses, score, unmeasured
+count and requests, with successful SQLite and re-export checks.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
