@@ -1419,7 +1419,7 @@ fn near(ctx: &Context) -> Value {
             id,
             "Page has insufficient content for near-duplicate detection",
             json!({"url":ctx.url,"reason":"skipped"}),
-            "not-compared",
+            "could-not-verify",
         );
     }
     let build = || {

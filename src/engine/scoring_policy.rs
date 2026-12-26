@@ -322,7 +322,12 @@ impl Policy {
             Lab(good, poor) => evidence::lab(details, good, poor),
             OptionalSocial if details["found"] == false => NotApplicable,
             OptionalSocial => observed(),
-            ContentDuplication if reason == "not-compared" => NotApplicable,
+            ContentDuplication
+                if reason == "not-compared"
+                    || (reason == "could-not-verify" && details["reason"] == "skipped") =>
+            {
+                NotApplicable
+            }
             ContentDuplication => observed(),
             Viewport
                 if details["viewportFound"] == false
@@ -689,6 +694,18 @@ mod tests {
         ] {
             assert!(policy(id).is_none(), "{id}");
         }
+    }
+
+    #[test]
+    fn short_content_is_out_of_scope_but_a_comparison_limit_is_missing_evidence() {
+        let rule = policy("content-duplicate-near").unwrap();
+        let mut row = json!({
+            "status":"not-measured", "reason":"could-not-verify",
+            "details":{"url":"https://example.test/","reason":"skipped"}
+        });
+        assert_eq!(rule.observation(&row, scope(false)), NotApplicable);
+        row["details"].as_object_mut().unwrap().remove("reason");
+        assert_eq!(rule.observation(&row, scope(false)), Unmeasured);
     }
 
     #[test]
