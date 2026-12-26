@@ -2560,16 +2560,30 @@ fn canonical_redirect(c: &Context) -> Value {
     let same = norm(target.as_str()) == norm(response_url.as_str());
     let mut details =
         json!({"canonical":target.as_str(),"currentUrl":c.url.as_str(),"isSelfReferencing":same});
-    let Ok(page) = c.fetch_url(target.as_str()) else {
-        details["error"] = json!("network");
-        return not_measured(
-            ID,
-            "Could not verify canonical URL: network",
-            details,
-            "could-not-verify",
-        );
+    // A direct public GET already verified this exact canonical. The looser
+    // display comparison above folds path case and trailing slashes.
+    let (status, chain, final_url) = if target == c.url
+        && c.status == 200
+        && matches!(c.redirect_chain.as_slice(), [hop]
+            if hop["url"] == target.as_str() && hop["statusCode"] == 200)
+        && !c.private_response()
+        && c.header("vary").is_none()
+        && c.fetcher.network_evidence().is_none()
+    {
+        (c.status, Vec::new(), target)
+    } else {
+        let Ok(page) = c.fetch_url(target.as_str()) else {
+            details["error"] = json!("network");
+            return not_measured(
+                ID,
+                "Could not verify canonical URL: network",
+                details,
+                "could-not-verify",
+            );
+        };
+        (page.status, page.redirect_chain, page.url)
     };
-    let mut hops = page.redirect_chain.iter().filter_map(|hop| {
+    let mut hops = chain.iter().filter_map(|hop| {
         hop["statusCode"]
             .as_u64()
             .filter(|status| matches!(status, 301 | 302 | 303 | 307 | 308))
@@ -2577,20 +2591,20 @@ fn canonical_redirect(c: &Context) -> Value {
     let first_redirect = hops.next();
     let count = usize::from(first_redirect.is_some()) + hops.count();
     details["redirects"] = json!(count > 0);
-    details["statusCode"] = json!(first_redirect.unwrap_or(u64::from(page.status)));
+    details["statusCode"] = json!(first_redirect.unwrap_or(u64::from(status)));
     details["chainLength"] = json!(count);
     if count > 0 {
-        details["finalUrl"] = json!(page.url.as_str());
+        details["finalUrl"] = json!(final_url.as_str());
     }
-    if page.status >= 400 {
+    if status >= 400 {
         if count > 0 {
-            details["finalStatusCode"] = json!(page.status);
+            details["finalStatusCode"] = json!(status);
         }
         details["impact"] = json!("Canonical pointing to an error page");
         details["recommendation"] = json!("Update canonical to point to a valid URL");
         return fail(
             ID,
-            format!("Canonical URL returns HTTP {}", page.status),
+            format!("Canonical URL returns HTTP {}", status),
             details,
         );
     }
@@ -2604,7 +2618,7 @@ fn canonical_redirect(c: &Context) -> Value {
     }
     details["recommendation"] = json!(format!(
         "Update canonical to point directly to {}",
-        page.url
+        final_url
     ));
     let message = if count > 1 {
         format!("Canonical URL has {count}-redirect chain")

@@ -388,6 +388,32 @@ and re-export checks. All paired statuses by rule and path, scores and
 unmeasured counts matched. The 100-page pair ran once on a shared host.
 The live test also checks the missing-alt target and both JS and CSS evidence.
 
+## Step 9 · Direct canonical responses
+
+A self-canonical URL already has a measured destination when the
+original GET returned a single 200 hop for the exact URL. Use that
+observation for the redirect check. Keep the separate probe for
+redirects, missing evidence, network profiles, private or varying
+responses and distinct URLs (including path case and trailing slash).
+Markdown negotiation, browser requests and HEAD observations are
+separate evidence and still run.
+
+[Release trials](evidence/issue-152-step-9.csv) use the default limits.
+Each page in this fixture has a direct self-canonical.
+
+| Pages | Pairs | Step 8 s | Step 9 s | Time change | Peak tree MiB before / after | Requests before / after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 3 | 7.64 | 8.56 | +12.1% | 1,120 / 1,118 | 105 / 95 |
+| 100 | 1 | 58.53 | 58.38 | -0.3% | 1,124 / 1,123 | 915 / 815 |
+
+In [three further pairs](evidence/issue-152-step-9-latency.csv), the
+local handler waited 75 ms before every response. Median time at ten
+pages fell from 13.57 to 13.04 s, with 105 vs 95 requests. The repeatable
+benefit is fewer requests. Wall times varied, including a slower median
+without injected latency. All 14 runs preserved per-path rule statuses,
+scores and unmeasured counts within each workload. Browser coverage,
+SQLite integrity and re-export checks passed.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)

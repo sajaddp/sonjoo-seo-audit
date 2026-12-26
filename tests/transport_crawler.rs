@@ -3419,6 +3419,45 @@ fn product_alternatives_must_be_supported_and_cannot_borrow_a_foreign_offer() {
 }
 
 #[test]
+fn canonical_reuses_only_an_exact_direct_public_get() {
+    use sonjoo::{context::Context, rules::group1};
+
+    let site = Server::new(|req| {
+        let page = Response::html(format!("<link rel=canonical href='{}'>", req.path));
+        match req.path.as_str() {
+            "/private" => page.header("Cache-Control", "private"),
+            "/variant" => page.header("Vary", "Accept"),
+            "/case" => Response::html("<link rel=canonical href='/Case'>"),
+            "/Case" => Response::new(404, ""),
+            _ => page,
+        }
+    });
+    for path in ["/public", "/private", "/variant", "/case"] {
+        let f = fetcher(&site);
+        let page = f.fetch(&site.url(path)).unwrap();
+        let c = Context::from_page(page, f);
+        let results = group1::run_filtered(&c, &["crawl".into()]);
+        let rule = results
+            .iter()
+            .find(|r| r["ruleId"] == "crawl-canonical-redirect")
+            .unwrap();
+        assert_eq!(rule["details"]["chainLength"], 0);
+        assert_eq!(
+            rule["details"]["statusCode"],
+            if path == "/case" { 404 } else { 200 }
+        );
+        assert_eq!(
+            rule["status"],
+            if path == "/case" { "fail" } else { "pass" }
+        );
+    }
+    assert_eq!(site.count("/public"), 1);
+    assert_eq!(site.count("/private"), 2);
+    assert_eq!(site.count("/variant"), 2);
+    assert_eq!(site.count("/Case"), 1);
+}
+
+#[test]
 fn canonical_declarations_are_independent_of_http_redirects() {
     use serde_json::json;
     use sonjoo::{context::Context, rules::group1};
