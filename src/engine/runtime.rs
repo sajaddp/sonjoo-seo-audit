@@ -1997,6 +1997,14 @@ mod result_sink_tests {
         let mut bytes = Vec::new();
         crate::reports::write_spooled_audit(&staged, &mut bytes)?;
         let report: Value = serde_json::from_slice(&bytes)?;
+        let mut compressed = Vec::new();
+        crate::reports::write_gzip_json(&mut compressed, |out| {
+            crate::reports::write_spooled_audit_compact(&staged, out)
+        })?;
+        let decoded: Value =
+            serde_json::from_reader(flate2::read::GzDecoder::new(&compressed[..]))?;
+        assert!(decoded["reportSummary"].is_object());
+        assert_eq!(decoded, report);
         let rows = report["categoryResults"]
             .as_array()
             .unwrap()

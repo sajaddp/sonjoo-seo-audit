@@ -6,7 +6,8 @@ persistence and compressed JSON export. The browser was present for 575.53 s
 (94.3%). Start with the scheduling of rendered pages. Even eliminating the
 entire 34.85 s after the last browser sample would save only 5.7% here.
 
-See [the step 2 comparison](#step-2-comparison) for the updated scheduler.
+See [the step 2 comparison](#step-2-comparison) for the updated scheduler
+and the [final 1,000-page check](#final-1000-page-check) for the combined results.
 
 ## Baseline
 
@@ -203,6 +204,57 @@ All 11 trials retained the same path and rule statuses as step 2, passed
 SQLite checks and matched their saved exports. All 28 group 1 tests passed,
 including a local server test for private, rate-limited, redirected and
 soft 404 responses and isolation across origins.
+
+## Step 5 · Compressed JSON
+
+For new CLI audits and spooled dashboard downloads, the gzip writer
+now uses the existing compact JSON path and includes the public report
+summary. This avoids parsing each ordinary finding into a second JSON
+tree just to indent it. Indexed evidence still expands in observation
+order. Plain JSON, stored archives and atomic publication are unchanged.
+
+[Release trials](evidence/issue-152-step-5.csv) include three interleaved
+10-page pairs and one 100-page pair. A Linux inotify watcher timed creation
+of the temporary output file through rename to `audit.json.gz`. This
+interval includes compression and file sync. It excludes the earlier
+database transaction and can vary with scheduling. Each build used its
+own crawl, so timestamps, ports and timing data can differ.
+
+| Pages | Step 4 wall s | Step 5 wall s | Export ms, before / after | Gzip bytes, before / after |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 (median) | 7.17 | 7.56 | 21.52 / 10.66 | 160,304 / 110,365 |
+| 100 | 50.22 | 48.54 | 493.02 / 73.21 | 1,218,976 / 759,384 |
+
+The files shrank by 31% and 38% respectively. The end-to-end results were
+mixed. The browser alone took about two seconds less in the 100-page
+run. The export interval is a small fraction of total wall time.
+The 16 library tests and two CLI and transaction tests passed, including
+a comparison of decompressed and plain JSON with indexed evidence.
+Clippy passed for the library and CLI with warnings denied.
+
+### Final 1,000-page check
+
+One full run per build used the same rendered fixture and 402 selected
+rules. For the final large run the work directory was on tmpfs due to
+limited disk space, so persistence timings are not a controlled disk
+comparison. Do not interpret small timing differences as a speedup.
+
+| Metric | Before scheduling | Step 2 | Step 5 |
+| --- | ---: | ---: | ---: |
+| Wall seconds | 606.97 | 499.67 | 502.31 |
+| Browser window seconds | 569.92 | 465.21 | 474.30 |
+| Seconds after browser | 36.94 | 34.35 | 27.88 |
+| Requests | 10,014 | 10,014 | 9,015 |
+| Compressed JSON MiB | 11.29 | 11.31 | 6.74 |
+| CLI peak MiB | 85.82 | 91.33 | 89.16 |
+| Combined sampled peak MiB | 951.89 | 1,148.69 | 1,142.00 |
+
+The final run took 17.2% less time than the initial local build, with
+20.0% higher peak tree RSS. It took 0.5% longer than step 2. Chromium
+was present for 94.4% of the final run. All 1,000 pages rendered and the
+402,000 rule statuses by path matched the original build, including
+7,001 unmeasured results. The score remained 97. All nine step 5 trials
+passed SQLite integrity and direct versus saved JSON digest checks.
 
 ## Method and reproduction
 

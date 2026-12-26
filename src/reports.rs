@@ -25,8 +25,8 @@ mod terminal_tests;
 pub(crate) use html::archive::{
     ArchiveReadError, write as write_archived_html_report, write_spooled as write_spooled_html,
 };
-pub use spooled::write_spooled_audit;
 pub(crate) use spooled::write_spooled_audit_raw;
+pub use spooled::{write_spooled_audit, write_spooled_audit_compact};
 
 fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")

@@ -774,7 +774,10 @@ fn json_file_body(file: File, length: u64) -> (Body, Option<u64>) {
 
 fn retained_gzip_file(source: RetainedReport, store: &Store) -> Result<(File, u64)> {
     let file = report_file(|writer| {
-        reports::write_gzip_json(writer, |output| source.write_json(store, output))
+        reports::write_gzip_json(writer, |output| match &source {
+            RetainedReport::Spooled(report) => reports::write_spooled_audit_compact(report, output),
+            _ => source.write_json(store, output),
+        })
     })?;
     let length = file.metadata()?.len();
     Ok((file, length))
