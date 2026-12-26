@@ -265,7 +265,32 @@ fn actual_javascript_mobile_metrics_axe_and_coverage() {
         assert!(r.cwv[m].is_number(), "{m}: {}", r.cwv);
     }
     assert_eq!(r.cwv["inpSynthetic"], true);
-    assert!(r.probes["axe"]["violations"].is_array());
+    let axe = &r.probes["axe"];
+    let image = axe["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|issue| issue["id"] == "image-alt")
+        .expect("missing alt evidence");
+    assert_eq!(image["nodes"], 1);
+    assert_eq!(image["targets"], json!(["img"]));
+    assert!(
+        axe["passes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == "html-has-lang")
+    );
+    assert!(axe["incomplete"].is_array());
+    assert!(axe["inapplicable"].is_array());
+    assert!(
+        r.coverage.as_ref().unwrap()["css"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["url"].as_str().unwrap().ends_with("/style.css")
+                && a["totalBytes"].as_u64().unwrap() > 0)
+    );
     assert!(!r.probes["imageSizing"].as_array().unwrap().is_empty());
     assert!(
         r.coverage.as_ref().unwrap()["js"]

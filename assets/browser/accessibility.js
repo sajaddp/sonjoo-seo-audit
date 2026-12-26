@@ -1,4 +1,6 @@
 (async () => {
+  // The report keeps selectors and counts, never node markup.
+  axe.configure({ noHtml: true });
   const active = [];
   for (const { tags, ruleId } of axe.getRules()) {
     if (tags.every((tag) => tag !== 'experimental' && tag !== 'deprecated')) active.push(ruleId);

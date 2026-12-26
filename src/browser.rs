@@ -2240,6 +2240,26 @@ fn capture(
         if options.simulate_interaction && cwv.get("inp").is_some() {
             cwv["inpSynthetic"] = json!(true)
         }
+        // Measure page code through interaction, before V8 instruments axe
+        // or its DOM probes affect the page's CSS usage.
+        let coverage = if mobile || modified {
+            None
+        } else {
+            let final_url = c
+                .eval("location.href", false)?
+                .as_str()
+                .unwrap_or(url)
+                .to_string();
+            match collect_coverage(&mut c, &final_url) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    c.check()?;
+                    c.diagnostics["coverageError"] =
+                        json!(e.to_string().chars().take(500).collect::<String>());
+                    None
+                }
+            }
+        };
         let mut probes = json!({});
         if mobile {
             if !snapshot["layout"].is_null() {
@@ -2267,24 +2287,6 @@ fn capture(
                 }
             }
         }
-        let coverage = if mobile || modified {
-            None
-        } else {
-            let final_url = c
-                .eval("location.href", false)?
-                .as_str()
-                .unwrap_or(url)
-                .to_string();
-            match collect_coverage(&mut c, &final_url) {
-                Ok(v) => Some(v),
-                Err(e) => {
-                    c.check()?;
-                    c.diagnostics["coverageError"] =
-                        json!(e.to_string().chars().take(500).collect::<String>());
-                    None
-                }
-            }
-        };
         c.check()?;
         if let Some(set) = &fetcher.capture
             && !c.private_content

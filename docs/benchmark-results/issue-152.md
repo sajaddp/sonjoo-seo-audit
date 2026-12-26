@@ -362,6 +362,32 @@ Across 915 requests, at most two awaited a response even with four
 handlers active. The diagnostic run passed the report checks and is
 excluded from the timing comparison.
 
+## Step 8 · Browser coverage and accessibility
+
+Stop JavaScript and CSS usage tracking after page interaction and before
+injecting axe. This keeps the accessibility engine out of the page's
+coverage sample. Later activity during the accessibility scan falls
+outside that sample. Axe still runs the same rules and keeps selectors
+and node counts. It no longer generates unused HTML snippets.
+
+In two separate ten-page CDP traces the median WebSocket payload for
+`Profiler.takePreciseCoverage` fell from 416,244 to 17,494 bytes. The
+median interval until the next command fell from 50.71 to 5.69 ms.
+The axe evaluation to next command interval rose from 299.91 to 382.99 ms.
+These intervals include tracer and scheduling overhead. They do not
+establish a faster axe run. [Untraced release trials](evidence/issue-152-step-8.csv)
+used the default 3/2 limits, alternating build order at ten pages.
+
+| Pages | Pairs | Step 7 s | Step 8 s | Time change | Peak tree MiB before / after | Requests before / after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 3 | 7.53 | 7.21 | -4.2% | 1,133 / 1,113 | 105 / 105 |
+| 100 | 1 | 64.75 | 55.67 | -14.0% | 1,149 / 1,128 | 915 / 915 |
+
+All eight timed runs and two trace runs passed SQLite, browser coverage
+and re-export checks. All paired statuses by rule and path, scores and
+unmeasured counts matched. The 100-page pair ran once on a shared host.
+The live test also checks the missing-alt target and both JS and CSS evidence.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
