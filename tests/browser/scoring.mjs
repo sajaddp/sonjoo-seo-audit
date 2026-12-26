@@ -119,6 +119,10 @@ try {
     await page.goto(`${base}${retained}#finding-${id}`);
     await main.locator(`#finding-${id}`).waitFor();
     const inapplicable = ['eeat-trust-signals', 'geo-pay-per-crawl'].includes(id);
+    if (inapplicable) {
+      await exact(evidence.locator('.report-issue-meta .report-chip'), 'Not applicable').waitFor();
+      await exact(evidence.getByRole('list', { name: 'Page evidence' }), 'Not applicable').waitFor();
+    }
     await exact(evidence, inapplicable ? 'Does not apply to the page' : 'Advisory').first().waitFor();
     assert.equal(await evidence.getByRole('heading', { name: 'Suggested fix' }).count(), 0);
     assert.doesNotMatch(await evidence.innerText(), /AI systems struggle|estimated points/i);
@@ -135,6 +139,8 @@ try {
   assert.equal(result.overallScore, null);
   assert.equal(result.run.scoringVersion, 11);
   assert.equal(result.ruleCoverage.measuredResults, 0);
+  assert.equal(result.ruleCoverage.notApplicableResults, 2);
+  assert.equal(result.ruleCoverage.notMeasuredResults, 0);
   assert.equal(result.reportSummary.fixQueue.length, 0);
   assert.deepEqual(result.categoryResults.map(({ categoryId }) => categoryId).sort(), ['eeat', 'geo']);
   for (const category of result.categoryResults) {
@@ -242,16 +248,36 @@ try {
   await page.route(base + '/api' + scored + '/result', route => route.fulfill({ json: {
     ...scoredReport, result: {
       ...scoredResult, overallScore: 81, overallScoreExact: 81, scoreHeadlineAvailable: true,
+      categoryResults: [{ ...scoredResult.categoryResults[0], results: [
+        { ruleId: 'core-title-present', status: 'not-measured', scoringRole: 'unmeasured',
+          reason: 'could-not-verify', message: 'Page content unavailable' },
+        { ruleId: 'core-title-unique', status: 'not-measured', scoringRole: 'not-applicable', reason: 'needs-crawl' },
+        { ruleId: 'core-description-present', status: 'not-measured', scoringRole: 'unknown-applicability' },
+      ] }],
       scoreReliability: { ...scoredResult.scoreReliability, lowerBound: 69.859, upperBound: 92.18 },
     },
   } }), { times: 1 });
   await page.reload();
   await reportHeading();
   await exact(snapshot, '69.85 / 100').waitFor();
-  await exact(snapshot, 'Estimated range 69.85–92.18 / 100.').waitFor();
+  const range = exact(snapshot, 'Estimated range 69.85–92.18 / 100.');
+  assert.equal(await range.isVisible(), false);
+  await exact(snapshot, 'Score details').press('Enter');
+  await range.waitFor();
   assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range|Provisional/);
   assert.equal(await snapshot.getByRole('meter').count(), 0);
   await main.getByText(/The summary shows the minimum score supported by this audit/).waitFor();
+  await snapshot.getByRole('link', { name: 'Not measured (1)' }).click();
+  const statusFilter = main.getByRole('combobox', { name: 'Status', exact: true });
+  await statusFilter.waitFor();
+  assert.equal(await statusFilter.inputValue(), 'not-measured');
+  const results = main.locator('#report-findings .report-issue-row');
+  for (const [status, label] of [['not-measured', 'Not measured'], ['not-applicable', 'Not applicable'],
+    ['unknown-applicability', 'Unknown applicability']]) {
+    await statusFilter.selectOption(status);
+    await exact(results, label).waitFor();
+    assert.equal(await results.count(), 1);
+  }
   await page.goto(base + scored + '#crawl-explorer');
   await main.getByText(/The Pages view requires a crawl with a URL inventory/).waitFor();
   await main.getByRole('link', { name: 'Choose another audit' }).waitFor();
@@ -269,6 +295,12 @@ try {
   await page.goto(base);
   await exact(main.locator('.overview-reports'), '69.85 / 100').waitFor();
   await exact(main.locator('.overview-reports'), '69.85 / 100 minimum').waitFor();
+  await page.evaluate(() => localStorage.setItem('sonjoo-language', 'fa'));
+  await page.reload();
+  const minimum = exact(main.locator('.overview-reports'), '69.85 / 100 حداقل');
+  await minimum.waitFor();
+  assert.equal(await minimum.locator('bdi').getAttribute('dir'), 'ltr');
+  await page.evaluate(() => localStorage.removeItem('sonjoo-language'));
   await page.unroute(base + recentPath);
 
   const narrowAudit = await audit(labels, 'geo-semantic-html\ngeo-pay-per-crawl');

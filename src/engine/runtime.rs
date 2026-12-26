@@ -1363,6 +1363,14 @@ fn analyze_contexts_with_rows(
                 {
                     page_records.set("images", page.url.as_str(), &urls)?;
                 }
+                if opts.crawl && rule.id == "content-duplicate-exact"
+                    && let Some(key) = page.comparable_text.take() {
+                    page_records.set("comparison", page.url.as_str(), &json!(hex::encode(key)))?;
+                }
+                if opts.crawl && rule.id == "content-duplicate-near"
+                    && let Some(peer) = row["details"]["mostSimilarUrl"].as_str() {
+                    page_records.set("similar", page.url.as_str(), &json!(peer))?;
+                }
                 scoring.record(rule, row, page_applicable);
             }
             scoring.end_page()?;
@@ -1739,6 +1747,7 @@ fn analyze_contexts_with_rows(
     } else {
         pages.with_context(0, |page| {
             result["page"] = snapshot(page);
+            crate::explorer::single_metadata(page, &mut result["page"]);
             result["page"]["responseStatus"] = json!(page.status);
             result["page"]["documentUrl"] = json!(page.document_url());
             if let Some(fields) = extracted.take() {

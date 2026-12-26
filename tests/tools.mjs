@@ -1,3 +1,4 @@
+import './report-planning.mjs';
 import assert from 'node:assert/strict';
 import * as tools from '../ui/workbench/tools.js';
 const source = 'https://example.org/?q=a%26b&q=c&utm_medium=x#test';

@@ -1,11 +1,12 @@
-export const classificationLabels = { issue: 'Issue', warning: 'Warning', opportunity: 'Opportunity' };
+import { language, translated, t } from './locale.js';
+export const classificationLabels = { issue: t('Issue'), warning: t('Warning'), opportunity: t('Opportunity') };
 
 export async function api(path, options) {
   const response = await fetch(path, { cache: 'no-store', ...options });
   if (response.status === 204) return null;
   const data = await response.json();
   if (response.ok) return data;
-  const error = new Error(data.error?.message ?? `Request failed (HTTP ${response.status}).`);
+  const error = new Error(t(data.error?.message) ?? t('Request failed') + ' (HTTP ' + response.status + ').');
   error.status = response.status;
   error.code = data.error?.code;
   error.details = data.error?.details;
@@ -36,16 +37,16 @@ export function el(tag, attributes = {}, ...children) {
 export async function startAudit(body, endpoint = '/api/runs') {
   const { temporaryRunId } = await api('/api/runs/current');
   if (temporaryRunId) {
-    const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel');
+    const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, t('Cancel'));
     const dialog = el('dialog', { class: 'panel deletion-dialog',
       'aria-labelledby': 'replace-title', 'aria-describedby': 'replace-description' },
       el('div', { class: 'stack' },
-        el('h2', { id: 'replace-title' }, 'Replace the unsaved report?'),
-        el('p', { id: 'replace-description' }, 'Starting this audit will replace your temporary report. Save or export it first if you need a copy.'),
+        el('h2', { id: 'replace-title' }, t('Replace the unsaved report?')),
+        el('p', { id: 'replace-description' }, t('Starting this audit will replace your temporary report. Save or export it first if you need a copy.')),
         el('a', { href: reportHref(temporaryRunId, true), target: '_blank', rel: 'noopener', onclick: () => dialog.close() },
-          'Review or export report in a new tab'),
+          t('Review or export report in a new tab')),
         el('div', { class: 'row deletion-dialog-actions' }, cancel,
-          el('button', { type: 'button', class: 'danger', onclick: () => dialog.close('replace') }, 'Replace and run'))));
+          el('button', { type: 'button', class: 'danger', onclick: () => dialog.close('replace') }, t('Replace and run')))));
     document.querySelector('main').append(dialog);
     dialog.showModal();
     cancel.focus();
@@ -59,25 +60,25 @@ export async function startAudit(body, endpoint = '/api/runs') {
 }
 
 export function confirmDeletion(title, description, label, action) {
-  const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel');
+  const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, t('Cancel'));
   const confirm = el('button', { type: 'button', class: 'danger' }, label);
   const error = el('p', { class: 'deletion-error', role: 'alert' });
   const dialog = el('dialog', { class: 'panel deletion-dialog',
     'aria-labelledby': 'delete-title', 'aria-describedby': 'delete-description' },
     el('div', { class: 'stack' }, el('h2', { id: 'delete-title' }, title),
-      el('p', { id: 'delete-description' }, description + ' This cannot be undone.'),
+      el('p', { id: 'delete-description' }, description + t(' This cannot be undone.')),
       error, el('div', { class: 'row deletion-dialog-actions' }, cancel, confirm)));
   dialog.onclose = () => dialog.remove();
   dialog.oncancel = event => { if (confirm.disabled) event.preventDefault(); };
   confirm.onclick = async () => {
     confirm.disabled = cancel.disabled = true;
-    confirm.textContent = 'Deleting…';
+    confirm.textContent = t('Deleting…');
     error.textContent = '';
     try {
       await action();
       dialog.close();
     } catch (failure) {
-      error.textContent = failure.message || 'Could not delete the data. Try again.';
+      error.textContent = failure.message || t('Could not delete the data. Try again.');
       confirm.disabled = cancel.disabled = false;
       confirm.textContent = label;
       cancel.focus();
@@ -100,6 +101,7 @@ const iconPaths = {
   sites: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2c3 3 4 6 4 10s-1 7-4 10c-3-3-4-6-4-10s1-7 4-10z',
   logs: 'M3 4h18v16H3z M7 15v-3 M12 15V8 M17 15v-5',
   reports: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
+  link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19',
   schedule: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 14h2 M8 17h3',
   activity: 'M2 12h4l3-7 4 14 3-7h6',
   settings: 'M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2 M11 4h4v4h-4z M7 10h4v4H7z M14 16h4v4h-4z',
@@ -125,6 +127,7 @@ const iconPaths = {
 
 export function icon(name, size = 20) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  if (name === 'arrow' || name === 'chevron' || name === 'panel') svg.classList.add('directional-icon');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', size);
   svg.setAttribute('height', size);
@@ -158,7 +161,7 @@ export function emptyState(title, message, action) {
   return el('div', { class: 'empty-state' }, el('h2', {}, title), message && el('p', {}, message), action);
 }
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const dateFormat = new Intl.DateTimeFormat(translated ? language : undefined, { calendar: 'gregory', dateStyle: 'medium', timeStyle: 'short' });
 export function formatDate(value) {
   return value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : '—';
 }
@@ -170,7 +173,7 @@ export function auditStamp(auditId, value) {
 }
 
 export function scoringModelLabel(version) {
-  return Number.isInteger(version) && version > 0 ? `Scoring model v${version}` : 'Scoring model unrecorded';
+  return Number.isInteger(version) && version > 0 ? t('Scoring model') + ' v' + version : 'Scoring model unrecorded';
 }
 
 export function scoreHeadlineWithheld(report) {
@@ -244,9 +247,9 @@ export function repairName(fix) {
   return issueAction(fix) || fix.ruleName || fix.ruleId;
 }
 
-const countFormat = new Intl.NumberFormat();
+const countFormat = new Intl.NumberFormat(translated ? language : undefined);
 export const counted = (count, label) => Number.isFinite(count)
-  ? `${countFormat.format(count)} ${label}${count === 1 ? '' : 's'}` : 'Count unavailable';
+  ? `${countFormat.format(count)} ${t(label)}${translated || count === 1 ? '' : 's'}` : t('Count unavailable');
 
 export function sharedTarget(fix) {
   const cause = fix?.sharedCause;
@@ -258,16 +261,17 @@ export function destinationCounts(fix) {
     ? { observed: 1, sampled: false } : fix.brokenDestinations;
 }
 
-export function affectedReach(fix) {
+export function affectedReach(fix, formatCount = counted) {
+  const label = formatCount === counted ? t : text => text;
   if (fix.targetScope === 'site') {
-    const affected = fix.affectedUrls == null ? 'Affected targets unknown' : counted(fix.affectedUrls, 'affected target');
-    const checked = fix.checkedUrls == null ? 'URLs checked unknown' : counted(fix.checkedUrls, 'URL') + ' checked';
-    return `Site-wide · ${affected} · ${checked}`;
+    const affected = fix.affectedUrls == null ? label('Affected targets unknown') : formatCount(fix.affectedUrls, 'affected target');
+    const checked = fix.checkedUrls == null ? label('URLs checked unknown') : formatCount(fix.checkedUrls, 'URL') + label(' checked');
+    return `${label('Site-wide')} · ${affected} · ${checked}`;
   }
   const destinations = destinationCounts(fix);
-  const pages = counted(fix.affectedUrls, sharedTarget(fix) || destinations ? 'referring page' : 'observed URL');
+  const pages = formatCount(fix.affectedUrls, sharedTarget(fix) || destinations ? 'referring page' : 'observed URL');
   if (!destinations) return pages;
-  return counted(destinations.observed, 'broken destination') + (destinations.sampled ? ' in sample' : '') + ' · ' + pages;
+  return formatCount(destinations.observed, 'broken destination') + (destinations.sampled ? label(' in sample') : '') + ' · ' + pages;
 }
 
 export function sharedDestination(fix) {
@@ -279,26 +283,26 @@ export function sharedDestination(fix) {
     el('span', { title: value }, icon('reports', 15), el('bdi', {}, path(value)))));
   return el('div', { class: 'link-map' }, sources,
     el('div', { class: 'link-target', title: cause.url },
-      el('strong', {}, cause.finalUrl ? 'Redirect' : 'HTTP ' + cause.statusCode), el('bdi', {}, path(cause.url))),
+      el('strong', {}, cause.finalUrl ? t('Redirect') : 'HTTP ' + cause.statusCode), el('bdi', {}, path(cause.url))),
     el('small', { class: 'muted' }, affectedReach(fix)));
 }
 
 export function boundLabel(report, bounds) {
-  if (scoreHeadlineWithheld(report) || bounds.uninformative) return 'Insufficient evidence';
-  return provisionalScore(report) ? 'Provisional' : 'Score unavailable';
+  if (scoreHeadlineWithheld(report) || bounds.uninformative) return t('Insufficient evidence');
+  return provisionalScore(report) ? t('Provisional') : t('Score unavailable');
 }
 
 export function historyScoreNote(report, compact = false) {
   const bounds = conservativeScoreBounds(report);
   const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
-  if (insufficient) return 'Insufficient evidence';
+  if (insufficient) return t('Insufficient evidence');
   if (bounds) {
     if (compact) return provisionalScore(report)
-      ? el('span', {}, el('span', {}, `${bounds.lower} / 100`), ' minimum')
+      ? el('span', {}, el('bdi', { dir: 'ltr' }, `${bounds.lower} / 100`), t(' minimum'))
       : boundLabel(report, bounds);
-    return `${boundLabel(report, bounds)} · Conservative lower bound ${bounds.lower} / 100`;
+    return `${boundLabel(report, bounds)} · ${t('Conservative lower bound')} ${bounds.lower} / 100`;
   }
-  if (provisionalScore(report)) return 'Insufficient evidence';
+  if (provisionalScore(report)) return t('Insufficient evidence');
   return null;
 }
 
@@ -325,11 +329,11 @@ export function safeAddress(value) {
 }
 
 export const crawlReachability = {
-  reachable: 'Observed path from the starting URL',
-  'unreachable-linked': 'Linked, but no observed path from the starting URL',
-  'orphan-candidate': 'Orphan candidate',
-  excluded: 'Excluded from crawl or indexing',
-  unknown: 'Unknown from this audit',
+  reachable: t('Observed path from the starting URL'),
+  'unreachable-linked': t('Linked, but no observed path from the starting URL'),
+  'orphan-candidate': t('Orphan candidate'),
+  excluded: t('Excluded from crawl or indexing'),
+  unknown: t('Unknown from this audit'),
 };
 
 export function recordedCrawlDepth(row) {
@@ -369,7 +373,7 @@ export function urlDetailRoute(fragment) {
 }
 
 export function table(labels, rows, { label } = {}) {
-  return el('div', { class: 'table-scroll', role: label ? 'region' : null, 'aria-label': label, tabindex: label ? 0 : null },
+  return el('div', { class: 'table-scroll', 'data-scroll-hint': t('Scroll for more columns →'), role: label ? 'region' : null, 'aria-label': label, tabindex: label ? 0 : null },
     el('table', {}, el('thead', {}, el('tr', {}, labels.map((name) => el('th', { scope: 'col' }, name)))),
       el('tbody', {}, rows.map((row) => el('tr', {}, row.map((field) => el('td', {}, field ?? '—')))))));
 }
@@ -394,18 +398,18 @@ export function savedSegments(key) {
 }
 
 export const indexabilityNames = {
-  indexable: 'Indexable',
+  indexable: t('Indexable'),
   noindex: 'Noindex',
-  'robots-blocked': 'Blocked by robots.txt',
-  'canonical-elsewhere': 'Canonical elsewhere',
-  redirect: 'Redirect',
-  'redirect-loop': 'Redirect loop',
-  'http-status': 'HTTP status',
-  'non-html': 'Non-HTML or empty',
-  'not-fetched': 'Not fetched',
+  'robots-blocked': t('Blocked by robots.txt'),
+  'canonical-elsewhere': t('Canonical elsewhere'),
+  redirect: t('Redirect'),
+  'redirect-loop': t('Redirect loop'),
+  'http-status': t('HTTP status'),
+  'non-html': t('Non-HTML or empty'),
+  'not-fetched': t('Not fetched'),
 };
 
-export const statusClasses = { '1xx': '1xx Informational', '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: 'No page crawl status' };
+export const statusClasses = { '1xx': t('1xx Informational'), '2xx': t('2xx Success'), '3xx': t('3xx Redirect'), '4xx': t('4xx Client error'), '5xx': t('5xx Server error'), none: t('No page crawl status') };
 
 export function chartPoints(history) {
   return latestModelHistory(history).filter(point => !historyScoreNote(point)
@@ -420,9 +424,11 @@ export function scoreChart(points) {
     for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
     return element;
   };
-  const description = points.map(point => formatDate(point.date) + ' · ' + point.score).join(', ');
+  const captions = points.map(point => t('{date} · {score} / 100', {
+    date: formatDate(point.date), score: point.score,
+  }));
   const axis = draw('svg', { viewBox: '0 0 640 160', role: 'img', preserveAspectRatio: 'none',
-    'aria-label': 'Audit score over time on a scale from 0 to 100. ' + description });
+    'aria-label': t('Audit score over time on a scale from 0 to 100. {points}', { points: captions.join(' · ') }) });
   const span = 626;
   const firstTime = Date.parse(points[0].date);
   const duration = Date.parse(points.at(-1).date) - firstTime;
@@ -440,15 +446,15 @@ export function scoreChart(points) {
   coordinates.forEach(({ x, y }, i) => {
     const point = draw('circle', { cx: x, cy: y, r: coordinates.length > 40 ? 2 : 4, class: 'lib-chart-point' });
     const label = draw('title', {});
-    label.textContent = formatDate(points[i].date) + ' · ' + points[i].score + ' / 100';
+    label.textContent = captions[i];
     point.append(label);
     axis.append(point);
   });
   const labels = el('div', { class: 'lib-chart-labels', 'aria-hidden': 'true' }, el('span', {}, '100'), el('span', {}, '50'), el('span', {}, '0'));
-  const times = el('div', { class: 'lib-chart-times' }, el('span', {}, formatDate(points[0].date)),
-    points.length > 1 && el('span', {}, formatDate(points.at(-1).date)));
-  view.append(el('div', { class: 'lib-chart-axes' }, labels, axis), times,
+  const times = el('div', { class: 'lib-chart-times', dir: 'ltr' }, el('span', { dir: 'auto' }, formatDate(points[0].date)),
+    points.length > 1 && el('span', { dir: 'auto' }, formatDate(points.at(-1).date)));
+  view.append(el('div', { class: 'lib-chart-axes', dir: 'ltr' }, labels, axis), times,
     points.length > 1 && el('p', { class: 'muted lib-meta' },
-      'Each point is a saved audit. Check scope and measurement settings before comparing scores.'));
+      t('Each point is a saved audit. Check scope and measurement settings before comparing scores.')));
   return view;
 }

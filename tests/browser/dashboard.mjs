@@ -25,6 +25,7 @@ try {
   const routes = [
     ['/', 'Audit overview'], ['/run', 'New audit'], ['/sites', 'Sites'], ['/history', 'Reports'],
     ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/logs', 'Log analysis'], ['/tools', 'SEO tools'], ['/settings', 'Settings'], [report, 'Audit report'],
+    ['/tools/utm', 'UTM link builder'], ['/tools/draft', 'Draft content analysis'], ['/tools/keyword-gaps', 'Competitor keyword gaps'],
     ['/runs/2026-01-01-404404', 'Report unavailable'], ['/donate', 'Support Sonjoo'], ['/license', 'MIT License'],
   ];
 
@@ -44,7 +45,19 @@ try {
   }
 
   await page.goto(base + '/tools');
-  await page.getByText('Competitor keyword gaps', {exact:true}).click();
+  await page.getByRole('main').getByRole('link', { name: 'UTM link builder' }).waitFor();
+  assert.equal(await page.locator('main input, main textarea, main select').count(), 0);
+  await page.getByRole('link', { name: 'UTM link builder' }).click();
+  await page.waitForURL(base + '/tools/utm');
+  await page.getByLabel('Destination', { exact: true }).fill('https://example.org/');
+  await page.getByLabel('Source', { exact: true }).fill('newsletter');
+  await page.getByLabel('Medium', { exact: true }).fill('email');
+  await page.getByLabel('Campaign name').fill('spring');
+  assert.equal(await page.getByLabel('Campaign URL').inputValue(), 'https://example.org/?utm_source=newsletter&utm_medium=email&utm_campaign=spring');
+  assert.equal(await page.locator('#sidebar a[href="/tools"]').getAttribute('aria-current'), 'location');
+  await page.getByRole('main').getByRole('link', { name: 'SEO tools' }).click();
+  await page.getByRole('link', { name: 'Competitor keyword gaps' }).click();
+  await page.waitForURL(base + '/tools/keyword-gaps');
   await page.getByLabel('Reference domain').fill('example.org');
   await page.getByLabel('Competitors (comma separated)').fill('example.net');
   await page.getByLabel('Ranking observations').setInputFiles({
@@ -83,7 +96,7 @@ try {
   await page.getByRole('button',{name:'Save target'}).click();
   await page.getByText('Saved locally.', {exact:true}).nth(1).waitFor();
   await page.reload();
-  await page.getByText('UTM link builder').waitFor();
+  await page.getByRole('heading', { name: 'Competitor keyword gaps', level: 1 }).waitFor();
   await mountNotes();
   await page.getByText('Manual review', {exact:true}).click();
   await page.getByText(/Normal · Review landing page/).click();
@@ -428,6 +441,92 @@ try {
   await themeToggle.click();
   await page.locator('.appearance label:has(input[value="system"])').click();
   await anotherTab.waitForFunction(() => document.querySelector('#settings-theme').value === 'system');
+  // The interface preference survives navigation without changing report data.
+  const language = anotherTab.locator('#settings-language');
+  const catalog = await (await anotherTab.request.get(base + '/workbench/locales.json')).json();
+  const usesVazirmatn = () => anotherTab.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some(font => font.family === 'Vazirmatn' && font.status === 'loaded')
+      && ['body', 'main h1', '#settings-language'].every(selector =>
+        getComputedStyle(document.querySelector(selector)).fontFamily.startsWith('Vazirmatn'));
+  });
+  assert(await usesVazirmatn(), 'en');
+  assert.equal(await language.inputValue(), 'en');
+  assert.deepEqual(await language.locator('option').allTextContents(), ['English', 'فارسی', 'العربية', '简体中文', 'Русский', 'Türkçe']);
+  const placeholders = text => (text.match(/\{\w+\}/g) ?? []).sort();
+  for (const [key, translations] of Object.entries(catalog.messages)) {
+    for (const code of Object.keys(catalog.languages)) {
+      if (code === catalog.default) continue;
+      assert(translations[code]?.trim(), code + ' missing ' + key);
+      assert.deepEqual(placeholders(translations[code]), placeholders(key), code + ' placeholders in ' + key);
+    }
+  }
+  await anotherTab.route('**/api/domains/*/trend?limit=8', route => route.fulfill({ json: [
+    { date: '2026-01-01T12:00:00Z', score: 71.5 }, { date: '2026-01-02T12:00:00Z', score: 82.25 },
+  ] }));
+  async function checkScoreHistory(code, dir) {
+    await anotherTab.goto(base);
+    const chart = anotherTab.locator('.health-plot');
+    const title = await chart.locator('h3').textContent();
+    const domain = await anotherTab.locator('.health-identity h2').textContent();
+    const name = dir === 'rtl' ? '\u2066' + domain + '\u2069' : domain;
+    const message = key => catalog.messages[key][code] ?? key;
+    assert.equal(title, message('{domain} · {count} scored audits').replace('{domain}', name).replace('{count}', '2'));
+    const one = await anotherTab.evaluate(async domain =>
+      (await import('/workbench/home.js')).scoreHistoryTitle(domain, 1), domain);
+    assert.equal(one, message('{domain} · {count} scored audit').replace('{domain}', name).replace('{count}', '1'));
+    assert.equal(await chart.locator('p').textContent(),
+      message('Each point is a saved audit. Check scope and measurement settings before comparing scores.'));
+    const captions = await chart.locator('circle title').allTextContents();
+    assert(captions[0].includes('71.5') && captions[1].includes('82.25'));
+    assert.equal(await chart.getByRole('img').getAttribute('aria-label'),
+      message('Audit score over time on a scale from 0 to 100. {points}').replace('{points}', captions.join(' · ')));
+    assert.equal(await chart.locator('.lib-chart-times').getAttribute('dir'), 'ltr');
+    assert.deepEqual(await chart.locator('.lib-chart-times span').evaluateAll(labels =>
+      labels.map(label => getComputedStyle(label).direction)), [dir, dir]);
+  }
+  for (const [code, dir, heading] of [
+    ['ar', 'rtl', 'الإعدادات'], ['zh-CN', 'ltr', '设置'], ['ru', 'ltr', 'Настройки'], ['tr', 'ltr', 'Ayarlar'],
+    ['fa', 'rtl', 'تنظیمات'],
+  ]) {
+    await language.selectOption(code);
+    await anotherTab.getByRole('heading', { name: heading, exact: true }).waitFor();
+    assert.equal(await language.inputValue(), code);
+    assert.equal(await anotherTab.locator('html').getAttribute('lang'), code);
+    assert.equal(await anotherTab.locator('html').getAttribute('dir'), dir);
+    assert(await usesVazirmatn(), code);
+    await checkScoreHistory(code, dir);
+    const horizontalSign = selector => anotherTab.locator(selector).evaluate(svg => Math.sign(svg.getScreenCTM().a));
+    const forward = dir === 'rtl' ? -1 : 1;
+    assert.equal(await horizontalSign('.health-current .button svg'), forward, code + ' report arrow');
+    assert.equal(await horizontalSign('.path-separator svg'), forward, code + ' breadcrumb');
+    assert.equal(await horizontalSign('[aria-controls="project-picker"] svg'), 1, code + ' dropdown');
+    await anotherTab.goto(base + '/settings');
+  }
+  await anotherTab.setViewportSize({ width: 390, height: 844 });
+  await anotherTab.locator('.appearance summary').click();
+  const themeBounds = await anotherTab.locator('.appearance fieldset').boundingBox();
+  assert(themeBounds.x >= 0 && themeBounds.x + themeBounds.width <= 390, 'RTL theme choices fit on screen');
+  await anotherTab.goto(base + '/run');
+  await anotherTab.locator('#audit-address').fill('');
+  await anotherTab.locator('#run-audit').click();
+  await anotherTab.locator('#audit-input-error').getByText(/نشانی HTTP یا HTTPS/).waitFor();
+  assert.equal(await anotherTab.locator('#audit-address').evaluate(input => getComputedStyle(input).direction), 'ltr');
+  await anotherTab.setViewportSize({ width: 1280, height: 900 });
+  await anotherTab.goto(base + report);
+  await anotherTab.getByText('خروجی گزارش', { exact: true }).first().waitFor();
+  assert.equal(await anotherTab.locator('html').getAttribute('dir'), 'rtl');
+  assert.equal(await anotherTab.locator('a[href="/settings"]').first().textContent().then(s => s.trim()), 'تنظیمات');
+  await anotherTab.goto(base + '/settings');
+  assert.equal(await language.inputValue(), 'fa');
+  await language.selectOption('en');
+  await anotherTab.locator('html[lang=en][dir=ltr] #settings-theme').waitFor();
+  await anotherTab.evaluate(() => localStorage.setItem('sonjoo-language', 'unknown'));
+  await anotherTab.reload();
+  await anotherTab.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+  assert.equal(await language.inputValue(), 'en');
+  await checkScoreHistory('en', 'ltr');
+  await anotherTab.evaluate(() => localStorage.removeItem('sonjoo-language'));
   await anotherTab.close();
 
   for (const scheme of ['light', 'dark']) {

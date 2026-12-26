@@ -368,6 +368,7 @@ pub(super) struct AuditScore {
     browser_requested: bool,
     mobile_requested: bool,
     crawl_requested: bool,
+    multi_page_requested: bool,
     rendered_title_selected: bool,
     rendered_description_selected: bool,
     rendered_heading_selected: bool,
@@ -416,6 +417,7 @@ impl AuditScore {
             browser_requested: options.measure_cwv,
             mobile_requested: options.measure_cwv && options.mobile,
             crawl_requested: options.crawl,
+            multi_page_requested: options.crawl && options.max_pages != 1,
             rendered_title_selected: options.measure_cwv && selected.contains("js-rendered-title"),
             rendered_description_selected: options.measure_cwv
                 && selected.contains("js-rendered-description"),
@@ -514,6 +516,13 @@ impl AuditScore {
                     && !(matches!(rule.id, "perf-asset-cache-policy" | "perf-asset-compression")
                         && matches!(row["status"].as_str(), Some("warn" | "fail"))))
             {
+                if row["reason"].is_null() {
+                    row["reason"] = json!(if page.render_blocked {
+                        "resources-blocked"
+                    } else {
+                        "render-unverified"
+                    });
+                }
                 Observation::Unmeasured
             } else {
                 policy.observation(
@@ -522,7 +531,7 @@ impl AuditScore {
                         search_representation: page.search_representation,
                         browser_requested: self.browser_requested,
                         mobile_requested: self.mobile_requested,
-                        crawl_requested: self.crawl_requested,
+                        crawl_requested: self.multi_page_requested,
                         rendered_title_selected: page.rendered
                             && !page.render_blocked
                             && self.rendered_title_selected,
@@ -1377,6 +1386,45 @@ mod tests {
             );
             let score = scoring.category_report("redirect", None)["score"].clone();
             assert_eq!(score, if intended { Value::Null } else { json!(0) });
+        }
+    }
+
+    #[test]
+    fn blocked_render_explains_why_a_raw_pass_cannot_score() {
+        let rule = crate::engine::rule_definition("perf-asset-compression").unwrap();
+        let options = AuditOptions {
+            measure_cwv: true,
+            ..AuditOptions::default()
+        };
+        let url = "https://example.test/";
+        let mut context = Context::from_html(url, "<h1>Home</h1>");
+        context.render_diagnostics = Some(json!({"blockedRequestCount":1}));
+        let mut scoring = AuditScore::new(&[rule], &options, url.into());
+        let page = scoring.page(&context, &options, true, false);
+        let mut row = json!({"status":"pass","details":{"assetCount":1}});
+        scoring.record(rule, &mut row, page);
+        assert_eq!(row["scoringRole"], "unmeasured");
+        assert_eq!(row["reason"], "resources-blocked");
+        assert!(row["score"].is_null());
+    }
+
+    #[test]
+    fn single_page_budget_excludes_cross_page_checks_but_missing_peers_still_matter() {
+        let rule = crate::engine::rule_definition("schema-entity-conflict").unwrap();
+        let url = "https://example.test/";
+        let context = Context::from_html(url, "<h1>Home</h1>");
+        for (max_pages, expected) in [(1, "not-applicable"), (2, "unmeasured")] {
+            let options = AuditOptions {
+                crawl: true,
+                max_pages,
+                ..AuditOptions::default()
+            };
+            let mut scoring = AuditScore::new(&[rule], &options, url.into());
+            let page = scoring.page(&context, &options, false, false);
+            let mut row = json!({"status":"not-measured","reason":"needs-crawl","details":{}});
+            scoring.record(rule, &mut row, page);
+            assert_eq!(row["scoringRole"], expected);
+            assert!(row["score"].is_null());
         }
     }
 

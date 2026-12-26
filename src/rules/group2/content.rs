@@ -1217,6 +1217,16 @@ fn cross_page(ctx: &Context, desc: &str, h1: &str, body: &str) -> Vec<Value> {
             ));
         }
     }
+    let nfc = ComposingNormalizerBorrowed::new_nfc();
+    let main = nfc.normalize(body);
+    let comparable = main.graphemes(true).take(50).count() == 50;
+    // Keep the existing NFC comparison key before scoring excludes canonicalized
+    // copies. Neither the key nor the body is published in the inventory.
+    if comparable && !ctx.private_response() {
+        use sha2::{Digest, Sha256};
+        ctx.comparable_text
+            .set(Some(Sha256::digest(main.as_bytes()).into()));
+    }
     if ctx.peer_count() == 0 {
         for (id, msg) in [
             (
@@ -1235,10 +1245,8 @@ fn cross_page(ctx: &Context, desc: &str, h1: &str, body: &str) -> Vec<Value> {
             out.push(not_measured(id, msg, Value::Null, "needs-crawl"));
         }
     } else {
-        let nfc = ComposingNormalizerBorrowed::new_nfc();
-        let main = nfc.normalize(body);
         let mut d = json!({"url":ctx.url.as_str()});
-        if main.graphemes(true).take(50).count() < 50 {
+        if !comparable {
             d["reason"] = json!("skipped");
             out.push(not_measured(
                 "content-duplicate-exact",

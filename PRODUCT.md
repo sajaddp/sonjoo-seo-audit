@@ -24,7 +24,7 @@ Keep audit, schedule, search, log, extraction, validation, comparison and export
 
 ## Brand Commitments
 
-Use the original Sonjoo mark, DM Sans and the main branch palette. Support system, light and dark themes. Prefer plain, specific English.
+Use the original Sonjoo mark, Vazirmatn and the main branch palette. Support system, light and dark themes. Prefer plain, specific English.
 
 ## Evidence on Hand
 

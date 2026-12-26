@@ -2364,10 +2364,11 @@ dependencies = [
 
 [[package]]
 name = "sonjoo"
-version = "1.7.1"
+version = "1.7.2"
 dependencies = [
  "anyhow",
  "async-compression",
+ "aws-lc-rs",
  "axum",
  "base64",
  "brotli",
@@ -2412,6 +2413,7 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "url",
+ "uuid",
  "webpki-roots",
  "windows-sys 0.101.0",
  "zip",

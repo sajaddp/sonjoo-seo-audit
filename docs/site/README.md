@@ -131,5 +131,5 @@ The runner finds `target/debug/sonjoo` or `target/debug/sonjoo.exe`. Pass
   [Cloudflare's email obfuscation exclusions](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)
   and the deployment check detects rewritten links inside code.
 
-The site uses Sonjoo's existing logo and local font assets. The build includes
-the [font licenses](../../ui/fonts/) as `font-licenses.txt`.
+The site uses Sonjoo's logo and the bundled Vazirmatn variable font. The build includes
+the [font license](../../ui/fonts/OFL-Vazirmatn.txt) as `font-licenses.txt`.

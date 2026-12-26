@@ -1,6 +1,7 @@
 """Build and verify the Sonjoo Finder app and drag-to-Applications disk image."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -26,6 +27,15 @@ SIZES = (16, 32, 128, 256, 512)
 PACKAGING = ROOT / "scripts/packaging/macos"
 INSTALL_HELP = PACKAGING / "Installation Help.html"
 BACKGROUND = PACKAGING / "install-background.png"
+
+
+def installation_guide():
+    """Keep the guide readable offline, even if copied out of the disk image."""
+    font = base64.b64encode((ROOT / "ui/fonts/vazirmatn.woff2").read_bytes())
+    license_text = (ROOT / "ui/fonts/OFL-Vazirmatn.txt").read_bytes()
+    return INSTALL_HELP.read_bytes().replace(
+        b"../../../ui/fonts/vazirmatn.woff2", b"data:font/woff2;base64," + font
+    ).replace(b"<style>", b"<style>/* " + license_text + b" */")
 
 
 def run(*command, **options):
@@ -125,12 +135,14 @@ def build(target, version, binary, archive, output):
         scratch = Path(tmp)
         app = scratch / APP
         build_app(app, version, binary, archive, scratch, arch)
+        help_file = scratch / INSTALL_HELP.name
+        help_file.write_bytes(installation_guide())
         image = scratch / destination.name
         # Match these points to the title, arrow, and help area in the background image.
         settings = {
             "format": "UDZO",
             "filesystem": "HFS+",
-            "files": [str(app), str(INSTALL_HELP)],
+            "files": [str(app), str(help_file)],
             "symlinks": {"Applications": "/Applications"},
             "background": str(BACKGROUND),
             "window_rect": ((120, 120), (640, 480)),
@@ -198,7 +210,7 @@ def verify(target, dmg, version):
             if not shortcut.is_symlink() or os.readlink(shortcut) != "/Applications":
                 raise ValueError("The disk image has no Applications install shortcut")
             help_file = mount / INSTALL_HELP.name
-            if not help_file.is_file() or help_file.read_bytes() != INSTALL_HELP.read_bytes():
+            if not help_file.is_file() or help_file.read_bytes() != installation_guide():
                 raise ValueError("The disk image is missing the current installation guide")
             background = mount / ".background.png"
             if not (mount / ".DS_Store").is_file():

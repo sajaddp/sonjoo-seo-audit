@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, el, table } from './core.js';
 
 const unknown = 'Unmeasured';
@@ -24,7 +25,27 @@ function lengthGroup(n, count, thresholds) {
   return band(n,thresholds);
 }
 const domMetrics = ['Robots meta','Canonical','Title','Description','Internal links','External links'].map(s=>'Rendered · '+s);
+const comparisonState = r => r.comparison?.state ?? unknown;
+const canonicalGroups = 'Duplicate groups · canonical consistency';
+const groupMembers = 'Duplicate group members';
+const canonicalAdvice = {
+  'Conflicting declarations': t('Check each flagged page for competing HTML and HTTP canonicals. Keep one intended target.'),
+  'Inconsistent targets': t('Compare the targets within each exact group. Point copies of the same content to one preferred URL.'),
+  'Missing declarations': t('Review the pages marked missing and add the intended canonical where appropriate.'),
+  'Consistent target': t('The copies agree. Confirm the shared target is the intended URL before changing anything.'),
+  Unresolved: t('Check the incomplete evidence before making changes. An unverified target may be valid.'),
+};
 export const metrics = {
+  'Content comparison': comparisonState,
+  'Content comparison · depth': r => (r.depth ?? unknown) + ' · ' + comparisonState(r),
+  'Content comparison · path': r => {
+    let path;
+    try { path = new URL(r.url).pathname.split('/'); } catch { return unknown; }
+    return (path.length > 2 ? '/' + path[1] + '/' : '/') + ' · ' + comparisonState(r);
+  },
+  'Content comparison · template': r => (r.template || 'Unclassified') + ' · ' + comparisonState(r),
+  [canonicalGroups]: r => r.comparison?.group ? r.comparison.canonical : [],
+  [groupMembers]: r => r.comparison?.group || [],
   ...Object.fromEntries(domMetrics.map((name,i)=>[name,r=>{
     const change = r.domChanges?.[i];
     return change?.state ? [change.state,...(change.duplicate?['Multiple declarations']:[])] :
@@ -85,8 +106,13 @@ export function summarize(limits=[]) {
   const images = imageCategories.map(() => 0);
   const points = [];
   let total = 0;
+  const cohorts = new Map();
   function add(row) {
     total++;
+    if (row.comparison?.group) {
+      const { group, canonical } = row.comparison;
+      if (!cohorts.has(group)) cohorts.set(group, canonical);
+    }
     for (const [name, counts] of groups) {
       for (const label of new Set([classify[name](row)].flat())) {
         counts.set(label, (counts.get(label) ?? 0) + 1);
@@ -97,7 +123,7 @@ export function summarize(limits=[]) {
       points.push({linkDistance: row.linkDistance, linkScore: row.linkScore});
     }
   }
-  return {add, limits, classify, groups, images, points, get total() { return total; }};
+  return {add, limits, classify, groups, images, points, cohorts, get total() { return total; }};
 }
 
 function show(summary, scan, host, urlLink) {
@@ -106,8 +132,8 @@ function show(summary, scan, host, urlLink) {
     selection?.abort();
     list.replaceChildren();
   }
-  const view = el('select', {'aria-label':'Distribution'}, Object.keys(summary.classify).map(name=>el('option',{},name)));
-  const filter = el('input', {placeholder:'Filter groups', 'aria-label':'Filter groups'});
+  const view = el('select', {'aria-label':t('Distribution')}, Object.keys(summary.classify).map(name=>el('option',{value:name},t(name))));
+  const filter = el('input', {placeholder:t('Filter groups'), 'aria-label':t('Filter groups')});
   const graph = el('div', {class:'stack'});
   const list = el('div', {class:'stack'});
   async function select(label, count, metric = view.value) {
@@ -116,14 +142,14 @@ function show(summary, scan, host, urlLink) {
     const {signal} = selection;
 
     const group = [];
-    const status = el('p', {role:'status'}, 'Loading matching URLs…');
+    const status = el('p', {role:'status'}, t('Loading matching URLs…'));
     list.append(status);
     let cursor = 0;
     let displayed = 0;
     async function load() {
       displayed += group.length;
       group.length = 0;
-      status.textContent = 'Loading matching URLs…';
+      status.textContent = t('Loading matching URLs…');
       list.replaceChildren(status);
       try {
         for await (const row of scan(cursor, signal)) {
@@ -135,31 +161,42 @@ function show(summary, scan, host, urlLink) {
         if (group.length !== Math.min(2000, count - displayed)) throw new Error('Inventory changed. Reopen distributions.');
       } catch (error) { if (!signal.aborted) status.textContent = error.message; return; }
       const next = displayed + group.length < count;
-      const title = el('h3',{tabindex:'-1'},label+' · '+(displayed+1)+'–'+(displayed+group.length)+' of '+count);
-      list.replaceChildren(title, results, el('div',{class:'row'},previous,more,save,
-        next && el('button',{onclick:load},'Load next URLs'),
-        displayed > 0 && el('button',{onclick:()=>select(label,count,metric)},'Back to first URLs')));
+      const title = el('h3',{tabindex:'-1'},t(label)+' · '+t('{start}–{end} of {total}', { start:displayed+1, end:displayed+group.length, total:count }));
+      const advice = (metric === canonicalGroups || metric === groupMembers) && canonicalAdvice[group[0]?.comparison?.canonical];
+      list.replaceChildren(title, advice && el('p', {}, advice), results, el('div',{class:'row'},previous,more,save,
+        next && el('button',{onclick:load},t('Load next URLs')),
+        displayed > 0 && el('button',{onclick:()=>select(label,count,metric)},t('Back to first URLs'))));
       display(0);
       title.focus();
     }
-    const more = el('button', { type:'button', onclick:()=>display(offset+50) },'Next');
-    const previous = el('button', { type:'button', onclick:()=>display(offset-50) },'Previous');
+    const more = el('button', { type:'button', onclick:()=>display(offset+50) },t('Next'));
+    const previous = el('button', { type:'button', onclick:()=>display(offset-50) },t('Previous'));
     const results = el('div');
     let offset = 0;
     function display(start) {
       offset = start;
+      const comparisons = metric.startsWith('Content comparison') || metric.startsWith('Duplicate group');
       const images = metric.startsWith('Image alt');
       const language = /^(Language|HTML|Alternate)/.test(metric);
       const content = /^(Main text|Flesch|Title|Description|H1)/.test(metric);
       const dom = domMetrics.indexOf(metric);
       const i=budgetNames.indexOf(metric);
       const limit=summary.limits[i];
-      const columns = i>=0 ? ['URL','Result','Bytes','Limit','Over by','Largest subresources · up to 3'] : dom>=0 ? ['URL','Change','Original','Rendered','Removed / added targets'] : images ? ['URL', 'Group', 'Image occurrences', 'Examples · up to 3 per page'] :
+      const columns = comparisons ? ['URL', 'Comparison', 'Exact group · matching URLs', 'Group assessment', 'Page canonical evidence'] : i>=0 ? ['URL',t('Result'),'Bytes','Limit','Over by','Largest subresources · up to 3'] : dom>=0 ? ['URL',t('Change'),t('Original'),'Rendered','Removed / added targets'] : images ? ['URL', 'Group', 'Image occurrences', 'Examples · up to 3 per page'] :
         language ? ['URL','Group','HTML lang','Alternate tags'] :
         content ? ['URL','Group','Words','Title length','Description length','H1 length','Reading ease'] :
         ['URL', 'Group', 'Link score', 'Referring pages', 'Followed occurrences', 'Shortest distance', 'Canonical declarations'];
       const sample = s=>s ? s.count+' · '+s.examples.join(' / ') : '—';
-      const cells = group.slice(start, start + 50).map(r => i>=0 ? [urlLink(r.url),label,r.weights?.bytes[i] ?? '—',limit??'—',
+      const cells = group.slice(start, start + 50).map(r => comparisons ? [
+        urlLink(r.url), r.comparison?.similar ? [t(comparisonState(r)), ' · ', urlLink(r.comparison.similar)] : t(comparisonState(r)),
+        r.comparison?.group ? el('button', { onclick: () => select(r.comparison.group,
+          summary.groups.get(groupMembers).get(r.comparison.group), groupMembers) },
+          r.comparison.group + ' · ' + summary.groups.get(groupMembers).get(r.comparison.group) + ' / ' + r.comparison.members) : '—',
+        t(r.comparison?.canonical ?? '—'),
+        [t(r.canonicalEvidence?.state ?? unknown), ...(r.canonicalEvidence?.sources ?? []).map(s =>
+          s.source+' · '+(s.destination || 'Invalid')+(s.queryRedacted ? t(' (query hidden)') : '')+' · '+(s.status ? 'HTTP '+s.status : t('Target unverified'))),
+          r.canonicalEvidence?.truncated && t('First 8 declarations')].filter(Boolean).join(' / '),
+      ] : i>=0 ? [urlLink(r.url),label,r.weights?.bytes[i] ?? '—',limit??'—',
         limit!=null && r.weights && (!r.weights.partial[i]||r.weights.bytes[i]>limit) ? Math.max(0,r.weights.bytes[i]-limit) : '—',
         r.weights?.largest[i].map(a=>a.url+' · '+a.bytes).join(' / ') || '—'] : dom>=0
         ? [urlLink(r.url),label,sample(r.domChanges?.[dom]?.before),sample(r.domChanges?.[dom]?.after),
@@ -167,7 +204,7 @@ function show(summary, scan, host, urlLink) {
         : images
         ? [urlLink(r.url), label, imageOccurrences(r, label) ?? '—',
           r.contentStats?.imageExamples?.filter(i=>i.category===imageCategories.indexOf(label))
-            .map(i=>'#'+i.position+' '+(i.url || 'Source unavailable')+(i.queryRedacted?' (query hidden)':'')).join(', ') || '—']
+            .map(i=>'#'+i.position+' '+(i.url || 'Source unavailable')+(i.queryRedacted?t(' (query hidden)'):'')).join(', ') || '—']
         : language ? [urlLink(r.url),label,r.languages?.html.join(', ') || '—',
           (r.languages?.alternates.join(', ') || '—') + (r.languages?.truncated ? ' (first 128 annotations)' : '')]
         : content ? [urlLink(r.url),label,r.wordCount ?? '—',r.contentStats?.title ?? '—',r.contentStats?.description ?? '—',
@@ -175,8 +212,8 @@ function show(summary, scan, host, urlLink) {
         : [urlLink(r.url), label, r.linkScore ?? '—',
           r.inlinkCount === 0 && r.followedOccurrences == null ? '—' : r.inlinkCount ?? '—',
           r.followedOccurrences ?? '—', r.linkDistance ?? '—',
-          r.canonicalEvidence?.sources.map(s => s.source + ' · ' + (s.destination || 'Invalid') + (s.queryRedacted ? ' (query hidden)' : '') + ' · ' + [s.status ? 'HTTP '+s.status : 'Status unknown',s.indexability].filter(Boolean).join(' · ')).join(', ') || '—']);
-      results.replaceChildren(table(columns, cells, {label}));
+          r.canonicalEvidence?.sources.map(s => s.source + ' · ' + (s.destination || 'Invalid') + (s.queryRedacted ? t(' (query hidden)') : '') + ' · ' + [s.status ? 'HTTP '+s.status : 'Status unknown',s.indexability].filter(Boolean).join(' · ')).join(', ') || '—']);
+      results.replaceChildren(table(columns.map(name=>t(name)), cells, {label}));
       previous.disabled = !start;
       more.disabled = start+50>=group.length;
     }
@@ -185,13 +222,13 @@ function show(summary, scan, host, urlLink) {
         url: r.url, metric, group: label, budgetsBytes:summary.limits, weights:r.weights, change:r.domChanges?.[domMetrics.indexOf(metric)], score: r.linkScore,
         referringPages: r.inlinkCount === 0 && r.followedOccurrences == null ? null : r.inlinkCount,
         followedOccurrences: r.followedOccurrences, linkDistance: r.linkDistance,
-        canonical: r.canonicalEvidence, indexability: r.indexability, languages: r.languages,
+        comparison: r.comparison, depth: r.depth, template: r.template, canonical: r.canonicalEvidence, indexability: r.indexability, languages: r.languages,
         content: r.contentStats, words: r.wordCount,
         imageOccurrences: metric.startsWith('Image alt') ? imageOccurrences(r, label) : undefined,
       }));
       const link=el('a',{download:'selection.json',href:URL.createObjectURL(new Blob([JSON.stringify(output)],{type:'application/json'}))});
       link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-    } }, count > 2000 ? 'Export loaded URLs' : 'Export selection');
+    } }, count > 2000 ? t('Export loaded URLs') : t('Export selection'));
     await load();
   }
   function draw() {
@@ -203,16 +240,23 @@ function show(summary, scan, host, urlLink) {
     graph.replaceChildren(el('div', {class:'distribution-tables'}, (pair || [view.value]).map(metric=>{
       const groups = summary.groups.get(metric);
       const isDOM=domMetrics.includes(metric);
+      const byGroup = metric === canonicalGroups;
+      const groupCounts = new Map();
+      if (byGroup) for (const state of summary.cohorts.values()) groupCounts.set(state, (groupCounts.get(state) ?? 0) + 1);
       const excluded=['Failed','Incomplete','Missing'];
-      const population=isDOM ? summary.total-excluded.reduce((n,k)=>n+(groups.get(k)||0),0) : summary.total;
-      const visible = [...groups].filter(([key])=>key.toLowerCase().includes(filter.value.toLowerCase())).sort((a,b)=>b[1]-a[1]);
-      return el('div', {class:'stack'}, el('h3',{},metric),
-        el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups.'),
+      const population=byGroup ? summary.cohorts.size : isDOM ? summary.total-excluded.reduce((n,k)=>n+(groups.get(k)||0),0) : summary.total;
+      const labelText = key => metric.startsWith('Content comparison') || byGroup ? key.split(' · ').map(k => t(k)).join(' · ') : key;
+      const visible = [...groups].filter(([key])=>labelText(key).toLowerCase().includes(filter.value.toLowerCase())).sort((a,b)=>b[1]-a[1]);
+      return el('div', {class:'stack'}, el('h3',{},t(metric)),
+        el('p',{},t('Showing {shown} of {total} groups.', { shown:Math.min(100,visible.length), total:visible.length })),
         isDOM && el('p',{},population+' comparable pages of '+summary.total+'. HTML only. Multiple declarations overlap. Replaced links count once as modified. First three examples, queries hidden.'),
-        table(['Group','URLs',isDOM?'Share of comparable pages':'Share of matching URLs'],visible.slice(0,100).map(([label,group])=>[
-          el('button',{onclick:()=>select(label,group,metric)},label),String(group),
-          isDOM && excluded.includes(label) ? 'Excluded' : el('div', {class:'row'},el('meter',{min:0,max:population,value:group,'aria-label':label}), (100*group/population).toFixed(1)+'%')
-        ]),{label:metric}));
+        byGroup && el('p', {}, t('{count} exact groups in this selection. Canonical assessments use all recorded members. A shared target can be intentional.', {count:summary.cohorts.size})),
+        table([t('Group'),t('URLs'),byGroup ? t('Share of exact groups') : isDOM?'Share of comparable pages':t('Share of matching URLs')],visible.slice(0,100).map(([label,group])=>{
+          const count = byGroup ? groupCounts.get(label) : group;
+          return [
+          el('button',{onclick:()=>select(label,group,metric)},labelText(label)),String(group),
+          isDOM && excluded.includes(label) ? 'Excluded' : el('div', {class:'row'},el('meter',{min:0,max:population,value:count,'aria-label':labelText(label)}), byGroup && count+' / '+population+' · ', (100*count/population).toFixed(1)+'%')
+        ]; }),{label:metric}));
     })));
     if (budgetNames.includes(view.value)) graph.prepend(el('p',{},'Decoded response bodies in bytes, excluding headers. Total includes the final document, captured frame documents and observed subresource responses, including repeated requests and redirect bodies. Cache hits without requests add nothing. Partial totals are lower bounds. Limits in bytes · '+(summary.limits[budgetNames.indexOf(view.value)] ?? 'none')));
     if (note) graph.prepend(el('p',{},note));
@@ -257,7 +301,7 @@ export function distributions(endpoint, selection, urlLink) {
   const content = el('div', {class:'stack'});
   const inputs=budgetNames.map(()=>el('input',{type:'number',min:0,max:1000000000,step:1,placeholder:'Optional'}));
   const form=el('form',{class:'row'},inputs.map((input,i)=>el('label',{class:'field'},budgetNames[i],input)),el('button',{},'Apply budgets'));
-  const root = el('details', {class:'investigation-disclosure'},el('summary',{},'Page distributions'),
+  const root = el('details', {class:'investigation-disclosure'},el('summary',{},t('Page distributions')),
     el('details',{},el('summary',{},'Page budgets · bytes'),form),content);
   let limits=[];
   form.onsubmit=e=>{e.preventDefault();limits=inputs.map(c=>c.value===''?null:c.valueAsNumber);root.ontoggle();};
@@ -298,7 +342,7 @@ export function distributions(endpoint, selection, urlLink) {
         if (summary.total % 200 === 0) content.textContent = 'Processed '+summary.total+' of '+total+' URLs…';
       }
       if (signal.aborted) return;
-      content.textContent = total ? total+' matching URLs. Select a group for details and export.' : 'No matching pages';
+      content.textContent = total ? total+' matching URLs. Select a group for details and export.' : t('No matching pages');
       if (total) show(summary,scan,content,urlLink);
     } catch(error) { if (!signal.aborted) content.textContent=error.message; }
   };

@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, el, formatDate } from './core.js';
 
 export function exportButton(text, onclick, style) {
@@ -11,7 +12,7 @@ export function sheetDialog({ label, description, prepare, hasPaths = false }) {
   const title = el('input', { value: 'Sonjoo · ' + label, maxlength: 120, required: true, dir: 'auto' });
   const feedback = el('p', { role: 'status', class: 'sheets-status' });
   const content = el('div', { class: 'stack' });
-  const close = exportButton('Close', () => dialog.close());
+  const close = exportButton(t('Close'), () => dialog.close());
   const dialog = el('dialog', { class: 'sheets-dialog', 'aria-labelledby': 'sheets-heading' },
     el('header', { class: 'row' }, el('h2', { id: 'sheets-heading' }, 'Export to Google Sheets'), close),
     el('div', { class: 'stack sheets-body' },
@@ -30,7 +31,7 @@ export function sheetDialog({ label, description, prepare, hasPaths = false }) {
     signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...values }),
   });
   const choose = exportButton('Choose JSON file', () => credentials.click(), 'primary');
-  const disconnect = exportButton('Disconnect and revoke access', async () => {
+  const disconnect = exportButton(t('Disconnect and revoke access'), async () => {
     if (!window.confirm('Revoke access? This may also disconnect other Google services in this project.')) return;
     busy('Disconnecting…');
     try {
@@ -71,7 +72,7 @@ export function sheetDialog({ label, description, prepare, hasPaths = false }) {
       if (!installed?.client_id || !installed.client_secret) throw new Error('Choose a valid Desktop app JSON file.');
       const data = await request('connect', { installed: { client_id: installed.client_id, client_secret: installed.client_secret } });
       feedback.textContent = 'Select Sign in with Google, then return here. Your preview will appear automatically.';
-      content.replaceChildren(el('div', { class: 'row' }, link(data.authorizationUrl, 'Sign in with Google'),
+      content.replaceChildren(el('div', { class: 'row' }, link(data.authorizationUrl, t('Sign in with Google')),
         exportButton('Change file', () => credentials.click())));
       scheduleCheck();
     } catch (error) { setup(error.message); }
@@ -81,7 +82,7 @@ export function sheetDialog({ label, description, prepare, hasPaths = false }) {
     if (!signal.aborted) timer = setTimeout(() => check(true), 1500);
   }
   async function check(waiting) {
-    if (!waiting) busy('Checking connection…');
+    if (!waiting) busy(t('Checking connection…'));
     const step = content.firstChild;
     try {
       const state = await request('status');

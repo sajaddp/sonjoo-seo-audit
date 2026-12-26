@@ -13,6 +13,10 @@ Open the date beside the site name in a saved report to switch to a recent audit
 
 Report data is also available through the CLI, HTTP API, and MCP.
 
+## Change the dashboard language
+
+Open **Settings → Dashboard language** to choose English (default), Persian, Arabic, Simplified Chinese, Russian or Turkish. The dashboard reloads and remembers your selection in this browser. All languages use the bundled Vazirmatn font. Characters it does not cover, including Chinese and Cyrillic letters, use a system font. Persian and Arabic use a right-to-left layout. URLs and code remain left to right. Captured content and technical evidence retain their original values. Interface text without a translation appears in English. This setting does not change crawling, scoring, exported data or the documentation language.
+
 ## Start and monitor a dashboard audit
 
 Open Sonjoo from the desktop launcher or run `sonjoo serve`. Use the form on first launch or select **New audit**. Choose **Single page** to check one URL, **Website crawl** to follow links, **XML sitemap** to check listed pages, or **URL list** to paste URLs or import a CSV.
@@ -31,7 +35,7 @@ Choose **Donate to Sonjoo** in the sidebar to copy or scan a [recipient wallet](
 
 ## Use SEO tools without a crawl
 
-Open **SEO tools** from the sidebar. These tools leave the saved report and its score unchanged.
+Open **SEO tools** from the sidebar and select a tool. Each tool has its own page that you can bookmark. Use the **SEO tools** link above the title to return to the list. These tools leave the saved report and its score unchanged.
 
 - **UTM link builder** creates a campaign URL from a destination, source, medium and campaign name. Review any existing campaign parameters before replacing them. The destination is never opened.
 - **Draft content analysis** processes the text on your local Sonjoo server. Select a language and choose **Analyze draft**. Open a phrase group and select a phrase to highlight its first occurrence. The percentage uses all word sequences of that length in the draft. Editing clears the results. Sonjoo does not save the draft.
@@ -87,7 +91,16 @@ A verified shared destination can connect several rules. For example, a broken l
 
 Some scoring issues show estimated points. The estimate describes the score change from correcting that finding while holding the other measured evidence constant. Repairs can still matter when no point estimate applies. Use **Repair priorities and classification** in a crawl profile or **Repair priorities and classification for this audit** in **New audit** to raise, lower, or hide rules in the queue. Their recorded findings remain available for investigation. [Crawl profiles](../history-scheduling/#save-crawl-profiles-for-a-site)
 
-Select a prioritized fix and choose **Copy developer brief** to hand off one issue. The brief contains the rule ID, status, estimated points, suggested fix, and available per-URL issue evidence from the saved or retained report. The dashboard collects up to 100 rule and URL pairs and 64,000 characters of URL evidence. A limit notice tells you when to use the full issue export. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
+### Plan repairs
+
+Open **Issues → Prioritized fixes → Impact and effort**. The table counts each repair once under the current filters. Select a count to see the repairs, then open a repair for affected pages and instructions or follow a rule ID for evidence. Critical blockers remain visible above the filtered table.
+
+- **Impact** starts at moderate for a failure and limited for a warning. A site-wide issue or multiple affected URLs raise it one level. Access and safety blockers take priority. Review uncertain findings under **Verify first**.
+- **Estimated effort** starts at small for a single title or description edit, medium for a shared fix or template review, and large for an HTTPS migration. **Unknown** means there is no reliable estimate. Choose a different band for your team or **Automatic** to undo it.
+
+Estimates last only while this report is open. They do not change the score, queue order or saved preferences.
+
+Select a prioritized fix and choose **Copy for writer or AI** to hand off one issue. The brief is always in English, even when the dashboard uses another language. URLs and quoted site content stay in their original form. The brief contains the rule ID, status, estimated points, suggested fix, and available per-URL issue evidence from the saved or retained report. The dashboard collects up to 100 rule and URL pairs and 64,000 characters of URL evidence. A limit notice tells you when to use the full issue export. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
 
 In **Issues → All checks**, search by rule ID, name or message and filter by category or outcome. Open an issue to read the recommendation and recorded evidence. Where the report retains page evidence, expand or page through affected URLs. Aggregate reports can show only example URLs at first. The [per-rule page results](../../api/runs-and-findings/) provide drill-down for retained or saved reports. Deep links use `#finding-<rule-id>` in the dashboard, such as `#finding-core-title-present`. The [rule catalog entry for `core-title-present`](../rules/core/#core-title-present) describes the check independently of any run.
 
@@ -108,6 +121,12 @@ In a sitemap-only crawl, open **Declared sitemap directories** to inspect and ex
 ### Explore distributions and page evidence
 
 Apply inventory filters before opening **Page distributions**. Tables and percentages cover all matching URLs. The scatter plot shows up to 2,000 measured pages. Select a group to inspect or export its URLs in batches of 2,000. Display bands are descriptive and have no scoring effect.
+
+Choose **Content comparison** to see how many pages have matching text, a possible near match, unique measured text or no measurement. Break down the results by depth, path or recorded template. An unknown template stays unclassified. Exact comparison needs at least 50 graphemes of normalized text. A near match alone never establishes a canonical conflict.
+
+Choose **Duplicate groups · canonical consistency** to count each exact group once. Percentages use the groups represented in your selection. URL counts use matching pages. The assessment considers every recorded member of each group, including those outside the filter.
+
+Select a result, then a group to review its matching URLs. Check the HTML and HTTP Link declarations for each page. Conflicting declarations on one page differ from competing destinations across pages. A common target can be intentional. A target outside the crawl can remain unverified. **Export selection** downloads the matching evidence as JSON. For more than 2,000 URLs, export each loaded batch.
 
 - Title, description and heading lengths use characters. Main text uses Unicode words. Band labels include the lower bound and exclude the upper bound. Flesch reading ease is limited to eligible English text.
 - Image counts refer to occurrences. A page may occur in multiple alternative-text groups. Explicit presentation or hidden markup is reported separately for empty alternatives. Examples show up to three occurrences per category and page with queries hidden. Several hreflang values can also describe one page.
@@ -138,7 +157,7 @@ Segments may overlap. The same URL can count in several segments, so their total
 
 - In **Page distributions**, compare recorded HTML and rendered robots tags, canonical links, titles, descriptions, internal links and external links. Missing, failed and incomplete captures are outside the comparable count. A change to links can include additions and removals together. Select a band to review examples or export the selection.
 - Open **Page budgets · bytes** to set optional limits on decoded response bodies. The total includes the final document, captured frame documents and observed subresource responses, including repeats and redirect bodies. It excludes headers and cache hits with no request. A partial sum can prove an overrun but cannot establish a pass.
-- **Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, select up to five and choose the source. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
+- **Performance, GA4 and local files → Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, select up to five and choose the source. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
 - **Redirecting links and rules** shows observed source and destination pairs. Update links at the source where possible. Review mappings, choose a server and status and preview rules before download. Test in staging. Sonjoo never changes the server.
 - Open a URL and choose **Keyphrases** for English or Persian text recorded during the crawl. Suggestions use up to 16 KiB and 2,048 words. Repeated two- and three-word phrases rank by frequency and length. **JSON-LD editor** prepares an editable draft from available evidence. Verify facts before publishing. Validation cannot guarantee a rich result.
 
@@ -148,13 +167,13 @@ Open **Score and coverage history** in a saved summary or **Affected page histor
 
 For a keyword check, open **Summary → Google rank history**. Enter the keyword, location and device. Each lookup uses SerpApi quota and checks the first organic results page for the site's host. If the host is absent, its position is unknown. This browser retains the latest 200 observations per site. Use **Clear site history** to remove them.
 
-In **URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
+In **Performance, GA4 and local files → URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
 
 Review [Google access by feature](../../api/evidence-and-exports/#google-access) and [optional measurement setup](../../api/evidence-and-exports/#optional-measurements) for provider credentials, quotas and local Lighthouse installation.
 
 ### Google Analytics 4
 
-Use **Pages → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
+Use **Pages → Performance, GA4 and local files → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
 
 1. Enable **Google Analytics Data API** in the project that owns your Desktop OAuth client. You can reuse the [Search Console client JSON](#connect-to-google-search-console). Choose the file under **Desktop OAuth client**, select **Authorize Google Analytics**, grant read-only access and return to **Check access**.
 2. In Google Analytics, select the property and open **Admin → Property settings → Property details**. Copy the numeric **Property ID**. A stream ID can also be numeric. Use the ID from Property details, never a stream ID, measurement ID (`G-…`) or Tag Manager container ID (`GTM-…`).
@@ -174,7 +193,9 @@ Each column identifies the tag and its source. An absent X title, description or
 
 Choose **Preview & edit** beside a URL to estimate how Facebook, LinkedIn and X might crop the image and clip the text. Previews use supported images saved in this crawl and show a placeholder when none is available. Sonjoo never requests a preview image from the live site. Change a field or switch platforms to compare drafts. **Reset edits** restores the starting values. Closing the preview discards edits.
 
-Select the groups to include in **HTML preview**, then choose **Copy HTML**. Replace matching tags in the page head instead of appending duplicates. Review canonical and robots settings yourself. They start blank, as do conflicting single values. Fallbacks appear in the preview only. The draft stays in this tab and the CSV always contains recorded evidence.
+In a single-page report, expand **Open Graph markup** in **Summary** and choose **Preview & edit**. Check the title, type, image and URL. The description is recommended. Markup completeness does not confirm image reachability.
+
+Select the groups to include in **HTML preview**, then choose **Copy HTML** or **Download HTML**. You can include page metadata, Open Graph, X Card and mobile app tags. Use one image URL per line to keep multiple Open Graph images. Replace matching tags in the page head instead of appending duplicates. Review canonical and robots settings yourself. They start blank, as do conflicting single values. Fallbacks appear in the preview only. The draft stays in this tab and the CSV always contains recorded evidence.
 
 ### Review anchor text and findings
 
@@ -209,9 +230,15 @@ Declare only languages sharing the model’s vector space. Sonjoo matches the pr
 
 Topics use the nearest qualifying seed in URL order. A page below the threshold starts a new topic. Focus compares each page with the normalized mean of the selected page vectors. It needs at least two usable vectors and a nonzero mean. Narrow the selection when it exceeds 64 topics, two million input words for embeddings or two million phrase occurrences. Frequency, topic and focus results are diagnostics. They do not establish duplication or affect the score.
 
+### Review page content with an optional model
+
+In **Pages → AI content review**, compare how selected pages answer a visitor’s question. For example, check whether a product page and a returns page give the same refund deadline. Review the quoted text for each answer. The results do not affect your audit score.
+
+[Connect a model and review selected pages](../../ai/review-reports/#review-page-text-in-sonjoo). To run Sonjoo from an assistant instead, use [MCP](../../ai/mcp/).
+
 ### Import local URL evidence
 
-In a saved crawl report, open **Pages → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved crawl report, open **Pages → Performance, GA4 and local files → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders
@@ -265,7 +292,13 @@ Open **Architecture** in a crawl report or choose **Open Site Architecture** in 
 
 Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in **Issues → Prioritized fixes** when one was recorded. **Orphan candidates** have no recorded incoming links from the pages checked. A group can have internal links while no path connects it to the entry in the recorded graph. Exclusions, limits, and gaps in measurements affect which relationships Sonjoo can verify. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
 
-Choose **Crawl tree** to follow observed links from the preceding scheduling depth. A page can appear as a root when its parent is outside the window. **Directory tree** groups URL path prefixes into virtual folders. **Force diagram** positions linked pages together. Use a saved segment alongside depth, indexability and issue filters. Missing edges can reflect filters, incomplete collection or pagination.
+Choose **Crawl tree** to see how the crawler first discovered each URL. Select a URL to follow its path to page details. Entry URLs, sitemaps and imported seeds can create separate roots. A parent outside the window or an older report without discovery records also leaves a separate root.
+
+Choose **Start here** to trace followed links from a different URL in this window. This uses the visible graph locally and preserves the recorded depth. Missing paths do not prove a page is unreachable. Choose **Reset to recorded tree** to return.
+
+**Radial crawl** shows the same hierarchy. Each ring adds one discovery step, up to four rings at once. A branch’s angle represents its share of URLs in the current selection. **This URL** counts the parent itself. Select a branch in the chart or keyboard-accessible list, then **Browse matching URLs**. Use the breadcrumbs to move back.
+
+**Directory tree** groups URL path prefixes into virtual folders. **Force diagram** positions linked pages together. Use a saved segment alongside depth, indexability and issue filters. Missing edges can reflect filters, incomplete collection or pagination.
 
 Choose **Sunburst** to explore the current window of up to 36 filtered URLs. Each URL contributes the same angle. Select a folder in the chart or its list, then choose **Browse matching URLs**. Use the breadcrumb or **Reset** to move back. **Export SVG** and **Export HTML** preserve the displayed scope. The standalone HTML file includes zoom controls and a list of the URLs and links in that scope. Choose **Fit map** to restore the full width after zooming. Check for sensitive addresses and filter values before sharing.
 
@@ -331,6 +364,10 @@ Need one row per scheduled crawl in an existing sheet? Use [scheduled delivery](
 ### Download a PDF or a selection
 
 Choose **Client PDF** for a summary with prioritized fixes and coverage limits. For a client-specific copy, choose **Branded PDF**, enter the agency and client names and optionally add a PNG logo. **White label** removes Sonjoo branding.
+
+Open **Custom summary or repair plan** and use **Insert evidence** to cite this audit. For example, `[pages: 12]` cites measured pages, `[coverage: 66.67%]` cites measured pages divided by attempted pages, and `[failed rules: 2]` counts failed rules. Insert a repair ID, its affected URL count or its current effort estimate. Single-page response times support milliseconds and seconds.
+
+Sonjoo checks bracketed citations locally before preview and download. A contradiction shows the recorded value. An unknown repair ID, unsupported unit or uncited number needs review. Correct the text or acknowledge the warnings. Review other prose and forecasts yourself. The PDF includes your notes with the citations. Remove sensitive information before exporting.
 
 Under **Include in the PDF**, select at least one section. For **Rule coverage** and **Check outcomes**, choose **Chart**, **Table** or both independently. Coverage includes rules that do not apply, so its total can differ from the outcome count. The summary, scope and measurement limits stay in the PDF. Choose **Preview PDF → Open PDF preview** and check the names, page breaks and evidence before downloading. Changes apply only to this copy.
 

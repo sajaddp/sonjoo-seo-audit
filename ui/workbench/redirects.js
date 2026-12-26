@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, el, table } from './core.js';
 import { action, field } from './enrichment.js';
 import { download } from './tools.js';
@@ -97,7 +98,7 @@ export function redirectPanel(endpoint, selection, site) {
   const root = el(
     'details',
     { class: 'investigation-disclosure' },
-    el('summary', {}, 'Redirecting links and rules'),
+    el('summary', {}, t('Redirecting links and rules')),
     el('div', { class: 'stack investigation-disclosure-body' }, rows, review)
   );
   let revision = 0;
@@ -137,7 +138,7 @@ export function redirectPanel(endpoint, selection, site) {
             from,
             url,
             initial,
-            final ?? 'Partial',
+            final ?? t('Partial'),
             last ?? '—',
             el('details', {}, el('summary', {}, 'Hops'), el('pre', {}, hops)),
             final && last >= 200 && last < 300 && new URL(url).origin === origin

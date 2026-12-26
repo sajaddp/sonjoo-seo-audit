@@ -653,17 +653,7 @@ fn snapshot(c: &Context) -> Value {
         ("siteName", "og:site_name"),
         ("type", "og:type"),
     ] {
-        let preferred = format!("meta[property='{property}']");
-        let fallback = format!("meta[name='{property}']");
-        let node = c
-            .select(&preferred)
-            .into_iter()
-            .next()
-            .or_else(|| c.select(&fallback).into_iter().next());
-        if let Some(value) = node
-            .and_then(|e| e.value().attr("content"))
-            .and_then(|v| clean(v, 300))
-        {
+        if let Some(value) = c.open_graph(property).and_then(|(v, _)| clean(&v, 300)) {
             p["og"][key] = json!(value);
         }
     }

@@ -1,3 +1,4 @@
+import { isolateLtr, t } from './locale.js';
 import { el } from './core.js';
 
 const width = 186;
@@ -19,9 +20,9 @@ const clamp = (number, low, high) => Math.min(high, Math.max(low, number));
 const percentage = (scale) => `${Math.round(scale * 100)}%`;
 
 function depthLabel(depth, observed) {
-  if (!observed) return Number.isInteger(depth) ? `Recorded crawl depth ${depth}` : 'Unknown recorded crawl depth';
-  if (depth === 0) return 'Starting URL';
-  return Number.isInteger(depth) ? `${depth} ${depth === 1 ? 'click' : 'clicks'}` : 'Unknown link distance';
+  if (!observed) return Number.isInteger(depth) ? t('Recorded crawl depth {depth}', { depth }) : t('Unknown recorded crawl depth');
+  if (depth === 0) return t('Starting URL');
+  return Number.isInteger(depth) ? t(depth === 1 ? '{count} click' : '{count} clicks', { count: depth }) : t('Unknown link distance');
 }
 
 const architectureDepth = (node) => Object.hasOwn(node, 'linkDistance') ? node.linkDistance : node.depth;
@@ -37,22 +38,31 @@ function pathLabel(url) {
   }
 }
 
-function nodeEvidence(node) {
+function nodeEvidence(node, localized = false) {
+  const label = value => localized ? t(value) : value;
   const { status, finalStatus, indexability, measurement, orphanCandidate, brokenOutlinkCount, inlinkCount } = node;
   const code = Number.isInteger(status) ? status : finalStatus;
   const result = Number.isInteger(finalStatus) ? finalStatus : code;
+  const codes = result !== code ? `${code} → ${result}` : String(code);
   const http = Number.isInteger(code)
-    ? `HTTP ${code}${result !== code ? ` → ${result}` : ''}` : '';
+    ? 'HTTP ' + (localized ? isolateLtr(codes) : codes) : '';
   if (Number.isInteger(result) && result >= 400) return { text: http, tone: 'danger' };
-  if (Number.isInteger(node.brokenLinkStatus)) return { text: `Link check ${node.brokenLinkStatus}`, tone: 'danger' };
-  if (orphanCandidate) return { text: 'Orphan candidate', tone: 'warning' };
-  if (brokenOutlinkCount > 0) return { text: 'Links to errors', tone: 'warning' };
-  if (measurement && measurement !== 'measured') return { text: 'Unmeasured', tone: 'muted' };
-  if (indexability === 'indexable') return { text: `${http ? `${http} · ` : ''}Indexable`, tone: 'ok' };
+  if (Number.isInteger(node.brokenLinkStatus)) {
+    const status = node.brokenLinkStatus;
+    return { text: localized ? t('Link check {status}', { status }) : `Link check ${status}`, tone: 'danger' };
+  }
+  if (orphanCandidate) return { text: label('Orphan candidate'), tone: 'warning' };
+  if (brokenOutlinkCount > 0) return { text: label('Links to errors'), tone: 'warning' };
+  if (measurement && measurement !== 'measured') return { text: label('Unmeasured'), tone: 'muted' };
+  const prefix = http ? http + ' · ' : '';
+  if (indexability === 'indexable') return { text: prefix + label('Indexable'), tone: 'ok' };
   const issue = Object.hasOwn(indexabilityIssues, indexability) ? indexabilityIssues[indexability] : null;
-  if (issue) return { text: `${http ? `${http} · ` : ''}${issue}`, tone: 'warning' };
-  if (Number.isInteger(inlinkCount)) return { text: `${http ? `${http} · ` : ''}${inlinkCount} inlinks`, tone: 'muted' };
-  return { text: http || 'No measurement', tone: 'muted' };
+  if (issue) return { text: prefix + label(issue), tone: 'warning' };
+  if (Number.isInteger(inlinkCount)) {
+    const links = localized ? t('{count} inlinks', { count: inlinkCount }) : `${inlinkCount} inlinks`;
+    return { text: prefix + links, tone: 'muted' };
+  }
+  return { text: http || label('No measurement'), tone: 'muted' };
 }
 
 function addLane(layout, label, nodes, start, options = {}) {
@@ -74,6 +84,41 @@ function folders(address) {
 }
 
 // Only aggregate the bounded API window. Every URL ends in exactly one leaf.
+// Project the bounded window only. Original depths and discovery evidence never change.
+export function discoveryWindow(nodes, edges, start) {
+  const view = new Map(nodes.map(node => [node.url, { ...node }]));
+  if (view.has(start)) {
+    const queue = [start];
+    view.get(start).pathSource = t('Selected root');
+    for (const url of queue) {
+      for (const edge of edges) {
+        const child = view.get(edge.targetUrl);
+        if (!child || child.pathSource || edge.sourceUrl !== url || !edge.followed) continue;
+        child.pathSource = t('Followed link');
+        child.pathParent = url;
+        queue.push(child.url);
+      }
+    }
+    for (const node of view.values()) node.pathSource ??= t('No visible path · reachability unknown');
+  } else {
+    for (const node of view.values()) {
+      const first = node.firstDiscovery;
+      const source = first?.source;
+      const parent = first?.parent;
+      node.pathSource = ({ entry: t('Start URL'), sitemap: t('Sitemap'), import: t('Imported seed') })[source]
+        ?? t(source) ?? t('Discovery not recorded');
+      if (first?.outsideWindow || (parent && !view.has(parent))) node.pathSource += ' · ' + t('parent outside view');
+      else if (parent) {
+        let ancestor = view.get(parent);
+        while (ancestor?.pathParent) ancestor = view.get(ancestor.pathParent);
+        if (ancestor === node) node.pathSource += ' · ' + t('cycle omitted');
+        else node.pathParent = parent;
+      } else if (source && !['entry','sitemap','import'].includes(source)) node.pathSource += ' · ' + t('unknown parent');
+    }
+  }
+  return view;
+}
+
 export function directoryWindow(nodes) {
   const branch = (label, parent) => ({ label, parent, children: new Map(), urls: [] });
   const root = branch('All folders');
@@ -93,6 +138,25 @@ export function directoryWindow(nodes) {
   return root;
 }
 
+export function crawlBranches(nodes) {
+  const root = { label: t('Discovery roots'), children: new Map(), urls: [] };
+  const parts = new Map(nodes.map(node => [node.url, {
+    label: (node.displayUrl || node.url) + ' · ' + node.pathSource, children: new Map(), urls: [],
+  }]));
+  for (const { url, pathParent } of nodes) {
+    const part = parts.get(url);
+    part.parent = parts.get(pathParent) ?? root;
+    part.parent.children.set(url, part);
+  }
+  for (const [url, part] of parts) {
+    for (let at = part; at; at = at.parent) at.urls.push(url);
+    if (part.children.size) part.children.set('self', {
+      label: t('This URL'), children: new Map(), urls: [url], parent: part,
+    });
+  }
+  return root;
+}
+
 function svgNode(name, attributes, text) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', name);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
@@ -100,22 +164,23 @@ function svgNode(name, attributes, text) {
   return node;
 }
 
-export function sunburst(host, data, selectBranch) {
-  const root = directoryWindow(data.nodes);
+export function sunburst(host, data, selectBranch, crawl = false) {
+  const root = crawl ? crawlBranches(data.nodes) : directoryWindow(data.nodes);
   const control = (label, onclick) => el('button', { type: 'button', onclick }, label);
   const colors = ['#136e75', '#6359aa', '#b25c26', '#3067ad', '#947228', '#387644'];
   function show(scope, focus = false) {
     const count = scope.urls.length;
     const crumbs = [];
     for (let part = scope; part; part = part.parent) crumbs.unshift(part);
-    const trail = el('nav', { class: 'architecture-actions', 'aria-label': 'Sunburst path' },
-      control('Reset', () => show(root, true)), crumbs.map(part => part === scope
-        ? el('strong', { 'aria-current': 'location' }, part.label)
-        : control(part.label, () => show(part, true))));
+    const trail = el('nav', { class: 'architecture-actions', 'aria-label': t('Sunburst path') },
+      control(t('Reset'), () => show(root, true)), crumbs.map(part => part === scope
+        ? el('strong', { 'aria-current': 'location', dir: 'auto' }, part.label)
+        : control(el('bdi', {}, part.label), () => show(part, true))));
     const chart = svgNode('svg', { viewBox: '-205 -205 410 410', 'aria-hidden': 'true' });
-    const list = el('div', { class: 'sunburst-list', role: 'group', 'aria-label': 'Directory sizes' });
+    const list = el('div', { class: 'sunburst-list', role: 'group', 'aria-label': crawl ? t('Discovery branches') : t('Directory sizes') });
     const point = (angle, radius) => [Math.sin(angle) * radius, -Math.cos(angle) * radius].join(' ');
-    const describe = part => `${part.label} · ${part.urls.length} · ${(100 * part.urls.length / count).toFixed(1)}%`;
+    const share = part => `${part.urls.length} · ${(100 * part.urls.length / count).toFixed(1)}%`;
+    const describe = part => part.label + ' · ' + share(part);
     function draw(part, start, depth, color) {
       let angle = start;
       let index = 0;
@@ -134,7 +199,7 @@ export function sunburst(host, data, selectBranch) {
         path.addEventListener('click', enter);
         chart.append(path);
         if (!depth) {
-          const row = control(describe(child), enter);
+          const row = control([el('bdi', {}, child.label), ' · ', el('bdi', { dir: 'ltr' }, share(child))], enter);
           row.dataset.folder = child.label;
           row.style.setProperty('--swatch', fill);
           list.append(row);
@@ -148,13 +213,13 @@ export function sunburst(host, data, selectBranch) {
       const ring = svgNode('circle', { r: 82, stroke: colors[0], 'stroke-width': 35, fill: 'none' });
       ring.append(svgNode('title', {}, describe(scope)));
       chart.append(ring);
-      list.append(el('p', {}, 'All URLs in this folder are listed in the table.'));
+      list.append(el('p', {}, t('Matching URLs are listed in the table.')));
     }
-    chart.append(svgNode('text', { 'text-anchor': 'middle', y: 6, fill: 'currentColor' }, count + (count === 1 ? ' URL' : ' URLs')));
+    chart.append(svgNode('text', { 'text-anchor': 'middle', y: 6, fill: 'currentColor' }, count + (count === 1 ? ' URL' : t(' URLs'))));
     const heading = el('h3', { tabindex: '-1', class: 'sr-only' }, crumbs.map(c => c.label).join(' › '));
-    const browse = control('Browse matching URLs', () => selectBranch(scope.urls, true));
+    const browse = control(t('Browse matching URLs'), () => selectBranch(scope.urls, true));
     host.replaceChildren(trail, heading,
-      el('p', { class: 'architecture-note' }, `${count} URLs in scope. Window of ${root.urls.length} of ${data.matches} filtered URLs. Angles show the share of this scope. Four rings shown at a time. Paths deeper than six folders are grouped at level six.`),
+      el('p', { class: 'architecture-note' }, t('{count} URLs in scope. Showing {shown} of {total} filtered URLs. Angles show the share of this scope. Up to four rings at once.', {count, shown:root.urls.length, total:data.matches}) + ' ' + (crawl ? t('Each ring adds one discovery step. This URL counts the parent itself. Select a branch for deeper steps.') : t('Paths deeper than six folders are grouped at level six.'))),
       el('div', { class: 'sunburst-layout' }, chart, list), browse);
     selectBranch(scope.urls, false);
     if (focus) heading.focus();
@@ -162,7 +227,7 @@ export function sunburst(host, data, selectBranch) {
   show(root);
 }
 
-function treeLayout(layout, nodes, edges, directory) {
+function treeLayout(layout, nodes, directory) {
   const parent = new Map();
   const labels = new Map();
   const byUrl = new Map(nodes.map((n) => [n.url, n]));
@@ -181,10 +246,8 @@ function treeLayout(layout, nodes, edges, directory) {
       parent.set(url, { sourceUrl: 'folder:' + folder, targetUrl: url });
     }
   } else {
-    for (const edge of edges) {
-      const from = byUrl.get(edge.sourceUrl)?.depth;
-      const to = byUrl.get(edge.targetUrl)?.depth;
-      if (Number.isInteger(from) && to === from + 1 && !parent.has(edge.targetUrl)) parent.set(edge.targetUrl, edge);
+    for (const { url, pathParent } of nodes) {
+      if (byUrl.has(pathParent)) parent.set(url, { sourceUrl: pathParent, targetUrl: url });
     }
   }
   const children = new Map();
@@ -245,7 +308,7 @@ function forceLayout(layout, nodes, edges) {
 export function architectureLayout(mode, nodes, edges, focusUrl) {
   const layout = { points: new Map(), lanes: [] };
   if (mode === 'force') forceLayout(layout, nodes, edges);
-  else if (mode === 'crawl' || mode === 'directory') treeLayout(layout, nodes, edges, mode === 'directory');
+  else if (mode === 'crawl' || mode === 'directory') treeLayout(layout, nodes, mode === 'directory');
   else if (mode === 'network' && nodes.some((node) => node.url === focusUrl)) {
     const incoming = new Set();
     const outgoing = new Set();
@@ -316,7 +379,7 @@ function drawEdge(context, source, target, type, color, selected, reciprocated) 
   const { start, end, from, to } = curve(source, target, reciprocated);
   context.strokeStyle = context.fillStyle = color;
   context.lineWidth = (selected ? 1.75 : 1.1) + Math.min(.95, Math.log2(Math.max(1, type.followed ?? 0)) * .2);
-  context.setLineDash(type.followed ? [] : [4, 4]);
+  context.setLineDash(type.followed === 0 ? [4, 4] : []);
   context.beginPath();
   context.moveTo(start.x, start.y);
   context.bezierCurveTo(from.x, from.y, to.x, to.y, end.x, end.y);
@@ -337,22 +400,23 @@ export function createArchitectureGraph({ onSelect }) {
   const brokenSample = el('span', { class: 'architecture-edge-broken', 'aria-hidden': 'true' });
   const layer = el('div', { class: 'architecture-map-layer' });
   const world = el('div', { class: 'architecture-map-world' }, layer);
-  const viewport = el('div', { class: 'architecture-map-viewport', role: 'region', 'aria-label': 'Site architecture map',
+  const viewport = el('div', { class: 'architecture-map-viewport', dir: 'ltr', role: 'region', 'aria-label': 'Site architecture map',
     'aria-describedby': 'architecture-map-help', tabindex: 0 }, world);
   const frame = el('div', { class: 'architecture-map-frame' }, canvas, edgeSample, activeSample, brokenSample, viewport);
-  const zoomIn = el('button', { type: 'button', 'aria-label': 'Zoom in' }, '+');
-  const zoomOut = el('button', { type: 'button', 'aria-label': 'Zoom out' }, '−');
-  const fit = el('button', { type: 'button', 'aria-label': 'Fit map to view' }, 'Fit');
+  const zoomIn = el('button', { type: 'button', 'aria-label': t('Zoom in') }, '+');
+  const zoomOut = el('button', { type: 'button', 'aria-label': t('Zoom out') }, '−');
+  const fit = el('button', { type: 'button', 'aria-label': t('Fit map to view') }, t('Fit'));
   const size = el('output', { class: 'architecture-map-scale', 'aria-label': 'Map zoom', 'aria-live': 'off' }, '100%');
-  const scoreKey = el('span', {}, 'Internal link score / 100');
+  const scoreKey = el('span', {}, t('Internal link score / 100'));
+  const relation = el('span', { class: 'architecture-link-marker' });
   const element = el('div', { class: 'architecture-map panel' },
     el('div', { class: 'architecture-map-toolbar' },
       el('div', { class: 'architecture-map-legend', role: 'group', 'aria-label': 'Link legend' },
-        el('span', { class: 'architecture-link-marker' }, 'Followed link'),
-        el('span', { class: 'architecture-link-marker is-dashed' }, 'Nofollow only'),
-        el('span', { class: 'architecture-link-marker is-broken' }, 'Broken destination'), scoreKey),
+        el('span', { class: 'architecture-link-marker' }, t('Followed link')),
+        el('span', { class: 'architecture-link-marker is-dashed' }, t('Nofollow only')),
+        el('span', { class: 'architecture-link-marker is-broken' }, t('Broken destination')), relation, scoreKey),
       el('div', { class: 'architecture-map-zoom', role: 'group', 'aria-label': 'Map zoom controls' }, zoomOut, size, zoomIn, fit)),
-    el('p', { class: 'sr-only', id: 'architecture-map-help' }, 'Arrows point to link destinations. Use arrow keys from a URL to move focus and Enter to inspect it.'),
+    el('p', { class: 'sr-only', id: 'architecture-map-help' }, t('Arrows point to link destinations. Use arrow keys from a URL to move focus and Enter to inspect it.')),
     frame);
 
   const context = canvas.getContext('2d');
@@ -480,6 +544,13 @@ export function createArchitectureGraph({ onSelect }) {
     anchor = focusUrl;
     graph = architectureLayout(mode, nodes, edges, focusUrl);
     element.hidden = nodes.length === 0;
+    const tree = mode === 'crawl' || mode === 'directory';
+    for (const key of element.querySelectorAll('.architecture-link-marker')) key.hidden = tree;
+    relation.hidden = !tree;
+    relation.textContent = mode === 'crawl' ? t('Parent to child') : t('Folder hierarchy');
+    element.querySelector('#architecture-map-help').textContent = tree
+      ? t('Arrows point to children. Use arrow keys to select a URL and Enter to inspect it.')
+      : t('Arrows point to link destinations. Use arrow keys from a URL to move focus and Enter to inspect it.');
     scoreKey.hidden = !nodes.some(node => Number.isFinite(node.linkScore));
     edges = graph.edges ?? edges;
     const edgeKeys = new Set(edges.map((edge) => JSON.stringify([edge.sourceUrl, edge.targetUrl])));
@@ -502,18 +573,21 @@ export function createArchitectureGraph({ onSelect }) {
     });
     const buttons = nodes.map((node) => {
       const { x, y } = graph.points.get(node.url);
-      const evidence = nodeEvidence(node);
+      const evidence = nodeEvidence(node, true);
       const displayed = node.displayUrl || node.url;
       const label = pathLabel(displayed);
       const score = Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/100` : null;
-      const description = `Inspect ${displayed}, ${evidence.text}, ${depthLabel(architectureDepth(node), Object.hasOwn(node, 'linkDistance'))}`;
+      const description = t('Inspect {url}, {evidence}, {depth}', {
+        url: isolateLtr(displayed), evidence: evidence.text,
+        depth: depthLabel(architectureDepth(node), Object.hasOwn(node, 'linkDistance')),
+      });
       const button = el('button', { type: 'button', class: 'architecture-map-node', 'aria-description': description,
         title: displayed, dataset: { architectureUrl: node.url, tone: evidence.tone } },
       el('span', { class: 'architecture-node-path' }, label),
       el('span', { class: 'architecture-node-evidence' }, el('span', { title: evidence.text },
         evidence.text.includes(' · ') ? evidence.text.replace(/^HTTP /, '') : evidence.text),
         score && el('small', { class: 'architecture-node-strength', title: `Internal link score ${score}` },
-          el('span', { class: 'sr-only' }, 'Internal link score '), score)));
+          el('span', { class: 'sr-only' }, t('Internal link score ')), score)));
       button.style.left = `${x}px`;
       button.style.top = `${y}px`;
       button.addEventListener('click', () => {
@@ -611,18 +685,18 @@ export function createArchitectureGraph({ onSelect }) {
 
 // Use the same positions and curves as the canvas. Only generated SVG nodes
 // and text go into downloads, never the surrounding report or its credentials.
-function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption }) {
+function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption }, names) {
   const layout = architectureLayout(mode, nodes, edges, focusUrl);
   const circle = radial?.querySelector('svg');
   const w = Math.max(840, circle ? 840 : layout.width + 80);
-  const h = circle ? 620 : layout.height;
+  const h = circle ? Math.max(620, 60 + radial.querySelectorAll('.sunburst-list button').length * 16) : layout.height;
   const svg = svgNode('svg', { viewBox: `0 0 ${w} ${h + 96}`, width: w, height: h + 96,
-    'font-family': 'system-ui, sans-serif', 'font-size': 14, fill: '#172c36' });
+    'font-family': 'Vazirmatn, system-ui, sans-serif', 'font-size': 14, fill: '#172c36' });
   svg.append(svgNode('title', {}, caption), svgNode('rect', { width: '100%', height: '100%', fill: '#fff' }));
   const label = (x, y, text, size = 14) => svgNode('text', { x, y, 'font-size': size }, text);
   svg.append(label(20, 30, 'Site architecture · ' + mode, 20),
     label(20, 55, caption.slice(0, Math.floor(w / 9))),
-    label(20, 77, ('Selected URL · ' + selectedUrl).slice(0, Math.floor(w / 9))));
+    label(20, 77, ('Selected URL · ' + (names.get(selectedUrl) ?? '—')).slice(0, Math.floor(w / 9))));
   if (circle) {
     const copy = circle.cloneNode(true);
     copy.removeAttribute('aria-hidden');
@@ -643,6 +717,7 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
   marker.append(svgNode('path', { d: 'M0 0L10 5L0 10Z', fill: '#475569' }));
   svg.append(marker, group);
   const links = layout.edges ?? edges;
+  for (const id of layout.points.keys()) if (id.startsWith('folder:')) names.set(id, id.slice(7));
   const keys = new Set(links.map(edge => JSON.stringify([edge.sourceUrl, edge.targetUrl])));
   for (const edge of links) {
     const source = layout.points.get(edge.sourceUrl);
@@ -653,7 +728,7 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
     const path = svgNode('path', { d: `M${start.x} ${start.y} C${from.x} ${from.y} ${to.x} ${to.y} ${end.x} ${end.y}`,
       stroke: edge.broken ? '#b53037' : '#557585', 'stroke-width': 2, 'stroke-dasharray': edge.followed === 0 ? '4 4' : 'none',
       fill: 'none', 'marker-end': 'url(#arrow)' });
-    path.append(svgNode('title', {}, edge.sourceUrl + ' → ' + edge.targetUrl + (edge.broken ? ' · Broken' : '')));
+    path.append(svgNode('title', {}, names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '')));
     group.append(path);
   }
   for (const lane of layout.lanes) group.append(label(lane.x, lane.y + 16, lane.label.slice(0, 27)));
@@ -661,16 +736,20 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
     const { x, y } = layout.points.get(node.url);
     const active = selectedUrl === node.url;
     const item = svgNode('g', { transform: `translate(${x} ${y})` });
-    item.append(svgNode('title', {}, node.url + ' · ' + nodeEvidence(node).text),
+    item.append(svgNode('title', {}, names.get(node.url) + ' · ' + nodeEvidence(node).text),
       svgNode('rect', { width, height, rx: 8, fill: active ? '#d9f3f0' : '#f5f8fa', stroke: active ? '#136e75' : '#94a3b8' }),
-      label(9, 25, pathLabel(node.url).slice(0, 22)), label(9, 49, nodeEvidence(node).text.slice(0, 26), 12));
+      label(9, 25, pathLabel(names.get(node.url)).slice(0, 22)), label(9, 49, nodeEvidence(node).text.slice(0, 26), 12));
     group.append(item);
   }
   return svg;
 }
 
-export function exportMap(options, format) {
-  const svg = vectorMap(options);
+export async function exportMap(options, format) {
+  const names = new Map(options.nodes.map(n => [n.url, n.displayUrl || n.url]));
+  const svg = vectorMap(options, names);
+  // Keep the map usable with system fonts if the dashboard has been stopped.
+  const font = await fetch('/workbench/export-font.css').then(r => r.ok ? r.text() : '').catch(() => '');
+  if (font) svg.append(svgNode('style', {}, font));
   const xml = new XMLSerializer().serializeToString(svg);
   // Include only the bounded, filtered branch. Build text nodes before
   // serialization so addresses and titles cannot become active HTML.
@@ -678,16 +757,16 @@ export function exportMap(options, format) {
   const links = options.edges.filter(edge => scope.has(edge.sourceUrl) && scope.has(edge.targetUrl));
   const inventory = el('details', {},
     el('summary', {}, `${scope.size} URLs and ${links.length} links in this view`),
-    el('h2', {}, 'URLs'),
-    el('ul', {}, options.nodes.map(node => el('li', {}, node.url + ' · ' + nodeEvidence(node).text))),
+    el('h2', {}, t('URLs')),
+    el('ul', {}, options.nodes.map(node => el('li', {}, names.get(node.url) + ' · ' + nodeEvidence(node).text))),
     el('h2', {}, 'Links within this view'),
     links.length ? el('ul', {}, links.map(edge => el('li', {},
-      edge.sourceUrl + ' → ' + edge.targetUrl + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))
+      names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))
       : el('p', {}, 'No links were recorded between these URLs.'));
   const html = `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>Site architecture</title>
     <style>
-      body{font:16px/1.5 system-ui;margin:1rem;background:#fff;color:#172c36;overflow-wrap:anywhere}
+      body{font:16px/1.5 Vazirmatn,system-ui,sans-serif;margin:1rem;background:#fff;color:#172c36;overflow-wrap:anywhere}
       h1{font-size:1.4rem;margin:0 0 .5rem}header{display:flex;flex-wrap:wrap;gap:.5rem}
       button,summary{font:inherit;cursor:pointer;padding:.5rem;min-height:44px;box-sizing:border-box}
       button{border:1px solid #557585;background:#f5f8fa;color:inherit;border-radius:5px}

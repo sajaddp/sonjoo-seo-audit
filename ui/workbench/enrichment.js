@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, counted, el, table } from './core.js';
 import { download } from './tools.js';
 
@@ -62,7 +63,7 @@ function analytics(endpoint, selection, urlLink) {
     try {
       status.textContent = (await post({ action: 'status' })).connected
         ? 'Connected with read-only access.'
-        : 'Choose your Desktop app JSON to connect.';
+        : t('Choose your Desktop app JSON to connect.');
     } catch (e) {
       status.textContent = e.message;
     }
@@ -70,7 +71,7 @@ function analytics(endpoint, selection, urlLink) {
   file.onchange = async () => {
     try {
       const client = file.files[0];
-      if (!client || client.size > 16384) throw Error('Choose a Desktop app JSON.');
+      if (!client || client.size > 16384) throw Error(t('Choose a Desktop app JSON.'));
       const { client_id, client_secret } = JSON.parse(await client.text()).installed;
       const data = await post({ action: 'connect', installed: { client_id, client_secret } });
       status.replaceChildren(
@@ -78,7 +79,7 @@ function analytics(endpoint, selection, urlLink) {
         ' then return and check access.'
       );
     } catch {
-      status.textContent = 'Cannot connect. Check the Desktop app JSON.';
+      status.textContent = t('Cannot connect. Check the Desktop app JSON.');
     } finally {
       file.value = '';
     }
@@ -192,7 +193,7 @@ function analytics(endpoint, selection, urlLink) {
     e.preventDefault();
     run.disabled = true;
     output.replaceChildren();
-    status.textContent = 'Loading…';
+    status.textContent = t('Loading…');
     const query = { action: 'analytics', property: property.value, start: start.value, end: end.value };
     try {
       await display({ ...query, at: new Date().toISOString(), data: await post(query) });
@@ -403,7 +404,7 @@ export function rankHistory(url) {
       const rows = read().filter((r) => Object.entries(filter).every(([k, v]) => !v || r[k] === v));
       history.replaceChildren(
         table(
-          ['Google · SerpApi', 'Search', 'Location', 'Rank', 'Change', 'Landing URL'],
+          ['Google · SerpApi', t('Search'), 'Location', 'Rank', t('Change'), 'Landing URL'],
           rows.map((r, i) => {
             const previous = rows.slice(i + 1).find((p) => p.keyword === r.keyword && p.location === r.location);
             const change = r.position && previous?.position ? previous.position - r.position : null;
@@ -411,7 +412,7 @@ export function rankHistory(url) {
               r.time || r.at,
               r.keyword,
               r.location,
-              r.position ?? (r.outside ? 'Outside first ' + r.outside : 'Unavailable'),
+              r.position ?? (r.outside ? 'Outside first ' + r.outside : t('Unavailable')),
               change == null ? '—' : change > 0 ? '↑ ' + change : change < 0 ? '↓ ' + -change : '0',
               r.landing ?? r.error ?? '—',
             ];
@@ -451,7 +452,7 @@ export function rankHistory(url) {
   const root = el(
     'details',
     {},
-    el('summary', {}, 'Google rank history'),
+    el('summary', {}, t('Google rank history')),
     el(
       'p',
       {},

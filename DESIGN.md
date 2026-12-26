@@ -4,7 +4,7 @@ The dashboard is a local analysis tool. A fixed navigation column and a short co
 
 ## Visual language
 
-Use the original Sonjoo logo, the local DM Sans variable face, and the light and dark tokens in [base.css](ui/workbench/base.css). Blue identifies an action, selection or data series. Green, amber and red need a label that explains what happened. Use tabular numbers and 0–100 axes for score plots. Label the measured population and keep missing evidence visible. Use text direction isolation for website content.
+Use the original Sonjoo logo, the local Vazirmatn variable face, and the light and dark tokens in [base.css](ui/workbench/base.css). Blue identifies an action, selection or data series. Green, amber and red need a label that explains what happened. Use tabular numbers and 0–100 axes for score plots. Label the measured population and keep missing evidence visible. Use text direction isolation for website content.
 
 On desktop use 14px body text, 23px page titles, 17px section headings, 34px standard controls and a 4px spacing rhythm. Increase touch targets on coarse pointers. Align by baseline and column. Separate groups with spacing or a fine rule. Reserve floating surfaces for transient choices. Keep comparable values adjacent. On small screens stack related fields and provide a local scroll area for wide evidence.
 

@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { el, table } from './core.js';
 
 const outcomes = {
@@ -9,11 +10,11 @@ const outcomes = {
 };
 
 export function extractionStatus(status) {
-  return Object.hasOwn(outcomes, status) ? outcomes[status] : 'Unavailable';
+  return Object.hasOwn(outcomes, status) ? outcomes[status] : t('Unavailable');
 }
 
 export function extractionEvidence(entries) {
-  return table(['Rule', 'Source', 'Outcome', 'Recorded values'], entries.map((entry) => {
+  return table(['Rule', t('Source'), 'Outcome', 'Recorded values'], entries.map((entry) => {
     const values = Array.isArray(entry.values) ? entry.values : [];
     const recorded = (value) => el('span', { class: 'url-detail-extraction-value' }, value === '' ? '(empty value)' : value);
     return [

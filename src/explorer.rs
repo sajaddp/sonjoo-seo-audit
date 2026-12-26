@@ -13,6 +13,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) mod architecture;
 mod detail;
+mod duplicates;
 pub(crate) mod evidence;
 pub(crate) mod history;
 pub(crate) mod insights;
@@ -250,7 +251,7 @@ pub(crate) fn parse_seeds(input: &str, csv: bool) -> Result<(Vec<String>, Vec<Va
     Ok((valid, invalid))
 }
 
-use crate::crawl_inventory::{DEPTH, Inventory, MEASUREMENT, OBSERVATION, SOURCES};
+use crate::crawl_inventory::{DEPTH, FIRST, Inventory, MEASUREMENT, OBSERVATION, SOURCES};
 #[cfg(test)]
 pub(crate) fn capture(
     opts: &AuditOptions,
@@ -432,6 +433,8 @@ pub(crate) fn capture_from_source(
     let entry = normalize(&opts.url);
     let mut robots_by_body = HashMap::new();
     let mut mismatches = detail::Mismatches::default();
+    let mut cohort_id = 0usize;
+    let mut comparable = 0usize;
     records.visit_records(|record| {
         let record=&record;
         let url = text(record, "url");
@@ -495,6 +498,7 @@ pub(crate) fn capture_from_source(
                     &normalize,
                 )
             };
+            let mut preferred = None;
             let observations =
                 captured
                     .filter(|_| final_status.is_some())
@@ -508,7 +512,13 @@ pub(crate) fn capture_from_source(
                             discover_javascript,
                             has_links,
                         )?;
-                        if coverage["textAnalysis"]==true && has_links && fields.contains_key("title") && !crate::captures::private_response(&page.headers){
+                        let html = fields.contains_key("title");
+                        if html || crate::rules::group1::header_canonicals(page).next().is_some() {
+                            let (evidence,target) = canonical_declarations(page,html);
+                            preferred = target;
+                            fields.insert("canonicalEvidence".into(),evidence);
+                        }
+                        if coverage["textAnalysis"]==true && has_links && fields.contains_key("title") && !page.private_response(){
                             fields.insert("analysisText".into(), analysis_text(page));
                         }
                         Ok::<_,anyhow::Error>(fields)
@@ -603,6 +613,22 @@ pub(crate) fn capture_from_source(
             } else if let Some(chain) = record["redirectChain"].as_array() {
                 row["redirectCount"] = json!(chain.len().saturating_sub(1));
             }
+            if reason != "redirect" && reason != "robots-blocked" && row["socialMeta"].is_object() {
+                if let Some(key) = records.get("comparison",url)?.as_str() {
+                    let mut summary = get(&db,"duplicates",key)?.unwrap_or_default();
+                    comparable += 1;
+                    duplicates::observe(&mut summary, &row["canonicalEvidence"], preferred.as_deref());
+                    if summary["members"] == 2 {
+                        cohort_id += 1;
+                        summary["group"] = json!(format!("Group {cohort_id}"));
+                    }
+                    set(&db,"duplicates",key,&summary)?;
+                    row["_comparisonKey"] = json!(key);
+                }
+                if let Some(peer) = records.get("similar",url)?.as_str() {
+                    row["comparison"] = json!({"state":"Near candidate","similar":peer});
+                }
+            }
             set(&db,"base",url,&row)?;
             Ok(())
         };
@@ -660,6 +686,10 @@ pub(crate) fn capture_from_source(
                 .filter_map(Value::as_str)
                 .collect();
             row["sources"] = json!(known);
+            let discovery = records.get(FIRST,url)?;
+            if discovery.is_object() {
+                row["firstDiscovery"] = discovery;
+            }
             if let Some(state) = records.get(MEASUREMENT,url)?.as_str() {
                 row["measurement"] = json!(state);
                 if row["status"].is_null() && state == "robots-blocked" {
@@ -692,6 +722,16 @@ pub(crate) fn capture_from_source(
         let parents: usize = db
             .prepare_cached("SELECT count(*) FROM parents WHERE target=?1")?
             .query_row([&url], |r| r.get(0))?;
+        if let Some(key) = row.as_object_mut().and_then(|r| r.remove("_comparisonKey")) {
+            let summary = get(&db, "duplicates", key.as_str().unwrap_or_default())?
+                .ok_or_else(|| anyhow::anyhow!("Missing comparison cohort"))?;
+            if summary["members"].as_u64().unwrap_or_default() > 1 {
+                row["comparison"] = json!({"state":"Exact duplicate","group":summary["group"],
+                    "members":summary["members"],"canonical":duplicates::classify(&summary)});
+            } else if row["comparison"].is_null() && comparable > 1 {
+                row["comparison"] = json!({"state":"Unique"});
+            }
+        }
         row["inlinkCount"] = json!(parents);
         if let Some(sources) = row
             .get_mut("canonicalEvidence")
@@ -841,12 +881,13 @@ fn analysis_text(page: &Context) -> Value {
         "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 
-fn canonical_declarations(page: &Context, html: bool) -> Value {
+fn canonical_declarations(page: &Context, html: bool) -> (Value, Option<String>) {
     let base = page.original_document_base();
     let document = page.document_url();
     let mut targets = BTreeSet::new();
     let mut sources = Vec::new();
     let mut invalid = false;
+    let mut truncated = false;
     let mut observe = |source: &str, base: &url::Url, value: &str| {
         let target = base.join(value).ok().filter(|url| {
             !value.trim().is_empty()
@@ -861,13 +902,15 @@ fn canonical_declarations(page: &Context, html: bool) -> Value {
         } else {
             invalid = true
         }
-        if sources.len() < 8 {
+        if sources.len() == 8 {
+            truncated = true;
+        } else {
             let destination = target.and_then(detail::evidence_url);
             sources.push(json!({"source":source,"destination":destination.as_ref().map(|p|&p.0),"queryRedacted":destination.is_some_and(|p|p.1)}));
         }
     };
     if html {
-        for tag in page.select("link[rel~=canonical i]") {
+        for tag in page.select("head link[rel~=canonical i]") {
             observe("HTML", &base, tag.attr("href").unwrap_or(""));
         }
     }
@@ -885,25 +928,76 @@ fn canonical_declarations(page: &Context, html: bool) -> Value {
     } else {
         "Other target"
     };
-    json!({"state":state,"sources":sources})
+    (
+        json!({"state":state,"sources":sources,"truncated":truncated}),
+        targets.pop_first(),
+    )
 }
 
 #[test]
 fn equivalent_and_conflicting_canonical_declarations() {
+    let invalid = Context::from_html(
+        "https://example.test/a",
+        "<body><link rel=canonical href='/a'>",
+    );
+    assert_eq!(canonical_declarations(&invalid, true).0["state"], "Missing");
+    let query = Context::from_html(
+        "https://example.test/a",
+        "<head><link rel=canonical href='/view?id=1'></head><body><link rel=canonical href='/ignored'>",
+    );
+    let (evidence, target) = canonical_declarations(&query, true);
+    assert_eq!(evidence["state"], "Other target");
+    assert_eq!(
+        target.unwrap(),
+        query.normalize_site_url("https://example.test/view?id=1")
+    );
+    assert!(!evidence.to_string().contains("id=1"));
     let mut page = Context::from_html("https://example.test/a", "<link rel=canonical href='/a'>");
     page.headers.insert(
         "link".into(),
         "<https://example.test/a>; rel=canonical".into(),
     );
-    assert_eq!(canonical_declarations(&page, true)["state"], "Self");
+    assert_eq!(canonical_declarations(&page, true).0["state"], "Self");
     page.headers
         .insert("link".into(), "</b>; rel=canonical".into());
-    assert_eq!(canonical_declarations(&page, true)["state"], "Conflicting");
     assert_eq!(
-        canonical_declarations(&page, false)["state"],
+        canonical_declarations(&page, true).0["state"],
+        "Conflicting"
+    );
+    assert_eq!(
+        canonical_declarations(&page, false).0["state"],
         "Other target"
     );
 }
+fn is_html(page: &Context, media: &str) -> bool {
+    !page.html.trim().is_empty()
+        && (media.eq_ignore_ascii_case("text/html")
+            || media.eq_ignore_ascii_case("application/xhtml+xml")
+            || media.is_empty() && crate::rules::compiled_regex(
+                r"(?i)<(?:!doctype\s+html|html|head|body|title|meta|main|article|section|h1|p|div|a)\b",
+            ).is_match(&page.html))
+}
+
+pub(crate) fn single_metadata(page: &Context, row: &mut Value) {
+    let media = page
+        .header("content-type")
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if (200..300).contains(&page.status)
+        && page.status != 206
+        && !page.private_response()
+        && is_html(page, media)
+    {
+        row["socialMeta"] = insights::social::capture(page);
+        row["canonicalEvidence"] = canonical_declarations(page, true).0;
+        row["contentStats"] = json!({"titles":page.html_title_elements().count(),"descriptions":page.select("meta[name=description i]").len()});
+    }
+    row["openGraph"] = json!(insights::social::assessment(&row["socialMeta"]));
+}
+
 fn page_observations(
     db: &rusqlite::Connection,
     page: &Context,
@@ -947,27 +1041,9 @@ fn page_observations(
     if let Some(media) = media_type(media) {
         fields.insert("contentType".into(), json!(media.to_ascii_lowercase()));
     }
-    let html = !page.html.trim().is_empty()
-        && (media.eq_ignore_ascii_case("text/html")
-            || media.eq_ignore_ascii_case("application/xhtml+xml")
-            || media.is_empty() && crate::rules::compiled_regex(
-                r"(?i)<(?:!doctype\s+html|html|head|body|title|meta|main|article|section|h1|p|div|a)\b",
-            ).is_match(&page.html));
-    if html
-        || crate::rules::group1::header_canonicals(page)
-            .next()
-            .is_some()
-    {
-        fields.insert(
-            "canonicalEvidence".into(),
-            canonical_declarations(page, html),
-        );
-    }
+    let html = is_html(page, media);
     if html {
-        if (200..300).contains(&page.status)
-            && page.status != 206
-            && !crate::captures::private_response(&page.headers)
-        {
+        if (200..300).contains(&page.status) && page.status != 206 && !page.private_response() {
             if page.rendered_html.is_some() || page.render_diagnostics.is_some() {
                 fields.insert("domChanges".into(), render::compare(page));
             }
@@ -1396,6 +1472,7 @@ impl<'a> InventoryQuery<'a> {
         offset: usize,
         limit: usize,
         retained: &mut crate::resource::OwnedDocument,
+        project: impl Fn(&Value) -> Value,
         scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<Option<Value>>,
     ) -> Result<Option<Value>> {
         let mut selected = Vec::new();
@@ -1431,10 +1508,10 @@ impl<'a> InventoryQuery<'a> {
                 stmt.execute(rusqlite::params![
                     key,
                     text(row, "url"),
-                    serde_json::to_string(&inventory_listing_row(row))?
+                    serde_json::to_string(&project(row))?
                 ])?;
             } else if total >= offset && selected.len() < limit {
-                let item = inventory_listing_row(row);
+                let item = project(row);
                 serde_json::to_writer(&mut *retained, &item)?;
                 selected.push(item);
             }

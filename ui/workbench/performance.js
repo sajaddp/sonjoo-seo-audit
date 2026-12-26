@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { counted, el, table } from './core.js';
 import { field, action, post, selectionRows } from './enrichment.js';
 import { clearFieldCache, download, fieldAddress, fieldObservation } from './tools.js';
@@ -70,8 +71,8 @@ export function performancePanel(context, selection, urlLink) {
     const groups = new Map();
     const [label, good, poor] = metrics[key];
     for (const row of records) {
-      const label = row.state || (row.error
-        ? 'Unavailable'
+      const label = t(row.state) || (row.error
+        ? t('Unavailable')
         : row.unavailableRequests
           ? 'Partial local run'
           : row.scope === 'origin'
@@ -88,14 +89,14 @@ export function performancePanel(context, selection, urlLink) {
     const show = (rows) =>
       list.replaceChildren(
         table(
-          ['Page', metrics[key][0], 'Scope', 'Time / version', 'Diagnostics'],
+          [t('Page'), metrics[key][0], t('Scope'), 'Time / version', 'Diagnostics'],
           rows.map((r) => [
             pageCell(r),
             r.metrics?.[key] ?? '—',
             r.unavailableRequests ? 'Partial local run · ' + counted(r.unavailableRequests, 'unavailable request')
               : r.scope || sources[r.source],
-            r.state ? '—' : (r.at || 'Unknown') + ' · ' + (r.version || 'Version unavailable'),
-            r.state || r.error || el('details', {}, el('summary', {}, 'Evidence'), el('pre', {}, JSON.stringify(r, null, 2))),
+            r.state ? '—' : (r.at || t('Unknown')) + ' · ' + (r.version || 'Version unavailable'),
+            t(r.state) || r.error || el('details', {}, el('summary', {}, 'Evidence'), el('pre', {}, JSON.stringify(r, null, 2))),
           ]),
           { label: metrics[key][0] }
         )
@@ -123,7 +124,7 @@ export function performancePanel(context, selection, urlLink) {
             : ' selected pages measured. Shares use all selected URLs. Lab timings are diagnostic.')
       ),
       table(
-        [metrics[key][0], 'URLs', 'Share'],
+        [metrics[key][0], t('URLs'), 'Share'],
         [...groups].map(([label, rows]) => [
           action(label, () => show(rows)),
           rows.length,
@@ -327,14 +328,14 @@ export function performancePanel(context, selection, urlLink) {
   const root = el(
     'details',
     { class: 'investigation-disclosure' },
-    el('summary', {}, 'Performance lab and field data'),
+    el('summary', {}, t('Performance lab and field data')),
     el(
       'div',
       { class: 'stack investigation-disclosure-body' },
       load,
       scope,
       field('Select up to five URLs', selectionBox),
-      el('div', { class: 'row' }, field('Source', source), field('Device', device), field('Metric', metric)),
+      el('div', { class: 'row' }, field(t('Source'), source), field('Device', device), field('Metric', metric)),
       help, setup,
       el('label', {}, reload, ' Refresh results cached for one hour in this tab'),
       el('div', { class: 'row' }, check, run, cancel, clear),

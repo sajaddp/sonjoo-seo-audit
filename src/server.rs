@@ -1,5 +1,6 @@
 //! Loopback-only audit dashboard and HTTP API.
 mod crux;
+mod prompts;
 mod providers;
 use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
@@ -141,6 +142,7 @@ struct App {
     extraction_preview_slots: Arc<Semaphore>,
     picker_samples: PickerSamples,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
+    ai: Arc<tokio::sync::Mutex<prompts::Session>>,
     analytics: Arc<tokio::sync::Mutex<search_console::Session>>,
     sheets: Arc<tokio::sync::Mutex<search_console::Session>>,
     sheet_preview: Arc<tokio::sync::Mutex<Option<crate::sheets::Preview>>>,
@@ -610,6 +612,9 @@ fn workbench_title(path: &str) -> Option<&'static str> {
         "/activity" => Some("Activity"),
         "/logs" => Some("Log analysis"),
         "/tools" => Some("SEO tools"),
+        "/tools/utm" => Some("UTM link builder"),
+        "/tools/draft" => Some("Draft content analysis"),
+        "/tools/keyword-gaps" => Some("Competitor keyword gaps"),
         "/settings" => Some("Settings"),
         "/donate" => Some("Support Sonjoo"),
         _ => {
@@ -1045,6 +1050,7 @@ impl ProfessionalFormat {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ExportBranding {
+    narrative: Option<String>,
     #[serde(default)]
     white_label: bool,
     sections: Option<Vec<professional::pdf::Section>>,
@@ -1082,11 +1088,12 @@ async fn professional_branding(req: Request) -> Result<Branding, Box<Response>> 
     })?;
     let input: ExportBranding = serde_json::from_slice(&bytes).map_err(|_| {
         Box::new(option_error(
-            "Send agency, client and logo strings, a whiteLabel boolean and sections from findings, categories or advisory. All fields are optional.",
+            "Send narrative, agency, client and logo strings, a whiteLabel boolean and sections from findings, categories or advisory. All fields are optional.",
         ))
     })?;
     Branding::new(input.agency, input.client, input.logo)
         .and_then(|branding| branding.customize(input.white_label, input.sections))
+        .and_then(|branding| branding.with_narrative(input.narrative))
         .map_err(|error| Box::new(option_error(error)))
 }
 
@@ -1743,7 +1750,15 @@ fn inventory_window(
         Err(error) => return *error,
     };
     let mut retained = crate::resource::OwnedDocument::new(budget);
-    match selection.listing(offset, limit, &mut retained, scan) {
+    let preview = field(query, "promptSource");
+    if preview.is_some_and(|s| limit > 10 || (s != "body" && !s.starts_with("extract:"))) {
+        return option_error("Preview up to ten pages from body text or a named extraction.");
+    }
+    let project = |row: &Value| match preview {
+        Some(source) => prompts::preview(row, source),
+        None => crate::explorer::inventory_listing_row(row),
+    };
+    match selection.listing(offset, limit, &mut retained, project, scan) {
         Ok(Some(value)) => good(value),
         Ok(None) => crawl_unavailable(),
         Err(error) => fail(
@@ -2860,6 +2875,11 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/report.css" => (include_bytes!("../ui/workbench/report.css"), CSS),
         "/workbench/investigate.css" => (include_bytes!("../ui/workbench/investigate.css"), CSS),
         "/workbench/architecture.css" => (include_bytes!("../ui/workbench/architecture.css"), CSS),
+        "/workbench/locale.js" => (include_bytes!("../ui/workbench/locale.js"), JS),
+        "/workbench/locales.json" => (
+            include_bytes!("../ui/workbench/locales.json"),
+            "application/json; charset=utf-8",
+        ),
         "/workbench/appearance.js" => (include_bytes!("../ui/workbench/appearance.js"), JS),
         "/workbench/app.js" => (include_bytes!("../ui/workbench/app.js"), JS),
         "/workbench/core.js" => (include_bytes!("../ui/workbench/core.js"), JS),
@@ -2878,6 +2898,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/search-console.js" => (include_bytes!("../ui/workbench/search-console.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/social.js" => (include_bytes!("../ui/workbench/social.js"), JS),
+        "/workbench/planning.js" => (include_bytes!("../ui/workbench/planning.js"), JS),
         "/workbench/tools.js" => (include_bytes!("../ui/workbench/tools.js"), JS),
         "/workbench/performance.js" => (include_bytes!("../ui/workbench/performance.js"), JS),
         "/workbench/redirects.js" => (include_bytes!("../ui/workbench/redirects.js"), JS),
@@ -2890,6 +2911,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/architecture-graph.js" => {
             (include_bytes!("../ui/workbench/architecture-graph.js"), JS)
         }
+        "/workbench/prompts.js" => (include_bytes!("../ui/workbench/prompts.js"), JS),
         "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
         "/workbench/extraction-results.js" => {
             (include_bytes!("../ui/workbench/extraction-results.js"), JS)
@@ -2897,7 +2919,8 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/url-detail.js" => (include_bytes!("../ui/workbench/url-detail.js"), JS),
         "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
-        "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
+        "/workbench/export-font.css" => (crate::reports::EXPORT_FONT_CSS.as_bytes(), CSS),
+        "/vazirmatn.woff2" => (include_bytes!("../ui/fonts/vazirmatn.woff2"), "font/woff2"),
         "/workbench/sonjoo-whiteboard.png" => (
             include_bytes!("../ui/workbench/sonjoo-whiteboard.png"),
             "image/png",
@@ -3057,15 +3080,25 @@ async fn log_export(app: &App, input: Value) -> Response {
 }
 
 async fn dispatch_inner(app: App, req: Request) -> Response {
-    // Google returns by cross-site navigation. Only this one-use, state-bound
-    // loopback callback may run without the dashboard cookie and origin guard.
+    // OAuth returns by cross-site navigation. Only one-use, state-bound
+    // loopback callbacks may run without the dashboard cookie and origin guard.
     if req.method() == "GET"
-        && req.uri().path() == search_console::CALLBACK
+        && matches!(
+            req.uri().path(),
+            search_console::CALLBACK | prompts::chatgpt::CALLBACK
+        )
         && req
             .headers()
             .get(header::HOST)
             .is_some_and(|h| *h == format!("127.0.0.1:{}", app.port))
     {
+        if req.uri().path() == prompts::chatgpt::CALLBACK {
+            return prompts::chatgpt::callback(
+                app,
+                req.uri().query().unwrap_or_default().to_owned(),
+            )
+            .await;
+        }
         let drive = url::form_urlencoded::parse(req.uri().query().unwrap_or_default().as_bytes())
             .any(|(k, v)| k == "state" && v.starts_with("drive."));
         let analytics =
@@ -4365,6 +4398,7 @@ async fn serve_dashboard(
         extraction_preview_slots: Arc::new(Semaphore::new(2)),
         picker_samples: PickerSamples::default(),
         architecture: Arc::new(Mutex::new(None)),
+        ai: Arc::default(),
         analytics: Arc::default(),
         sheets: Arc::default(),
         sheet_preview: Arc::default(),
@@ -4944,6 +4978,7 @@ mod interface_tests {
             extraction_preview_slots: Arc::new(Semaphore::new(2)),
             picker_samples: PickerSamples::default(),
             architecture: Arc::new(Mutex::new(None)),
+            ai: Arc::default(),
             analytics: Arc::default(),
             sheets: Arc::default(),
             sheet_preview: Arc::default(),

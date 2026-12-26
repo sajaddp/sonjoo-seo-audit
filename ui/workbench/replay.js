@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, el } from './core.js';
 
 const action = (label, onclick) => el('button', { type: 'button', onclick }, label);
@@ -83,10 +84,10 @@ export function replayButton(endpoint, initial) {
     let request;
     let offset = 0;
     let preferred = 'desktop-dom';
-    const back = action('Back', () => show(history.pop()));
+    const back = action(t('Back'), () => show(history.pop()));
     const pages = action('All pages', () => { history.length = 0; show(); });
     const navigation = el('div', { class: 'row' }, back, pages);
-    const close = action('Close', () => dialog.close());
+    const close = action(t('Close'), () => dialog.close());
     const dialog = el('dialog', { class: 'crawl-replay', 'aria-label': 'Archived crawl' },
       el('div', { class: 'row' }, title, close), status, navigation, body);
     dialog.onclose = () => { request?.abort(); dialog.remove(); };
@@ -144,7 +145,7 @@ export function replayButton(endpoint, initial) {
               const nextBatch = await api(endpoint + '?' + params, { signal });
               if (!signal.aborted) renderFiles(nextBatch, next);
             } catch (error) {
-              if (!signal.aborted) rows.replaceChildren('Could not read files. ', action('Retry', () => loadFiles(next)));
+              if (!signal.aborted) rows.replaceChildren('Could not read files. ', action(t('Retry'), () => loadFiles(next)));
             }
           };
           rows.replaceChildren();

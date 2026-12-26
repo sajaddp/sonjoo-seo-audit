@@ -23,7 +23,7 @@
 .report-address a:hover { color: var(--accent); text-decoration: underline; }
 .report-address:focus-within { white-space: normal; overflow: visible; }
 .report-record { margin-top: 7px; color: var(--muted); font-size: .8rem; }
-.report-id { font: .76rem var(--mono); margin-inline-start: auto; }
+.report-id { font: .76rem var(--display); margin-inline-start: auto; }
 .report-tools { justify-content: flex-end; max-inline-size: 100%; }
 .report-jump { display: none; }
 .report-picker > summary {
@@ -61,8 +61,8 @@
 .report-disclosure > summary::after {
   width: .45rem;
   height: .45rem;
-  border-inline-end: 1.5px solid currentColor;
-  border-block-end: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
   content: "";
   transform: rotate(45deg);
   transform-origin: 60% 60%;
@@ -203,6 +203,14 @@
   padding-inline: clamp(12px, 2cqi, 25px);
   border-radius: 6px;
 }
+#report-overview > .report-disclosure > summary {
+  justify-content: flex-end;
+  min-height: 34px;
+  padding-block: 4px;
+  color: var(--accent-strong);
+  font-size: .8125rem;
+  font-weight: 600;
+}
 .summary-layout {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -251,6 +259,7 @@
 .rule-total { text-decoration-thickness: 1px; color: var(--danger); }
 .report-metrics > div:last-child .rule-total { color: var(--warning); }
 .rule-total:hover { color: var(--accent); }
+.report-snapshot > .report-disclosure { grid-column: 1 / -1; border: 0; }
 .report-snapshot-note {
   grid-column: 1 / -1;
   padding: 8px 11px;
@@ -714,7 +723,7 @@
   .report-pagination { padding-inline: 7px; }
 }
 @container (max-width: 25rem) {
-  .report-issue-filter { padding: 10px; grid-template-columns: minmax(0, 1fr); }
+  .report-issue-filter { padding: 10px; gap: 7px; }
   #fix-queue .report-issue-row { grid-template: "rank name" auto "rank status" auto "rank points" auto / 1rem minmax(0, 1fr); }
   #fix-queue .report-issue-row > :is(.report-chip, .report-issue-distribution, .report-issue-points) { text-align: start; justify-self: start; max-width: none; }
 }
@@ -899,3 +908,16 @@
   .pdf-distribution { grid-template-columns: auto 1fr; margin-block-start: 8px; }
   .pdf-distribution > span { grid-column: 1 / -1; font-weight: 650; }
 }
+.repair-matrix { grid-column: 1 / -1; min-width: 0; }
+.repair-matrix > summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.matrix-scroll { overflow-x: auto; }
+.matrix-scroll table { width: 100%; font-variant-numeric: tabular-nums; }
+.matrix-scroll :is(th,td) { text-align: center; padding: 4px; }
+.matrix-scroll th:first-child { text-align: start; }
+.matrix-scroll button { width: 100%; }
+.repair-plan-row { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; border-block-start: 1px solid var(--line); padding-block-start: 8px; overflow-wrap: anywhere; }
+.repair-plan-row label { display: grid; gap: 4px; }
+.pdf-narrative, .pdf-narrative :is(select, textarea), .report-branding-form { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.pdf-narrative .field { margin-block-start: 10px; }
+.pdf-narrative [role=status] { max-height: 10rem; overflow: auto; }
+.matrix-scroll button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }

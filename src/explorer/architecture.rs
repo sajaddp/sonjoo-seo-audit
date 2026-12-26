@@ -495,7 +495,12 @@ impl Node {
             ] {
                 fields.insert(field.into(), self.row[field].clone());
             }
-            for field in ["crawlDepth", "linkDistance", "reachability"] {
+            for field in [
+                "crawlDepth",
+                "linkDistance",
+                "reachability",
+                "firstDiscovery",
+            ] {
                 if let Some(value) = self.row.get(field) {
                     fields.insert(field.into(), value.clone());
                 }
@@ -919,13 +924,20 @@ impl Architecture {
         let mut get = db.prepare("SELECT * FROM nodes WHERE url=?1")?;
         for url in &visible {
             let mut rows = get.query([url])?;
-            nodes.push(
-                node(
-                    rows.next()?
-                        .ok_or_else(|| anyhow::anyhow!("Missing graph node"))?,
-                )?
-                .view(),
-            );
+            let mut view = node(
+                rows.next()?
+                    .ok_or_else(|| anyhow::anyhow!("Missing graph node"))?,
+            )?
+            .view();
+            if let Some(first) = view.get_mut("firstDiscovery")
+                && first["parent"]
+                    .as_str()
+                    .is_some_and(|url| !included.contains(url))
+            {
+                first["parent"] = Value::Null;
+                first["outsideWindow"] = json!(true);
+            }
+            nodes.push(view);
         }
         let mut edges = Vec::new();
         let (mut visible_total, mut shown_incoming, mut shown_outgoing) = (0usize, 0usize, 0usize);

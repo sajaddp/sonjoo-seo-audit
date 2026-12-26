@@ -1,20 +1,4 @@
 use super::*;
-fn og(ctx: &Context, key: &str) -> Option<(String, String)> {
-    for attr in ["property", "name"] {
-        let selector = format!("head meta[{attr}=\"{key}\"]");
-        if ctx.count(&selector) > 0 {
-            return Some((
-                ctx.attr(&selector, "content")
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned(),
-                attr.to_owned(),
-            ));
-        }
-    }
-    None
-}
-
 fn primary_image_dimensions(ctx: &Context, attribute: &str) -> [Option<String>; 2] {
     let mut dimensions = [None, None];
     let mut attached = false;
@@ -24,7 +8,13 @@ fn primary_image_dimensions(ctx: &Context, attribute: &str) -> [Option<String>; 
             .attr("property")
             .or_else(|| element.attr("name"))
             .unwrap_or("");
-        if key == "og:image" && !attached && element.attr(attribute) == Some("og:image") {
+        if key.eq_ignore_ascii_case("og:image") || key.eq_ignore_ascii_case("og:image:url") {
+            if attached {
+                break;
+            }
+            if element.attr(attribute) != Some(key) {
+                continue;
+            }
             attached = true;
         } else if attached {
             let index = match key {
@@ -59,7 +49,8 @@ fn canonical_identity(mut url: url::Url) -> Option<url::Url> {
 
 fn compare_canonical(ctx: &Context) -> Value {
     let id = "social-og-url-canonical";
-    let share = og(ctx, "og:url")
+    let share = ctx
+        .open_graph("og:url")
         .map(|(value, _)| value)
         .filter(|v| !v.is_empty());
     let canonical = ctx
@@ -123,7 +114,7 @@ fn compare_canonical(ctx: &Context) -> Value {
 
 fn og_rule(ctx: &Context, key: &str, label: &str, field: &str, is_url: bool) -> Value {
     let id = format!("social-{}", key.replace(':', "-"));
-    let Some((value, attr)) = og(ctx, key) else {
+    let Some((value, attr)) = ctx.open_graph(key) else {
         return fail(
             &id,
             format!("No <meta property=\"{key}\"> tag found in the document"),
@@ -479,8 +470,11 @@ fn duplicate_og(ctx: &Context) -> Value {
             "not-compared",
         );
     }
-    let title = og(ctx, "og:title").map(|v| v.0).unwrap_or_default();
-    let desc = og(ctx, "og:description").map(|v| v.0).unwrap_or_default();
+    let title = ctx.open_graph("og:title").map(|v| v.0).unwrap_or_default();
+    let desc = ctx
+        .open_graph("og:description")
+        .map(|v| v.0)
+        .unwrap_or_default();
     if title.is_empty() && desc.is_empty() {
         return not_measured(
             id,
@@ -501,7 +495,7 @@ fn duplicate_og(ctx: &Context) -> Value {
             |page| {
                 let url = page["url"].as_str().unwrap_or("");
                 let document = ctx.peer_html(page).unwrap_or_default().into_context(url);
-                og(&document, field).map(|v| normalize(&v.0))
+                document.open_graph(field).map(|v| normalize(&v.0))
             },
         )
     };
@@ -623,7 +617,9 @@ fn share_images(ctx: &Context) -> Vec<Value> {
     if !reachable && !size_enabled {
         return vec![];
     }
-    let primary_image = og(ctx, "og:image").filter(|(value, _)| !value.is_empty());
+    let primary_image = ctx
+        .open_graph("og:image")
+        .filter(|(value, _)| !value.is_empty());
     let [width, height] = primary_image.as_ref().map_or([None, None], |(_, attr)| {
         primary_image_dimensions(ctx, attr)
     });
@@ -903,4 +899,24 @@ fn share_images(ctx: &Context) -> Vec<Value> {
         }
     };
     vec![size, reachable]
+}
+
+#[test]
+fn open_graph_image_url_alias_uses_first_image() {
+    let ctx = Context::from_html(
+        "https://example.test/",
+        "<head><meta property='og:image:url' content='https://example.test/i'><meta property='og:image:width' content='600'><meta property='og:image' content='https://example.test/j'></head>",
+    );
+    assert_eq!(
+        og_rule(&ctx, "og:image", "Open Graph image", "ogImage", true)["status"],
+        "pass"
+    );
+    assert_eq!(
+        ctx.open_graph("og:image").unwrap().0,
+        "https://example.test/i"
+    );
+    assert_eq!(
+        primary_image_dimensions(&ctx, "property")[0].as_deref(),
+        Some("600")
+    );
 }

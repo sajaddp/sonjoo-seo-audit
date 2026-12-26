@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, classificationLabels, el, getInfo, icon } from './core.js';
 import { extractionProfile } from './extraction-profile.js';
 
@@ -19,7 +20,7 @@ export function normalizeWebsiteAddress(value) {
 }
 
 export function settingsSearch() {
-  const search = el('input', { type: 'search', placeholder: 'Find a setting', 'aria-label': 'Find a setting' });
+  const search = el('input', { type: 'search', placeholder: t('Find a setting'), 'aria-label': t('Find a setting') });
   const matches = el('div', { class: 'setting-matches', 'aria-live': 'polite' });
   search.addEventListener('input', () => {
     matches.replaceChildren();
@@ -40,7 +41,7 @@ export function settingsSearch() {
         focus.scrollIntoView({ block: 'center' });
       } }, name));
     }
-    if (!matches.childElementCount) matches.append('No matching settings.');
+    if (!matches.childElementCount) matches.append(t('No matching settings.'));
   });
   search.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
@@ -82,7 +83,7 @@ const disclose = (label, ...children) => el('details', { class: 'run-disclosure 
 const lines = (input) => input.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
 const lineField = (values = []) => el('textarea', { rows: 2, spellcheck: 'false' }, values.join('\n'));
 const grid = (...children) => el('div', { class: 'profile-grid' }, ...children);
-const priorityChoices = [['normal', 'Normal'], ['high', 'Higher'], ['low', 'Lower'], ['ignore', 'Hide from fix queue']];
+const priorityChoices = [['normal', t('Normal')], ['high', 'Higher'], ['low', 'Lower'], ['ignore', 'Hide from fix queue']];
 
 function repairPreferences(overrides = {}, title, change) {
   const priorities = new Map(Object.entries(overrides).filter(([, value]) => value.priority || value.fail_ci || value.classification)
@@ -127,7 +128,7 @@ function repairPreferences(overrides = {}, title, change) {
       .map(([id, value]) => {
         const name = rules.get(id) ?? id;
         const edit = el('button', { type: 'button', class: 'button', disabled: !rules.has(id),
-          'aria-label': `Edit settings for ${name}`, onClick: () => { rule.value = id; syncEditor(); priority.focus(); } }, 'Edit');
+          'aria-label': `Edit settings for ${name}`, onClick: () => { rule.value = id; syncEditor(); priority.focus(); } }, t('Edit'));
         return el('li', {}, el('span', {}, name), el('span', { class: 'muted' }, priorityChoices.find(([key]) => key === value)?.[1],
           classificationLabels[classifications.get(id)] && ' · ' + classificationLabels[classifications.get(id)],
           gates.has(id) && ' · Required in CI'), edit);
@@ -302,15 +303,15 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const rules = config.rules ?? {};
   const name = el('input', { type: 'text', required: true, maxlength: 80, value: profile?.name ?? '' });
   const address = el('input', { type: 'text', inputmode: 'url', required: true, maxlength: 2048, value: profile?.url ?? site });
-  const scope = choice([['crawl', 'Website crawl'], ['single', 'Single page'], ['list', 'URL list']],
+  const scope = choice([['crawl', t('Website crawl')], ['single', t('Single page')], ['list', t('URL list')]],
     profile ? profileScope(current) : 'crawl');
   const list = el('textarea', { rows: 4, spellcheck: 'false' }, current.urlList ?? '');
-  const listLabel = field('URLs, one per line', list, 'Every URL must use the same scheme, host, and port as the profile.');
+  const listLabel = field(t('URLs, one per line'), list, 'Every URL must use the same scheme, host, and port as the profile.');
   const preferred = checkbox('Use as the site default', profile?.isDefault ?? false);
-  const rendering = checkbox('Render with Chromium', profileRendering(current, defaults.measureCwv));
-  const sitemaps = checkbox('Discover URLs from XML sitemaps', current.discoverSitemaps ?? defaults.discoverSitemaps);
-  const mobile = checkbox('Mobile parity', current.mobile === true);
-  const interaction = checkbox('Simulate interaction', current.simulateInteraction === true);
+  const rendering = checkbox(t('Render with Chromium'), profileRendering(current, defaults.measureCwv));
+  const sitemaps = checkbox(t('Discover URLs from XML sitemaps'), current.discoverSitemaps ?? defaults.discoverSitemaps);
+  const mobile = checkbox(t('Mobile parity'), current.mobile === true);
+  const interaction = checkbox(t('Simulate interaction'), current.simulateInteraction === true);
   const staging = checkbox('Staging mode', current.staging === true);
   const save = checkbox('Save audit reports', current.save !== false);
   const external = checkbox('Check external links', config.external_links?.enabled !== false);
@@ -318,9 +319,9 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const numeric = (min, max, value = '') => el('input', { type: 'number', min, max, step: 1, inputmode: 'numeric', value });
   const maxPages = numeric(1, Number.MAX_SAFE_INTEGER, current.maxPages ?? defaults.maxPages);
   const maxDepth = numeric(0, 10000, current.maxDepth ?? '');
-  const depthField = field('Crawl depth limit', maxDepth,
+  const depthField = field(t('Crawl depth limit'), maxDepth,
     '0 collects only starting URLs. Sitemaps can supply more starting URLs. Leave blank to inherit the configured limit.');
-  maxDepth.setAttribute('aria-label', 'Crawl depth limit');
+  maxDepth.setAttribute('aria-label', t('Crawl depth limit'));
   maxDepth.setAttribute('aria-describedby', 'profile-depth-hint');
   depthField.lastElementChild.id = 'profile-depth-hint';
   const concurrency = numeric(1, 20, current.concurrency ?? 3);
@@ -390,7 +391,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
       changePolicy(simulated.value+(simulated.value&&!simulated.value.endsWith('\n')?'\n':'')+(directive.value==='Comment'?'# ':directive.value+': ')+next+'\n');
     }));
   const files=el('div',{class:'row'},action('Copy robots.txt',async()=>{
-    try {await navigator.clipboard.writeText(simulated.value); copied.textContent='Copied';}
+    try {await navigator.clipboard.writeText(simulated.value); copied.textContent=t('Copied');}
     catch {simulated.select();copied.textContent='Clipboard unavailable. Copy the selected text manually.';}
   }),action('Download robots.txt',()=>{
     const link=el('a',{download:'robots.txt',href:URL.createObjectURL(new Blob([simulated.value],{type:'text/plain'}))});
@@ -403,7 +404,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
       const evidence = await api('/api/robots/compare', { method: 'POST', headers: json,
         body: JSON.stringify({ url: testUrl.value.trim(), original: unavailable.input.checked ? null : original.value, simulated: simulated.value,
           agent: testProfile.value || agent.value.trim() || undefined }) });
-      const decision = row => row.state === 'unavailable' ? 'Unavailable' : [row.state, 'group ' + (row.matchedGroup ?? 'none'),
+      const decision = row => row.state === 'unavailable' ? t('Unavailable') : [row.state, 'group ' + (row.matchedGroup ?? 'none'),
         row.directive ? row.directive.name + ' ' + row.directive.value + ' (line ' + row.directive.line + ')' : 'no matching directive'].join(' · ');
       result.textContent = ['Original · ' + decision(evidence.original), 'Simulated · ' + decision(evidence.simulated)].join('\n');
     } catch (error) {
@@ -419,12 +420,12 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
     el('header', {}, title, el('p', { class: 'muted' },
       'Changes apply to future audits and schedules using this profile. Saved reports stay unchanged.')),
     grid(field('Profile name', name), field('Starting URL', address), field('Crawl scope', scope),
-      field('Page limit', maxPages)), listLabel,
+      field(t('Page limit'), maxPages)), listLabel,
     el('div', { class: 'profile-toggles' }, preferred.label, rendering.label, sitemaps.label, mobile.label, interaction.label),
     el('div', { class: 'profile-find' }, el('h4', {}, 'Crawl configuration'), settingsSearch()),
     disclose('Fetch and network settings',
-      grid(field('Concurrent requests', concurrency), field('Request timeout (milliseconds)', timeout),
-        field('Crawl time limit (seconds)', duration), depthField, field('Concurrent requests per host', perHost),
+      grid(field(t('Concurrent requests'), concurrency), field(t('Request timeout (milliseconds)'), timeout),
+        field(t('Crawl time limit (seconds)'), duration), depthField, field('Concurrent requests per host', perHost),
         field('Wait between requests to a host (milliseconds)', pause), field('User agent', agent), field('Local network profile', network, 'Name only. Configure the authorized origin, headers and optional SOCKS5 route in SONJOO_NETWORK_PROFILE on this machine.')),
       el('div', { class: 'profile-toggles' }, save.label, staging.label, external.label)),
     disclose('Browser interactions', field('Actions in order', actions,
@@ -434,7 +435,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
       unavailable.label, builder, field('Simulated policy', simulated, 'An empty policy permits all paths. Only an authorized simulation is saved. The live file is never edited.'),
       warning, files, field('Test crawler',testProfile), field('URL to test', testUrl), compare, result, override.label),
     ...ruleFields.sections, extraction.element,
-    el('div', { class: 'row profile-actions' }, submit, action('Cancel', onCancel), status));
+    el('div', { class: 'row profile-actions' }, submit, action(t('Cancel'), onCancel), status));
   form.addEventListener('invalid', event => {
     for (let section = event.target.closest('details'); section; section = section.parentElement.closest('details')) {
       section.open = true;
@@ -550,7 +551,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
 }
 
 export function renderCrawlProfiles(initialUrl, onSite) {
-  const heading = el('h2', { id: 'crawl-profiles-title' }, 'Crawl profiles');
+  const heading = el('h2', { id: 'crawl-profiles-title' }, t('Crawl profiles'));
   const input = el('input', { type: 'text', inputmode: 'url', autocomplete: 'url', spellcheck: 'false', required: true,
     maxlength: 2048, placeholder: 'https://example.com', value: initialUrl });
   const open = el('button', { type: 'submit', class: 'button' }, 'Show profiles');
@@ -570,10 +571,10 @@ export function renderCrawlProfiles(initialUrl, onSite) {
     create.classList.add('primary');
     const label = el('h3', { tabindex: '-1' }, new URL(site).origin);
     const rows = profiles.map((profile) => {
-      const scope = { list: 'URL list', single: 'Single page', crawl: 'Website crawl' }[profileScope(profile.options)];
+      const scope = { list: t('URL list'), single: t('Single page'), crawl: t('Website crawl') }[profileScope(profile.options)];
       const count = profile.config?.custom?.extract?.length ?? 0;
-      const collection = profileRendering(profile.options, defaults.measureCwv) ? 'Chromium' : 'HTTP responses';
-      const editButton = action('Edit', () => edit(profile));
+      const collection = profileRendering(profile.options, defaults.measureCwv) ? 'Chromium' : t('HTTP responses');
+      const editButton = action(t('Edit'), () => edit(profile));
       editButton.setAttribute('aria-label', `Edit ${profile.name}`);
       const use = el('a', { class: 'button', href: '/run?' + new URLSearchParams({ url: profile.url, profileId: profile.id }),
         'aria-label': `Use profile ${profile.name} for a new audit` }, 'Use profile');

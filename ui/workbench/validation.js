@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, el, reportHref, startAudit, table, urlDetailHref } from './core.js';
 
 const outcomes = [
@@ -8,7 +9,7 @@ const outcomes = [
   ['newly-detected', 'newlyDetected', 'Newly detected', 'danger'],
   ['inconclusive', 'inconclusive', 'Inconclusive', 'warning'],
 ];
-const ruleStates = { pass: 'Passed', warn: 'Warning', fail: 'Failed', 'not-measured': 'Not measured' };
+const ruleStates = { pass: t('Passed'), warn: t('Warning'), fail: t('Failed'), 'not-measured': t('Not measured') };
 const pageSize = 25;
 const number = new Intl.NumberFormat();
 const button = (label, action, attrs = {}) => el('button', { type: 'button', class: 'button', onclick: action, ...attrs }, label);
@@ -20,11 +21,11 @@ function outcomePill(status) {
 }
 
 function planScope(plan) {
-  if (plan.scope === 'site-crawl') return 'Website crawl';
+  if (plan.scope === 'site-crawl') return t('Website crawl');
   return plan.urlCount === 1 ? '1 selected URL' : `${number.format(plan.urlCount ?? 0)} selected URLs`;
 }
 
-export function fixValidationAction(context, selection, label = 'Validate fix', name = label) {
+export function fixValidationAction(context, selection, label = t('Validate fix'), name = label) {
   if (context.result.extras?.fixValidation) return null;
   const status = el('p', { class: 'validation-feedback', role: 'status' });
   const error = el('p', { class: 'validation-error', role: 'alert' });
@@ -119,7 +120,7 @@ export function renderFixValidation(host, context) {
   const { baselineAuditId, plan, outcome } = context.result.extras.fixValidation;
   const { counts = {}, items = [], status, coverage } = outcome;
   const baseline = reportHref(baselineAuditId);
-  const heading = el('h2', { tabindex: '-1' }, 'Fix validation');
+  const heading = el('h2', { tabindex: '-1' }, t('Fix validation'));
   const filters = el('div', { class: 'validation-counts', role: 'group', 'aria-label': 'Filter validation evidence' });
   const saved = history.state?.validation;
   let selected = items.some(item => item.status === saved?.selected) ? saved.selected : '';
@@ -155,8 +156,8 @@ export function renderFixValidation(host, context) {
   const resultsHeading = el('h3', { id: 'validation-evidence-title', tabindex: '-1' }, 'Validation evidence');
   const grid = el('div', { class: 'validation-table' });
   const paginationStatus = el('p', { class: 'validation-feedback', role: 'status' });
-  const previous = button('Previous', () => change(-1));
-  const next = button('Next', () => change(1));
+  const previous = button(t('Previous'), () => change(-1));
+  const next = button(t('Next'), () => change(1));
   const pagination = el('nav', { class: 'row validation-pagination', 'aria-label': 'Validation evidence pages' }, previous, paginationStatus, next);
   grid.addEventListener('click', event => {
     const anchor = event.target.closest('a');
@@ -172,7 +173,7 @@ export function renderFixValidation(host, context) {
 
   function redraw() {
     const shown = visible.slice(offset, offset + pageSize);
-    grid.replaceChildren(table(['Check and URL', 'Result', 'Original audit', 'Validation audit'], shown.map((item) => {
+    grid.replaceChildren(table(['Check and URL', t('Result'), 'Original audit', 'Validation audit'], shown.map((item) => {
       const { url, ruleId, ruleName } = item;
       const evidenceHref = (hasInventory, result) => hasInventory && url && ['fail', 'warn'].includes(result?.status)
         ? urlDetailHref(url, 'validation-' + context.id, ruleId) : '#finding-' + encodeURIComponent(ruleId);

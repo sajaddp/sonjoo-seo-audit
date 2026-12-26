@@ -3265,6 +3265,20 @@ fn static_axe(c: &Context, id: &str, axe_id: &str, area: &str) -> Option<Value> 
         .iter()
         .filter(|v| v["id"] == axe_id)
         .collect();
+    if v.is_empty()
+        && let Some(review) = a["incomplete"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| row["id"] == axe_id))
+    {
+        return Some(nm(
+            id,
+            &format!(
+                "axe could not verify {area} for every element. Review the affected elements manually."
+            ),
+            json!({"engine":a["version"],"renderedEvidence":"unmeasured","review":review}),
+            "could-not-verify",
+        ));
+    }
     let mut result = axe_verdict(id, a["version"].as_str().unwrap_or(""), area, &v);
     result["details"]["renderedEvidence"] = json!(if local_render_observation(c) {
         rendered_check_evidence(a, |name| name == axe_id, !v.is_empty())
@@ -4025,7 +4039,7 @@ fn table_checks(c: &Context, out: &mut Vec<Value>) {
         pass(
             id,
             "No data tables found on page",
-            json!({"layoutTables":layout}),
+            json!({"dataTables":data,"layoutTables":layout}),
         )
     } else if issues.is_empty() {
         pass(

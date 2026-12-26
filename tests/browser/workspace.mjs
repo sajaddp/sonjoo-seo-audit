@@ -37,13 +37,15 @@ try {
   };
 
   await open('/tools', 'SEO tools');
-  await main.getByText('Draft content analysis').click();
+  await main.getByRole('link', { name: 'Draft content analysis' }).click();
+  await page.waitForURL(base + '/tools/draft');
   await main.getByRole('combobox', { name: 'Language' }).selectOption('fa');
   await main.getByLabel('Draft text').fill('می‌روم خانه می‌روم خانه');
   await main.getByText('Analyze draft').click();
   await main.getByText('Bigrams · 3').click();
   await main.getByRole('button', { name: /می‌روم خانه · 2/ }).click();
-  await main.getByText('Competitor keyword gaps').click();
+  await main.getByRole('link', { name: 'SEO tools' }).click();
+  await main.getByRole('link', { name: 'Competitor keyword gaps' }).click();
   await main.getByLabel('Reference domain').fill('example.org');
   await main.getByLabel('Competitors (comma separated)').fill('example.net');
   await main.getByLabel('Ranking observations').setInputFiles({
@@ -340,14 +342,14 @@ try {
   await page.waitForFunction(() => document.activeElement?.matches('#fix-queue .report-page-results'));
   await page.keyboard.press('Tab');
   assert(await evidenceList.getByRole('link').first().evaluate((link) => document.activeElement === link));
-  await main.getByRole('button', { name: 'Copy developer brief' }).waitFor();
-  await main.getByRole('button', { name: 'Copy developer brief' }).click();
-  const copy = main.getByRole('button', { name: 'Copy developer brief', disabled: false });
+  await main.getByRole('button', { name: 'Copy for writer or AI' }).waitFor();
+  await main.getByRole('button', { name: 'Copy for writer or AI' }).click();
+  const copy = main.getByRole('button', { name: 'Copy for writer or AI', disabled: false });
   await copy.focus();
   assert(await copy.evaluate((button) => document.activeElement === button));
   await page.setViewportSize({ width: 920, height: 900 });
   await main.getByRole('link', { name: 'Back to fixes' }).waitFor();
-  assert(await main.getByRole('button', { name: 'Copy developer brief' })
+  assert(await main.getByRole('button', { name: 'Copy for writer or AI' })
     .evaluate((button) => document.activeElement === button), 'Narrowing the viewport preserves evidence focus');
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.goto(`${base}${crawl}#finding-links-broken-internal`, { waitUntil: 'domcontentloaded' });

@@ -1,6 +1,6 @@
 [package]
 name = "sonjoo"
-version = "1.7.1"
+version = "1.7.2"
 edition = "2024"
 rust-version = "1.100.1"
 description = "Local website audits for technical SEO, trust evidence, and AI search signals"
@@ -9,6 +9,7 @@ repository = "https://github.com/sajaddp/sonjoo-seo-audit"
 
 [dependencies]
 anyhow = "1.0.105"
+aws-lc-rs = { version = "1.20.0", default-features = false }
 base64 = "0.23.1"
 flate2 = "1.1.11"
 zstd = { version = "=0.14.5", default-features = false }
@@ -28,6 +29,7 @@ serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_ord
 tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 url = { version = "2.5.9", features = ["serde"] }
+uuid = { version = "1.29.3", features = ["v4"] }
 webpki-roots = "1.0.12"
 
 tungstenite = "0.30.0"

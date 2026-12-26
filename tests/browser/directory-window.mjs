@@ -16,3 +16,26 @@ function check(branch, depth = 0) {
   return count;
 }
 assert.equal(check(root), 10000);
+
+import { discoveryWindow, crawlBranches, architectureLayout } from '../../ui/workbench/architecture-graph.js';
+const pages = [
+  { url: 'a', firstDiscovery: { source: 'entry' } },
+  { url: 'b', firstDiscovery: { source: 'sitemap' } },
+  { url: 'c', depth: 8, firstDiscovery: { source: 'link', parent: 'b' } },
+  { url: 'd', firstDiscovery: { source: 'link', outsideWindow: true } },
+  { url: 'e' },
+];
+const links = [['a','c'],['b','c'],['c','a']].map(([sourceUrl,targetUrl]) => ({sourceUrl,targetUrl,followed:1}));
+const recorded = discoveryWindow(pages,links);
+assert.equal(recorded.get('c').pathParent,'b');
+assert.match(recorded.get('d').pathSource,/outside/);
+assert.match(recorded.get('e').pathSource,/not recorded/);
+const branch = crawlBranches([...recorded.values()]);
+assert.equal(check(branch),5);
+assert.deepEqual(branch.children.get('b').urls,['b','c']);
+const explored = discoveryWindow(pages,links,'a');
+assert.equal(explored.get('c').pathParent,'a');
+assert.equal(explored.get('c').depth,8);
+assert.match(explored.get('b').pathSource,/unknown/);
+assert.equal(architectureLayout('crawl',[...recorded.values()],links).edges[0].sourceUrl,'b');
+assert.equal(pages[2].firstDiscovery.parent,'b');

@@ -572,6 +572,8 @@ pub struct Context {
     pub now: Option<i64>,
     pub url_filter_options: crate::url_filter::UrlFilterOptions,
     pub site_analysis_cache: Arc<Mutex<HashMap<String, Value>>>,
+    pub(crate) private_snapshot: bool,
+    pub(crate) comparable_text: std::cell::Cell<Option<[u8; 32]>>,
     pub(crate) link_responses: std::cell::RefCell<HashMap<String, Value>>,
     pub external_link_check: Arc<Value>,
     pub sitemap_inventory: Option<Arc<Value>>,
@@ -582,6 +584,18 @@ pub struct Context {
     pub(crate) browser_memory: Option<crate::browser::CaptureMemory>,
 }
 impl Context {
+    pub(crate) fn private_response(&self) -> bool {
+        self.private_snapshot || crate::captures::private_response(&self.headers)
+    }
+
+    pub(crate) fn restore_privacy(&mut self, snapshot: &Value) {
+        self.private_snapshot = snapshot["privateResponse"] == true
+            || self
+                .cookies
+                .as_ref()
+                .is_some_and(|cookies| !cookies.is_empty());
+    }
+
     pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<PeerHtml<'a>> {
         if let Some(html) = row["html"].as_str() {
             let lease = self
@@ -770,6 +784,8 @@ impl Context {
             now: None,
             url_filter_options: Default::default(),
             site_analysis_cache: Arc::new(Mutex::new(HashMap::new())),
+            private_snapshot: false,
+            comparable_text: Default::default(),
             link_responses: Default::default(),
             external_link_check: Arc::new(Value::Null),
             sitemap_inventory: None,
@@ -1002,6 +1018,22 @@ impl Context {
     pub fn document_title(&self) -> Option<String> {
         document_title(&self.document)
     }
+    pub(crate) fn open_graph(&self, key: &str) -> Option<(String, &'static str)> {
+        for attr in ["property", "name"] {
+            let mut selector = format!("head meta[{attr}='{key}' i]");
+            if key == "og:image" {
+                selector.push_str(&format!(", head meta[{attr}='og:image:url' i]"));
+            }
+            if let Some(tag) = self.first(&selector) {
+                return Some((
+                    tag.attr("content").unwrap_or_default().trim().to_owned(),
+                    attr,
+                ));
+            }
+        }
+        None
+    }
+
     pub fn attr(&self, s: &str, n: &str) -> Option<String> {
         self.first(s)?.attr(n).map(str::to_owned)
     }

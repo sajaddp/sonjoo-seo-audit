@@ -234,7 +234,7 @@ fn json_ld_types(value: &Value, types: &mut BTreeSet<String>, truncated: &mut bo
 }
 
 fn localized_canonical(page: &Context) -> Option<Url> {
-    match super::canonical_declarations(page, true)["state"].as_str()? {
+    match super::canonical_declarations(page, true).0["state"].as_str()? {
         "Missing" => Some(page.document_url().into_owned()),
         "Self" | "Other target" => crate::rules::group1::observed_canonical(page),
         _ => None,
@@ -1082,7 +1082,7 @@ pub(super) fn capture(
         if html {
             evidence.insert("bingPreferences".into(), bing_preferences(page));
             evidence.insert("headings".into(), headings(page));
-            if !crate::captures::private_response(&page.headers) {
+            if !page.private_response() {
                 let mut authors = Vec::new();
                 if let Some(name) = page.attr("meta[name=author i]", "content") {
                     authors.push(

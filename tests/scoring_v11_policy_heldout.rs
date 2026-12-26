@@ -704,6 +704,10 @@ fn rendered_contrast_defect_is_measured_but_manual_review_cannot_award_a_pass() 
     let good = case("passes", "#111", 200);
     near(score(&good), 100.);
     let incomplete = case("incomplete", "#ccc", 200);
+    let row = finding(&incomplete, id, ENTRY);
+    assert_eq!(row["status"], "not-measured");
+    assert_eq!(row["reason"], "could-not-verify");
+    assert_eq!(row["details"]["review"]["targets"][0], "#hours");
     assert!(finding(&incomplete, id, ENTRY)["score"].is_null());
     assert_ne!(incomplete["scoreReliability"]["state"], "measured");
     let error_template = case("violations", "#ccc", 404);

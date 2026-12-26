@@ -219,7 +219,7 @@ try {
   assert.equal(await fixQueue.locator('.report-issue-rank').getAttribute('aria-label'), 'Priority ' + rank);
   await search.clear();
   await fixQueue.locator(`a[href="#fix-${diagnosticRule}"]`).press('Enter');
-  await fixQueue.getByText('Diagnostic only', { exact: true }).waitFor();
+  await fixQueue.locator('.report-issue-meta').getByText('Diagnostic only', { exact: true }).waitFor();
   assert.equal(await fixQueue.getByText('Estimated score impact', { exact: true }).count(), 0);
   await fixQueue.locator(`a[href="#fix-${titleRule}"]`).press('Enter');
   await fixQueue.getByRole('heading', { name: 'Give pages distinct titles', exact: true }).waitFor();
@@ -251,8 +251,8 @@ try {
   await fixQueue.getByText('Validate fix', { exact: true }).waitFor();
   await checkAccessibility('#fix-queue');
   await capture('repairs');
-  await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).press('Enter');
-  const brief = fixQueue.getByLabel('Developer brief', { exact: true });
+  await fixQueue.getByRole('button', { name: 'Copy for writer or AI', exact: true }).press('Enter');
+  const brief = fixQueue.getByLabel('English brief', { exact: true });
   await brief.waitFor();
   const instructions = await brief.textContent();
   assert.match(instructions, /Why it matters/);
@@ -261,6 +261,14 @@ try {
   assert(instructions.includes(origin + '/reference'));
   assert(instructions.includes(origin + '/handbook'));
   await capture('developer-brief', brief);
+  const persian = await browser.newPage({ locale: 'fa-IR', permissions: ['clipboard-read', 'clipboard-write'] });
+  await persian.addInitScript(() => localStorage.setItem('sonjoo-language', 'fa'));
+  await persian.goto(base + baseline.path + '#fix-' + linkRule);
+  await persian.getByRole('button', { name: 'کپی برای نویسنده یا AI', exact: true }).click();
+  await persian.getByText('خلاصهٔ انگلیسی کپی شد.', { exact: true }).waitFor();
+  assert.equal(await persian.evaluate(() => navigator.clipboard.readText()), instructions);
+  assert.equal(await persian.locator('.report-brief pre[lang="en"][dir="ltr"]').textContent(), instructions);
+  await persian.close();
   const evidencePath = base + '/api' + baseline.path + '/rules/' + linkRule + '/pages?**';
   let loaded = 0;
   await page.route(evidencePath, route => {
@@ -273,7 +281,7 @@ try {
     return route.fulfill({ json: { total: 1000000, pages: Array.from({ length: limit }, (_, i) =>
       ({ pageUrl: origin + '/referrer-' + (offset + i), status: 'fail' })) } });
   }, { times: 2 });
-  await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).click();
+  await fixQueue.getByRole('button', { name: 'Copy for writer or AI', exact: true }).click();
   await fixQueue.locator('.report-inline-status').getByText(/100 rows included/).waitFor();
   assert.equal(loaded, 100);
   assert.match(await brief.textContent(), /referrer-99[\s\S]+Page evidence limited/);
@@ -345,7 +353,7 @@ try {
   assert.equal(repair.estimatedPoints, null);
   await report.getByRole('link', { name: 'All issues', exact: true }).press('Enter');
   for (const id of repair.affectedRuleIds) await fixQueue.locator(`a[href="#finding-${id}"]`).first().waitFor();
-  await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).press('Enter');
+  await fixQueue.getByRole('button', { name: 'Copy for writer or AI', exact: true }).press('Enter');
   await brief.waitFor();
   const shared = await brief.textContent();
   for (const part of [...repair.affectedRuleIds, '/other', '/reference', '/handbook']) assert(shared.includes(part));
@@ -462,7 +470,7 @@ try {
   }, { times: 1 });
   await page.goto(base + baseline.path + '#fix-crawl-sitemap-non-200');
   await fixQueue.getByText('Site-wide · 1 affected target · 9 URLs checked').waitFor();
-  await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).click();
+  await fixQueue.getByRole('button', { name: 'Copy for writer or AI', exact: true }).click();
   await brief.waitFor();
   assert.match(await brief.textContent(), /Site-wide evidence · One affected target/);
   assert.doesNotMatch(await brief.textContent(), /Affected URLs and evidence|referring page/);

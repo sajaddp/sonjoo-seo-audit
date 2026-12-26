@@ -73,8 +73,316 @@ try {
     else await page.goto(url);
     await table.waitFor();
   };
+  // Setup loads model names only. Keys never enter the saved model selection.
+  const setupCalls = [];
+  const session = { provider: 'gemini', models: ['gemini-example', 'gemini-other'], connectionId: 'session' };
+  await page.route('**/api/measurements', route => {
+    const body = route.request().postDataJSON();
+    setupCalls.push(body);
+    const result = body.action === 'prompt-connect' ? session
+      : body.action === 'prompt-select' ? { ...session, model: body.model, ratePerMillion: body.ratePerMillion } : null;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(result) });
+  });
+  await page.goto(base + '/settings#ai');
+  const ai = main.locator('#ai');
+  await ai.getByText('Not connected').waitFor();
+  const apiKey = ai.getByLabel('API key', { exact: true });
+  assert(await apiKey.isHidden());
+  await ai.getByLabel('Provider').selectOption('lmstudio');
+  assert(await apiKey.isHidden());
+  assert(await ai.getByText(/start the local server in Developer on port 1234/).isVisible());
+  await ai.getByLabel('Provider').selectOption('gemini');
+  await apiKey.fill('fixture-api-key');
+  await ai.getByRole('button', { name: 'Connect', exact: true }).click();
+  await ai.getByRole('combobox', { name: 'Model', exact: true }).selectOption('gemini-example');
+  assert.equal(await apiKey.inputValue(), '');
+  await ai.getByLabel('USD per million tokens').fill('5');
+  await ai.getByText('Use this model').click();
+  await ai.getByText(/Ready for review/).waitFor();
+  assert(!await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('fixture-api-key')));
+  await ai.getByText('Disconnect', { exact: true }).click();
+  await ai.getByText('Not connected').waitFor();
+  assert.deepEqual(setupCalls, [
+    { action: 'prompt-status' },
+    { action: 'prompt-connect', provider: 'gemini', apiKey: 'fixture-api-key' },
+    { action: 'prompt-select', connectionId: 'session', model: 'gemini-example', ratePerMillion: 5 },
+    { action: 'prompt-disconnect' },
+  ]);
+  await page.unroute('**/api/measurements');
+
+  // Check real loopback registration and denial without navigating to OpenAI.
+  await ai.getByLabel('Provider').selectOption('chatgpt');
+  assert(await apiKey.isHidden());
+  await ai.getByText('Continue with ChatGPT', { exact: true }).waitFor();
+  await ai.getByText(/How long do customers have to return an order/).waitFor();
+  const method = ai.getByRole('combobox', { name: 'Connection method' });
+  await method.selectOption('token');
+  const accessToken = ai.getByLabel('ChatGPT access token', { exact: true });
+  assert.equal(await accessToken.getAttribute('type'), 'password');
+  await accessToken.fill('invalid-token');
+  await ai.getByRole('button', { name: 'Connect', exact: true }).click();
+  await ai.getByText(/Enter a valid ChatGPT plan access token/).waitFor();
+  assert.equal(await accessToken.inputValue(), '');
+  await method.selectOption('api');
+  assert(await apiKey.isVisible());
+  await apiKey.fill('api-secret');
+  await method.selectOption('token');
+  assert.equal(await accessToken.inputValue(), '');
+  const planCalls = [];
+  await page.route('**/api/measurements', route => {
+    const body = route.request().postDataJSON();
+    planCalls.push(body);
+    return route.fulfill({ json: {
+      provider: 'chatgpt', connectionId: 'token-session', models: ['text-model'],
+      model: body.model, chatgpt: { index: null, labels: {} },
+    } });
+  });
+  await accessToken.fill('fixture-token');
+  await ai.getByRole('button', { name: 'Connect', exact: true }).click();
+  await ai.getByText('Use this model').waitFor();
+  assert(await ai.getByLabel('USD per million tokens').isHidden());
+  await ai.getByText('Use this model').click();
+  await ai.getByText(/Ready for review.*ChatGPT access token/).waitFor();
+  assert.deepEqual(planCalls[0], { action: 'prompt-connect', provider: 'chatgpt', accessToken: 'fixture-token' });
+  assert(!JSON.stringify(planCalls[1]).includes('fixture-token'));
+  assert(!await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('fixture-token')));
+  await page.unroute('**/api/measurements');
+  const begin = await page.request.post(base + '/api/measurements', {
+    data: { action: 'prompt-connect', provider: 'chatgpt' },
+  });
+  const auth = new URL((await begin.json()).authorizationUrl);
+  assert.equal(auth.origin, 'https://auth.openai.com');
+  assert.equal(auth.searchParams.get('code_challenge_method'), 'S256');
+  const callback = new URL(auth.searchParams.get('redirect_uri'));
+  assert.equal(callback.origin, new URL(base).origin);
+  callback.searchParams.set('state', auth.searchParams.get('state'));
+  callback.searchParams.set('error', 'access_denied');
+  await page.goto(callback.href);
+  await ai.getByText(/ChatGPT sign-in failed/).waitFor();
+  assert(!page.url().includes('state='));
+
   await navigate();
   await matchResult('Showing 1–25 of 68 URLs');
+  // Filtered samples are local until an explicit, per-batch submission.
+  const review = main.locator('#ai-content-review');
+  const sent = [];
+  await page.route('**/api/measurements', async route => {
+    const body = route.request().postDataJSON();
+    if (body.action === 'prompt-status') return route.fulfill({ contentType: 'application/json', body: 'null' });
+    sent.push(body);
+    await route.fulfill({ json: { plan: body.plan, presetVersion: 1, reservedTokens: 2000, reservedCents: 2,
+      results: [{ ...body.pages[0], outputTruncated: sent.length === 2, observations: sent.length === 2
+        ? [{ id: 1, state: 'unassessed' }] : [{ id: 1, answer: '<img src=x onerror=alert(1)>', state: 'review' }] }] } });
+  });
+  await review.locator('summary').first().click();
+  const enabled = review.getByLabel('Enable AI review');
+  const submit = review.getByText('Review selected pages');
+  assert(await submit.isHidden());
+  await enabled.check();
+  await review.getByText('Preview filtered pages').click();
+  await review.locator('input[type=checkbox]:enabled').nth(1).check();
+  await review.getByText('Manual model setup').click();
+  await review.getByLabel('Provider').selectOption('lmstudio');
+  await review.getByLabel('Model', { exact: true }).fill('local/model');
+  // Hold the request in the browser until cancellation. No model server is needed.
+  const pending = Promise.withResolvers();
+  await page.route('**/api/measurements', async route => {
+    await pending.promise;
+    await route.abort();
+  }, { times: 1 });
+  try {
+    await Promise.all([page.waitForRequest('**/api/measurements'), submit.click()]);
+    await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await review.getByText('Review cancelled.', { exact: true }).waitFor();
+    assert.equal(await review.locator('.prompt-samples input:checked').count(), 1);
+    assert(await submit.isEnabled());
+  } finally {
+    pending.resolve();
+  }
+  await review.getByLabel('Provider').selectOption('openai');
+  await review.getByLabel('Model', { exact: true }).fill('example');
+  await review.getByLabel('USD per million tokens').fill('12');
+  await review.getByText('Questions · preset v1').click();
+  await review.getByLabel('Search intent').fill('What does the visitor need?');
+  const consent = review.getByLabel('I authorize');
+  assert(await submit.isDisabled());
+  await consent.check();
+  await review.getByText('Request and token limits').click();
+  await review.getByLabel('Token budget').fill('26000');
+  assert(!await consent.isChecked());
+  assert.equal(sent.length, 0);
+  await consent.check();
+  await submit.click();
+  await review.getByText('Needs human review').waitFor();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].plan.questions[0], 'What does the visitor need?');
+  assert.equal(sent[0].pages.length, 1);
+  assert.equal(sent[0].pages[0].source, 'body');
+  assert.equal(sent[0].consent, 'openai/example');
+  assert.equal(await review.locator('img').count(), 0);
+  assert(await review.getByText('<img src=x onerror=alert(1)>').isVisible());
+  assert(!await consent.isChecked());
+  await consent.check();
+  await submit.click();
+  await review.getByText('Unassessed', { exact: false }).waitFor();
+  await review.getByText(/Model output was cut off/).waitFor();
+  assert.match(await review.getByRole('status').innerText(), /could not be assessed/);
+  assert(!await consent.isChecked());
+  await enabled.uncheck();
+  assert.equal(await review.getByText(/Model output was cut off/).count(), 0);
+  assert(await submit.isHidden());
+  assert.equal(sent.length, 2);
+  await review.locator('summary').first().click();
+  await page.unroute('**/api/measurements');
+
+  // A connected model preloads samples locally and still needs fresh consent.
+  await page.route('**/api/measurements', route => {
+    const body = route.request().postDataJSON();
+    if (body.action === 'prompt-status') return route.fulfill({ json: {
+      provider: 'gemini', model: 'gemini-example', connectionId: 'session', ratePerMillion: 5,
+    } });
+    sent.push(body);
+    return route.fulfill({ json: { plan: body.plan, reservedTokens: 2000, reservedCents: 2, presetVersion: 1,
+      results: body.pages.map(({ url, source }) => ({ url, source, observations: [] })) } });
+  });
+  const previews = url => url.pathname === new URL(endpoint).pathname && url.searchParams.has('promptSource');
+  await page.route(previews, route => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get('offset'));
+    return route.fulfill({ json: { total: 20, rows: Array.from({ length: 10 }, (_, i) => ({
+      url: fixture('/sample-' + (offset + i)), source: params.get('promptSource'),
+      text: 'Sample ' + (offset + i), limited: false,
+    })) } });
+  });
+  const sample = i => review.getByRole('checkbox', { name: fixture('/sample-' + i), exact: true });
+  const selected = n => review.getByText('Selected pages: ' + n, { exact: true }).waitFor();
+  const turn = async forward => {
+    await review.getByRole('button', { name: forward ? 'Next' : 'Previous', exact: true }).click();
+    await sample(forward ? 10 : 0).waitFor();
+  };
+  await review.locator('summary').first().click();
+  await enabled.check();
+  await review.getByText('Gemini / gemini-example', { exact: true }).waitFor();
+  assert(await consent.isDisabled());
+  assert(await review.getByLabel('USD per million tokens').isHidden());
+  await sample(0).check();
+  await sample(1).check();
+  await turn(true);
+  await sample(10).check();
+  await selected(3);
+  await turn(false);
+  assert(await sample(0).isChecked() && await sample(1).isChecked());
+  await consent.check();
+  await sample(0).uncheck();
+  await selected(2);
+  assert(!await consent.isChecked());
+  await consent.check();
+  for (const order of ['descending', 'ascending']) {
+    await table.getByRole('button', { name: 'Sort by URL', exact: true }).click();
+    await table.locator(`th[data-column="url"][aria-sort="${order}"]`).waitFor();
+    await selected(2);
+    await review.locator('input[required][type=checkbox]:enabled').waitFor();
+    assert(await sample(1).isChecked());
+    assert(!await consent.isChecked());
+  }
+  const limit = review.getByLabel('Request limit', { exact: true });
+  await limit.fill('1');
+  assert(await review.getByText(/Request limit: 1/).isVisible());
+  assert(await consent.isDisabled() && await submit.isDisabled());
+  await limit.fill('3');
+  assert(await submit.isDisabled());
+  assert.equal(sent.length, 2);
+  await consent.check();
+  await submit.click();
+  await review.getByText('Review complete.', { exact: true }).waitFor();
+  assert.equal(sent[2].connectionId, 'session');
+  assert.equal(sent[2].consent, 'gemini/gemini-example');
+  assert.equal(sent[2].plan.ratePerMillion, 5);
+  assert(!('apiKey' in sent[2]));
+  const reviewUrls = [fixture('/sample-1'), fixture('/sample-10')];
+  assert.deepEqual(sent[2].pages.map(row => row.url), reviewUrls);
+  // Exercise the real preflight with the mock connection ID. No provider is connected.
+  for (const [options, reason] of [[{ requestLimit: 1 }, /request limit/],
+    [{ tokenLimit: 1 }, /Token budget exceeded/], [{ costCents: 1, ratePerMillion: 100000 }, /Cost budget exceeded/]]) {
+    const rejected = await page.request.post(base + '/api/measurements', {
+      data: { ...sent[2], plan: { ...sent[2].plan, ...options } },
+    });
+    assert.equal(rejected.status(), 400);
+    assert.match((await rejected.json()).error.message, reason);
+  }
+  await turn(true);
+  assert(await sample(10).isChecked());
+  await turn(false);
+  await review.getByText('Clear selection').click();
+  await selected(0);
+  assert(!await sample(1).isChecked());
+  const download = page.waitForEvent('download');
+  await review.getByText('Download review JSON').click();
+  const json = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  assert.deepEqual(json.results.map(row => row.url), reviewUrls);
+  await limit.fill('10');
+  for (let i = 0; i < 10; i++) await sample(i).check();
+  await turn(true);
+  await sample(10).click();
+  assert(!await sample(10).isChecked());
+  await selected(10);
+  await consent.check();
+  await review.getByLabel('Input source').selectOption('extract');
+  await selected(0);
+  assert(!await consent.isChecked());
+  await review.getByLabel('Extraction name').fill('title');
+  await review.getByText('Preview filtered pages').click();
+  await sample(0).check();
+  await consent.check();
+  await review.getByLabel('Extraction name').fill('summary');
+  await selected(0);
+  assert(!await consent.isChecked());
+  await review.getByText('Preview filtered pages').click();
+  await sample(0).check();
+  await consent.check();
+  await search.fill('inventory-no-matching-page-fixture');
+  await matchResult('0 URLs');
+  await selected(0);
+  assert(!await consent.isChecked());
+  assert(await review.getByText('Download review JSON').isVisible());
+  await search.fill('');
+  await matchResult('Showing 1–25 of 68 URLs');
+  // Plan usage still needs external consent, but no API pricing.
+  await page.route('**/api/measurements', route => route.fulfill({ json: {
+    provider: 'chatgpt', model: 'test-model', connectionId: 'plan-session', chatgpt: { index: 0 },
+  } }), { times: 1 });
+  await review.getByText('Refresh connection').click();
+  await review.getByText('ChatGPT account 1 / test-model', { exact: true }).waitFor();
+  await sample(0).check();
+  assert(await review.getByLabel('Maximum cost (US cents)').isHidden());
+  assert(await submit.isDisabled());
+  await consent.check();
+  await submit.click();
+  await review.getByText('Review complete.').waitFor();
+  assert.equal(sent.at(-1).consent, 'chatgpt/test-model');
+  assert.equal(sent.at(-1).connectionId, 'plan-session');
+  assert.equal(sent.at(-1).plan.ratePerMillion, 0);
+  assert.equal(sent.at(-1).plan.costCents, 0);
+  assert(!await consent.isChecked());
+  await page.unroute(previews);
+  await page.route('**/api/measurements', route => route.fulfill({
+    status: 503, json: { error: { message: 'Connection unavailable.' } },
+  }), { times: 1 });
+  await review.getByText('Refresh connection').click();
+  await review.getByText('Connection unavailable.').waitFor();
+  await review.getByText('Manual model setup').click();
+  assert.equal(await review.getByLabel('Provider').inputValue(), 'ollama');
+  assert(await consent.isHidden());
+  await review.getByLabel('Provider').selectOption('openai');
+  assert(await review.getByLabel('USD per million tokens').isEditable());
+  await review.getByLabel('Model', { exact: true }).fill('manual-example');
+  await review.getByText('Manual model setup').click();
+  assert(await review.getByText('OpenAI / manual-example', { exact: true }).isVisible());
+  assert.equal(sent.length, 4);
+  await enabled.uncheck();
+  await review.locator('summary').first().click();
+  await page.unroute('**/api/measurements');
+  await main.getByText('Performance, GA4 and local files', { exact: true }).click();
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
   await analytics.click();
   const ga = analytics.locator('..').locator('form');
@@ -290,6 +598,9 @@ try {
   await editor.getByRole('button', { name: 'Copy HTML' }).click();
   await editor.getByRole('button', { name: 'Copied' }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), draft);
+  const htmlDownload = page.waitForEvent('download');
+  await editor.getByRole('button', { name: 'Download HTML' }).click();
+  assert.equal(await readFile(await (await htmlDownload).path(), 'utf8'), draft);
   await editor.evaluate(dialog => { dialog.scrollTop = 0; });
   for (const width of [320, 390, 1360]) {
     await page.setViewportSize({ width, height: 900 });

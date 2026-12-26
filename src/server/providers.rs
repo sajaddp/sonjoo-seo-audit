@@ -19,6 +19,9 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
             "rank" => rankings(&input),
             "local-check" => crate::browser::lighthouse::run(None, cancel),
             "local" => local(&input, &app.store, cancel),
+            "prompt" => prompts::review(&app, input, &cancel),
+            "prompt-accounts" | "prompt-connect" | "prompt-select" | "prompt-status"
+            | "prompt-disconnect" => prompts::configure(&app, input),
             "psi" => pagespeed(&input, &app.store),
             _ => bail!("Choose a measurement."),
         }
@@ -31,7 +34,13 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
     }
 }
 
-fn response(request: reqwest::blocking::RequestBuilder) -> Result<Value> {
+pub(super) fn response(request: reqwest::blocking::RequestBuilder) -> Result<Value> {
+    serde_json::from_slice(&response_bytes(request)?)
+        .ok()
+        .context("Invalid provider response.")
+}
+
+pub(super) fn response_bytes(request: reqwest::blocking::RequestBuilder) -> Result<Vec<u8>> {
     let reply = request
         .send()
         .ok()
@@ -50,9 +59,7 @@ fn response(request: reqwest::blocking::RequestBuilder) -> Result<Value> {
         .ok()
         .context("Incomplete response.")?;
     ensure!(bytes.len() <= LIMIT as usize, "Response too large.");
-    serde_json::from_slice(&bytes)
-        .ok()
-        .context("Invalid provider response.")
+    Ok(bytes)
 }
 
 fn analytics(app: &App, input: &Value) -> Result<Value> {

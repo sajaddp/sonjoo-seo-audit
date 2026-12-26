@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { api, el } from './core.js';
 import { extractionStatus } from './extraction-results.js';
 
@@ -218,7 +219,7 @@ export function extractionProfile(site, initial = [], network) {
   element.addEventListener('invalid', () => { element.open = true; }, true);
 
   function update() {
-    title.textContent = rows.length ? `Custom extraction (${rows.length})` : 'Custom extraction';
+    title.textContent = rows.length ? `Custom extraction (${rows.length})` : t('Custom extraction');
     empty.hidden = rows.length > 0;
     add.disabled = rows.length >= maxRules;
     limit.hidden = !add.disabled;

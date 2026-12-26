@@ -3,9 +3,35 @@ title: Review Sonjoo reports with AI
 description: Give an assistant a JSON or AI-readable text export and require rule IDs, affected URLs, coverage, and evidence in its findings.
 ---
 
-Give the assistant a Sonjoo JSON or AI-readable text export to review findings from an existing audit. Ask it to use the report's evidence and preserve its measurement limits.
+To compare page content, [review saved text in Sonjoo](#review-page-text-in-sonjoo). To interpret technical findings from an existing audit, [export the report](#export-a-report) and ask an assistant to cite the evidence and preserve its measurement limits.
 
 Try the [sample Sonjoo exports](../../guides/reports-and-coverage/#inspect-a-sample-crawl-report) to practice reading evidence from a bounded crawl.
+
+## Review page text in Sonjoo
+
+Use this when you want to check the content of several pages. For example, select a product page and a returns page, then ask “How long do customers have to return an order?” If one page says 14 days and another says 30, use the quotes to find the conflicting wording. Check the original pages before editing them.
+
+Start in **Settings → AI content review**. Connecting a model does not run an audit or send page text.
+
+1. Choose a provider and connection method.
+   - **LM Studio** works without a key. Load a text model, open **Developer** and start the local server on port 1234. Keep network sharing off. Select **Connect** in Sonjoo. Sonjoo lists loaded text models at `127.0.0.1` using [LM Studio’s native API](https://lmstudio.ai/docs/developer/rest/list). Servers requiring an access token are not supported.
+   - **ChatGPT / OpenAI → Sign in with ChatGPT** uses [eligible ChatGPT plans](https://developers.openai.com/codex/sign-in-with-chatgpt/), including Pro. Choose **Continue with ChatGPT**, sign in and allow plan usage. Return to Sonjoo to choose a model. No developer API key is needed. [Manage ChatGPT usage](https://chatgpt.com/settings/usage) to check limits and credit settings. Sonjoo never switches to paid API access automatically.
+   - **Ollama on this computer** needs no API key. Start Ollama with cloud features disabled and install a local model. Sonjoo checks the model on port 11434 before sending samples. It refuses cloud aliases and models it cannot verify as local.
+   - **ChatGPT / OpenAI → ChatGPT access token** accepts a short-lived, signed [OAuth access token](https://developers.openai.com/siwc/token-sharing-open-source/token-reference/) authorized for ChatGPT plan usage. Only use a token you are authorized to use with Sonjoo. Do not copy browser cookies, session credentials, ID tokens or refresh tokens. Sonjoo cannot renew a pasted token. When it expires, disconnect and sign in or provide a new token.
+   - **ChatGPT / OpenAI → OpenAI API key** uses separate API billing. This is also the API key workflow for **Gemini** and **Claude (Anthropic)** with their respective keys. Enter your key and select **Connect**.
+2. Choose a model. For API keys only, open **Model pricing** and enter the higher of the input and output prices in US dollars per million tokens, rounded up to a whole dollar. Select **Use this model**.
+3. Start a **Website crawl** with **Save text for content analysis** enabled, or configure a named **Custom extraction**. Only save text you are authorized to keep. Crawling does not send anything to a model.
+4. In the report, filter **Pages**, open **AI content review** and enable review. If you just connected in another tab, choose **Refresh connection**. Inspect the local samples and select pages. For extracted text, choose **Custom extraction**, enter its exact name and select **Preview filtered pages**. Select up to ten pages across previews. **Clear selection**, a filter change or a change to the input source or extraction clears the selection. Paging keeps your selections, completed review and JSON download.
+5. Optionally edit the four questions or clear any you want to skip. Check the request and token limits. For a provider API key, check the spending limit in US cents. Confirm the destination for every external batch, including ChatGPT. Samples and questions can contain personal data, URLs and secrets.
+6. Select **Review selected pages**. If you cancel, your selected pages and questions remain available for another attempt. Download the JSON before leaving or running another review. It includes the questions, preset version, model, input source, URL, truncation status and observations. It can contain private excerpts.
+
+The connection is shared across tabs of this running Sonjoo server. ChatGPT tokens and keys entered in Settings stay in memory until you **Disconnect** or stop Sonjoo. Closing a tab does not disconnect. ChatGPT requires sign-in again after a restart. Choose the saved account number or add another account. Never paste keys into questions.
+
+If you already supply `SONJOO_OPENAI_API_KEY`, `SONJOO_GEMINI_API_KEY` or `SONJOO_ANTHROPIC_API_KEY` in the server environment, leave the key field blank. **Manual model setup** in the report lets you enter a model ID directly using the server key or a local Ollama or LM Studio model.
+
+Each batch accepts up to ten pages, one model generation per page, with up to 4,096 UTF-8 bytes per sample and a 1,024-token output allowance per page. ChatGPT plan requests do not support a hard output limit. The allowance is an estimate for those requests. Before sending, Sonjoo reserves one token per byte of instructions and serialized input plus 256 tokens for framing and the full output allowance. For API keys, the estimate uses your price and rounds up to whole cents. Provider billing and tokenization can differ. Cancellation stops further requests but cannot recall a sample already sent.
+
+Observations never affect scores or validation. Verify each quote and interpretation. Conflicting evidence and supported answers based on truncated samples need human review. Insufficient evidence and inapplicable questions are separate outcomes. Empty or malformed answers and invented quotations remain unassessed. If the provider stops at its output limit, Sonjoo flags the response as truncated and leaves its observations unassessed. Shorten the questions or use fewer questions and try again.
 
 ## Export a report
 

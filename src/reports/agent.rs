@@ -884,6 +884,18 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         TextPart::Extras,
                     ))?;
                 }
+                "page" if matches!(self.mode, ReadMode::Text) => {
+                    #[derive(Deserialize)]
+                    struct Page {
+                        #[serde(rename = "openGraph")]
+                        assessment: Option<String>,
+                    }
+                    if let Some(assessment) =
+                        map.next_value::<Option<Page>>()?.and_then(|p| p.assessment)
+                    {
+                        header["page"]["openGraph"] = json!(assessment);
+                    }
+                }
                 "page"
                     if matches!(
                         self.mode,

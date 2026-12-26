@@ -39,8 +39,7 @@ NOTICES = (
     "assets/browser/NOTICE.md",
     "assets/browser/WEB_VITALS_LICENSE",
     "assets/browser/axe.source.js",
-    "ui/fonts/OFL-Bricolage-Grotesque.txt",
-    "ui/fonts/OFL-DM-Sans.txt",
+    "ui/fonts/OFL-Vazirmatn.txt",
 )
 
 

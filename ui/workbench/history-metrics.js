@@ -1,3 +1,4 @@
+import { t } from './locale.js';
 import { download } from './tools.js';
 import { api, el, formatDate, table, reportHref, provisionalScore, scoreHeadlineWithheld } from './core.js';
 
@@ -73,7 +74,7 @@ export function recorded({ result, audit = {}, id }) {
 }
 
 export function difference(a, b, key) {
-  if (a.unavailable || b.unavailable) return 'Report unavailable';
+  if (a.unavailable || b.unavailable) return t('Report unavailable');
   if (a.partial || b.partial) return 'Incomplete or targeted';
   if (a.limited || b.limited) return 'Limited or incomparable scope';
   if (
@@ -98,7 +99,7 @@ export function difference(a, b, key) {
 }
 
 export function historyDifference(a, b, key) {
-  if (a.unavailable || b.unavailable) return 'Report unavailable';
+  if (a.unavailable || b.unavailable) return t('Report unavailable');
   if (!a.start || a.start !== b.start) return 'Different or unknown starting URL';
   return difference(a, b, key);
 }
@@ -108,7 +109,7 @@ export function historyPanel(context, key) {
   const root = el(
     'details',
     {},
-    el('summary', {}, key ? 'Affected page history' : 'Score and coverage history'),
+    el('summary', {}, key ? t('Affected page history') : t('Score and coverage history')),
     output
   );
   root.ontoggle = async () => {
@@ -151,7 +152,7 @@ export function historyPanel(context, key) {
             formatDate(report.date)
           ),
           value == null
-            ? (report.unavailable ? 'Unavailable' : 'Unmeasured')
+            ? (report.unavailable ? t('Unavailable') : 'Unmeasured')
             : el(
                 'span',
                 {},
@@ -169,8 +170,8 @@ export function historyPanel(context, key) {
           {},
           'Latest 10 saved runs. Changes require matching settings, versions and measured populations. Select a date for evidence.'
         ),
-        table(['Audit', key ? 'Affected pages' : 'Score / 100', 'Measured pages', 'Change'], cells, {
-          label: 'History',
+        table([t('Audit'), key ? t('Affected pages') : 'Score / 100', 'Measured pages', t('Change')], cells, {
+          label: t('History'),
         })
       );
     } catch (e) {
@@ -181,7 +182,7 @@ export function historyPanel(context, key) {
 }
 
 export function compareSites(context) {
-  const root = el('details', { class: 'investigation-disclosure' }, el('summary', {}, 'Compare multiple sites'));
+  const root = el('details', { class: 'investigation-disclosure' }, el('summary', {}, t('Compare multiple sites')));
   const box = el('div', { class: 'stack investigation-disclosure-body' });
   root.append(box);
   root.ontoggle = async () => {
@@ -243,7 +244,7 @@ export function compareSites(context) {
         const category = el(
           'select',
           { 'aria-label': 'Comparison category' },
-          new Option('All categories', ''),
+          new Option(t('All categories'), ''),
           [...new Set([...rules.values()].map((v) => v.category))].map((c) => new Option(c, c))
         );
         const results = el('div', { class: 'cross-site-results' });
@@ -257,9 +258,9 @@ export function compareSites(context) {
               formatDate(r.date),
               r.scope,
               r.rendering,
-              (r.pages ?? 'Unknown') + ' pages',
+              (r.pages ?? t('Unknown')) + ' pages',
               'v' + (r.version ?? '?'),
-              limits[index] || 'Score ' + (r.score ?? 'unavailable'),
+              limits[index] || t('Score ') + (r.score ?? 'unavailable'),
             ].join(' · ')
           );
           const rows = [...rules]

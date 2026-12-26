@@ -178,8 +178,8 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
     assert!(errors["score"].is_null());
     assert_eq!(rule("js-failed-requests")["score"], 0);
 
+    // Keep the same startup and navigation budget so this tests the missing selector.
     config["crawler"]["rendering"]["ready_selector"] = json!("#never-rendered");
-    config["crawler"]["rendering"]["timeout_ms"] = json!(1500);
     let collected = sonjoo::engine::collect_pages_configured(
         &audit,
         &config,
