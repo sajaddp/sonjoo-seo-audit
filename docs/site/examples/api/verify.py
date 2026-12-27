@@ -117,7 +117,7 @@ def check_evidence_responses(base, token, target):
     def json_export(path):
         error = api(path + "/export?format=unknown", status=400)["error"]
         assert error["code"] == "invalid-option"
-        assert set(error["details"]["allowed"]) == {"html", "markdown", "json", "json.gz", "llm", "xlsx", "pdf"}
+        assert set(error["details"]["allowed"]) == {"html", "client-html", "markdown", "json", "json.gz", "llm", "xlsx", "pdf"}
         report = api(path + "/export?format=json")
         assert api(path + "/export?format=json.gz") == report
         return report
