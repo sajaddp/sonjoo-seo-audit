@@ -603,6 +603,29 @@ establish an end-to-end speedup. All 12 runs passed storage and re-export
 checks. Within each workload, per-path rule statuses, overall score,
 unmeasured count and request totals matched.
 
+## Follow-up 1 · Test the per-page worker
+
+[Five pairs of 48-page audits](evidence/issue-152-review-1.csv) compare
+build 15 (0a39be3) with build 16 (inline checks). Use the step 13 article
+fixture with 24,576 bytes of padding requested per page. The median paired
+change in wall time was −5.3% (four faster pairs), CPU time −5.2%, and
+sampled peak RSS +7.1%. Keep the simpler inline path for whole audits.
+
+[Isolated content checks](evidence/issue-152-review-1-content.csv) show the
+tradeoff. Inline checks took 19.0% and 27.9% longer on English samples
+of 200 and 800 repetitions and 8.4% and 18.9% longer on Persian ones.
+All 27 content results matched. Each sample is the median of five batches
+of ten calls after a warm-up, as in step 13. Process CPU includes setup.
+
+All follow-ups use optimized Linux builds on the same host, without
+browser rendering. Alternate the order of the two builds in successive
+pairs. Report median percentage change within pairs, separately from
+the per-build medians. CLI trials use a fresh database, local HTTP,
+zero crawl delays, 3/2 concurrency, all 402 rules, persistence and gzip
+JSON export. Check SQLite, re-export against direct output, page coverage,
+rule statuses by path, score, requests and unmeasured counts outside timing.
+Each export digest identifies one run, including its variable metadata.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)

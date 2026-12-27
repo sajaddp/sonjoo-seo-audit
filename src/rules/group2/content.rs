@@ -78,11 +78,14 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             d,
         )
     };
-    let (readability, density) = text_checks(ctx, &main, english, persian);
     let mut out = vec![
         count,
-        readability,
-        density,
+        if persian {
+            persian_reading(ctx, &main)
+        } else {
+            reading(ctx, &main, english)
+        },
+        keywords(&main, english, persian),
         if dictionary {
             word_segmentation_unavailable("content-article-links")
         } else {
@@ -455,40 +458,6 @@ fn reading(ctx: &Context, main: &str, english: bool) -> Value {
         )
     }
 }
-fn text_checks(ctx: &Context, main: &str, english: bool, persian: bool) -> (Value, Value) {
-    let readability = || {
-        if persian {
-            persian_reading(ctx, main)
-        } else {
-            reading(ctx, main, english)
-        }
-    };
-    let density = || keywords(main, english, persian);
-    // Only the immutable text crosses threads. Small samples cost less than
-    // starting a worker, and a busy audit can always run both checks inline.
-    if main.len() >= 16 * 1024
-        && (english || persian)
-        && let Some(lease) = &ctx.capture_lease
-        && std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 1)
-        && let Some(_stack) = lease.budget.reserve_stack()
-    {
-        return std::thread::scope(|scope| {
-            let worker = std::thread::Builder::new()
-                .stack_size(crate::resource::WORKER_STACK)
-                .spawn_scoped(scope, density);
-            let result = readability();
-            let counts = match worker {
-                Ok(handle) => handle
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-                Err(_) => density(),
-            };
-            (result, counts)
-        });
-    }
-    (readability(), density())
-}
-
 fn keywords(main: &str, english: bool, persian: bool) -> Value {
     if !english && !persian {
         return not_measured(
@@ -1891,7 +1860,7 @@ mod unicode_tests {
     }
 
     #[test]
-    fn long_text_checks_preserve_evidence_and_order_with_a_worker_budget() {
+    fn long_text_checks_preserve_evidence_and_order() {
         for (lang, sentence) in [
             (
                 "en",
@@ -1902,19 +1871,22 @@ mod unicode_tests {
                 "هر صفحه یک عنوان دارد. پیوندهای داخلی را بررسی می‌کنیم. ",
             ),
         ] {
-            let main = sentence.repeat(400);
-            let mut page =
-                Context::from_html("https://example.test/", &format!("<html lang={lang}>"));
-            let check = |ctx: &Context| text_checks(ctx, &main, lang == "en", lang == "fa");
-            let expected = check(&page);
-            assert_eq!(expected.0["ruleId"], "content-reading-level");
-            assert_eq!(expected.1["ruleId"], "content-keyword-stuffing");
-            page.capture_lease = Some(
-                crate::resource::MemoryBudget::reader()
-                    .acquire("test", 1)
-                    .unwrap(),
+            let html = format!(
+                "<html lang={lang}><main>{}</main></html>",
+                sentence.repeat(400)
             );
-            assert_eq!(check(&page), expected);
+            let page = Context::from_html("https://example.test/", &html);
+            let main = page.main_text_with_block_boundaries();
+            let results = run(&page);
+            assert_eq!(results[1]["ruleId"], "content-reading-level");
+            assert_eq!(results[2]["ruleId"], "content-keyword-stuffing");
+            let expected = if lang == "fa" {
+                persian_reading(&page, &main)
+            } else {
+                reading(&page, &main, true)
+            };
+            assert_eq!(results[1], expected);
+            assert_eq!(results[2], keywords(&main, lang == "en", lang == "fa"));
         }
     }
 
