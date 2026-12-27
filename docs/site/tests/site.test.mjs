@@ -379,7 +379,7 @@ test('Support publishes the same recipient text, copy values and QR files as SUP
   });
 });
 
-test('the homepage shortlist and recommendations match the published comparison', () => {
+test('the README and homepage shortlists match the published comparison', () => {
   const guide = 'compare/seo-audit-tools';
   const home = page('').querySelector('.comparison');
   assert.equal(home.querySelector('a').getAttribute('href'), pageUrl(guide).pathname);
@@ -405,6 +405,14 @@ test('the homepage shortlist and recommendations match the published comparison'
   assert.equal(full[0][0], 'Server log analysis');
   assert.deepEqual(short[0], full[0]);
   for (const row of short) assert.deepEqual(row, full.find(([label]) => label === row[0]));
+  const readme = readFileSync(new URL('../../../README.md', import.meta.url), 'utf8');
+  const highlights = short.filter(([label]) =>
+    !['Website speed', 'Indexability checks', 'Google Analytics 4'].includes(label));
+  assert.equal(highlights.length, 7);
+  for (const [label, sonjoo, ...others] of highlights) {
+    const row = `| ${label} | **${sonjoo}** | ${others.join(' | ')} |`;
+    assert.ok(readme.includes(row), 'Update the README comparison row: ' + row);
+  }
   const picks = rows(tables.at(-1));
   assert.equal(picks.length, 8);
   assert.deepEqual(rows(homeTables.at(-1)), picks);
