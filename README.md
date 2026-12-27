@@ -1,22 +1,28 @@
-# Sonjoo — Free SEO crawler and server log analyzer
+# Sonjoo — Free SEO Audit Tool, Website Crawler and Log Analyzer
 
 [![Development checks](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml)
 [![M8ven Score](https://m8ven.ai/badge/mcp/sajaddp/sonjoo-seo-audit)](https://m8ven.ai/mcp/sajaddp/sonjoo-seo-audit?s=readme)
 [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/sajaddp-sonjoo-audit/badge)](https://www.skillsdirectory.com/skills/sajaddp-sonjoo-audit)
 
-**[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · **[Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)** · [Sample report](docs/examples/crawl-report.md)
+**[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · **[Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)** · [Interactive sample report](https://sajaddehshiri.ir/sonjoo-seo-audit/#what-a-finding-looks-like)
 
-**Find SEO problems. Know what to fix. Verify the results.**
+**Find SEO problems. Know what to fix first. Verify your fixes.**
 
-Run a technical SEO audit on Windows, macOS or Linux. Find broken links, duplicate content and indexing problems in a dashboard available in six languages. Core audits run locally without an account, subscription or API key.
+Sonjoo is an open-source technical SEO crawler for Windows, macOS and Linux. Run audits locally without coding, an account or a subscription.
 
-![Sonjoo’s Architecture view shows the link from /broken to /gone, where the link check returned HTTP 404.](docs/images/sonjoo-overview.webp)
+![Sonjoo traces a broken link from /broken to /gone (HTTP 404).](docs/images/sonjoo-overview.webp)
+
+## Quick start
+
+1. [Install Sonjoo](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/) and open the app.
+2. Select **New audit**, enter your URL, choose **Website crawl** and select **Run audit**.
+3. Open **Issues**. Fix a problem, then select **Validate fix**.
 
 ## Why Sonjoo?
 
-- **Know which page to edit.** In the sample crawl, `/broken` links to `/gone`, which returns HTTP 404. You can fix the link on `/broken` or restore `/gone`, then recheck the finding.
-- **See where crawlers actually went.** Compare your sitemap with server logs in the same app. Find important pages with no recorded Googlebot visits during the period you checked.
-- **Control your crawl.** Set a page budget that fits your machine. There is no license limit on URLs. Reports stay local unless you choose to share them.
+- **Fix broken links.** See which page to edit and where the link leads.
+- **Check Googlebot visits.** Find sitemap URLs missing from your logs.
+- **Control your crawl.** Set your own page limit.
 
 ## Sonjoo vs Screaming Frog vs Sitebulb vs Ahrefs
 
@@ -30,54 +36,37 @@ Run a technical SEO audit on Windows, macOS or Linux. Find broken links, duplica
 | Google Search Console | **CSV or read-only connection, URL Inspection** | Paid integration | Trial or paid | Via Ahrefs dashboard |
 | Open source | **MIT license** | Proprietary | Proprietary | Proprietary |
 
-“Unconfirmed” means the vendor documentation did not establish support. [See the full comparison and sources](https://sajaddehshiri.ir/sonjoo-seo-audit/compare/seo-audit-tools/).
-
-For the most useful comparison, try each tool on your own site with the same crawl settings.
+Compare tools on your site using the same settings. [Full comparison and sources](https://sajaddehshiri.ir/sonjoo-seo-audit/compare/seo-audit-tools/)
 
 ## What can you do with Sonjoo?
 
-| Your goal | How Sonjoo helps |
-| --- | --- |
-| Find indexing problems | Inspect robots.txt, noindex directives, canonicals and redirects. |
-| Improve internal links | Trace broken links, check crawl depth and find possible orphan pages. |
-| Improve content | Find duplicate titles, missing descriptions and pages with similar text. |
-| Check website speed | Run Lighthouse locally, test with PageSpeed Insights or check real user data from CrUX. |
-| Investigate search traffic | Import a Search Console CSV or connect Google Search Console and GA4 to review landing pages. |
-| Check answer engine optimization (AEO) | Find passages that answer a specific question. |
-| Check generative engine optimization (GEO) | Review AI crawler access, source attribution and machine-readable content. |
-| Track repairs | Schedule audits, compare reports and validate individual fixes. |
-| Share findings | Export HTML, PDF or Excel reports, or send results to Google Sheets. |
-
-AI search checks show what a crawler can access. They cannot tell you whether an AI service cited your site.
-
-## Quick start
-
-1. Download Sonjoo and open the desktop app.
-2. Select **New audit**, enter a URL you have permission to check, choose **Website crawl** and select **Run audit**.
-3. Open **Issues** to see what to fix first. After making a change, select **Validate fix**.
-
-[Installation help](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/)
+Goal | How Sonjoo helps
+--- | ---
+Indexing | Find blocked pages and conflicting directives.
+Internal links | Find potential orphan pages.
+Content | Catch duplicate titles and missing descriptions.
+Speed | Compare Lighthouse tests with real user data from CrUX.
+Traffic | Check landing pages with Search Console and GA4.
+AI search (AEO/GEO) | Review answer passages, AI crawler access and attribution.
+Track fixes | Schedule audits and spot recurring issues.
+Client reports | Share branded PDFs or export to Google Sheets.
 
 ## Automate audits
 
-Run a crawl from the command line without saving it to your audit history.
+Use the [CLI](https://sajaddehshiri.ir/sonjoo-seo-audit/cli/commands/) or [local HTTP API](https://sajaddehshiri.ir/sonjoo-seo-audit/api/quickstart/).
 
 ```sh
 sonjoo audit https://example.com/ --crawl --no-save
 ```
 
-Use the [CLI](https://sajaddehshiri.ir/sonjoo-seo-audit/cli/commands/) or [local HTTP API](https://sajaddehshiri.ir/sonjoo-seo-audit/api/quickstart/) to automate checks. Set CI rules to catch regressions before release, or embed Sonjoo in a Rust application.
-
 ### Use audit reports with an AI assistant
 
-Install the [`sonjoo-audit` skill](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/agent-skills/) or connect the [MCP server](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/). Try this prompt.
+Install the [`sonjoo-audit` skill](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/agent-skills/) or connect the [MCP server](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/).
 
-> Find the broken links in my latest audit. Show me which pages to edit and how to verify each fix.
+> Which broken links should I fix first?
 
 ## Open source
 
-❤️ **Sonjoo is free for everyone.** If it saved you time or money, please [give Sonjoo a star](https://github.com/sajaddp/sonjoo-seo-audit). It takes one click and helps others discover it.
+❤️ **Sonjoo is free for everyone.** If it saved you time or money, please [give Sonjoo a star](https://github.com/sajaddp/sonjoo-seo-audit) to help others discover it.
 
-Sonjoo is released under the [MIT License](LICENSE). You can also [support its development](SUPPORT.md).
-
-[Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues)
+[Support development](SUPPORT.md) · [MIT License](LICENSE) · [Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues)
