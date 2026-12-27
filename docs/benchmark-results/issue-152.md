@@ -1,4 +1,4 @@
-# Rendered audit baseline for issue #152
+# Rendered audit performance for issue #152
 
 Measured on 2026-12-26 before changing the engine. A 1,000-page local site
 took **610.49 s** with JavaScript enabled, all 402 rules selected, SQLite
@@ -6,8 +6,8 @@ persistence and compressed JSON export. The browser was present for 575.53 s
 (94.3%). Start with the scheduling of rendered pages. Even eliminating the
 entire 34.85 s after the last browser sample would save only 5.7% here.
 
-See [the step 2 comparison](#step-2-comparison) for the updated scheduler
-and [step 7](#step-7-render-concurrency) for the latest 1,000-page comparison.
+See the [final comparison against main](#final-comparison-against-main)
+for timing, memory trade-offs and evidence checks on the reviewed build.
 
 ## Baseline
 
@@ -181,7 +181,7 @@ requests in flight. All 18 browser unit and 13 live integration tests passed.
 A random URL at the origin root checks the site's 404 response. The crawl
 now shares the finding and its actual test URL across pages on that origin.
 The per-run cache holds findings only, with a 64-entry admission ceiling.
-Private responses, network profiles, redirects, soft 404s, transport
+Private responses, responses with `Vary`, network profiles, redirects, soft 404s, transport
 failures and non-404 statuses cannot populate it. Page-specific checks
 and requests with different methods or Accept headers remain separate.
 
@@ -846,6 +846,59 @@ SQLite and the export agreed on URL, rule, status, score, weight, scoring
 role, message and details for every finding. SQLite quick and foreign key
 checks passed. The measurements cover these two rules only and do not
 establish a memory bound for full audits.
+
+## Final comparison against main
+
+On 2026-12-27 the reviewed branch finished the 1,000-page crawl **42.54 s
+sooner**. Throughput rose from 2.54 to 2.85 pages/s. More overlapping
+renders raised the sampled process group peak by 177 MiB even as the
+CLI peak fell by 19 MiB. Keep automatic admission and per-host limits.
+The application's memory target does not bound Chromium's resident memory.
+
+[Measurements for all 12 runs](evidence/issue-152-final.csv) use
+`758bc0f` (main, base) and `d5f4749` (branch). The table shows medians
+per build, with main first in each pair. The single large pair cannot
+establish variance or predict results for other websites.
+
+| Pages | Pairs | Wall s | Time saved | CPU s | Requests | CLI peak MiB | Group peak MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 3 | 5.46 → 5.11 | 6.4% | 3.82 → 3.70 | 114 → 95 | 61 → 58 | 1,111 → 1,234 |
+| 100 | 2 | 41.44 → 36.70 | 11.4% | 33.67 → 30.82 | 1,014 → 815 | 80 → 64 | 1,147 → 1,313 |
+| 1,000 | 1 | 393.53 → 350.99 | 10.8% | 330.25 → 308.18 | 10,014 → 8,015 | 92 → 73 | 1,151 → 1,329 |
+
+Build both revisions with Rust 1.100.1 and `cargo build --release --locked --bin sonjoo`.
+Use the baseline instructions below with four workers, three per host and
+both delays set to zero on loopback. Keep the same origin per size, fresh
+work directories, JavaScript enabled, all 402 rules and automatic memory.
+Run sequentially, alternating which build starts each pair, starting with
+the branch at 100 pages and main at the other sizes. These settings isolate
+throughput from deliberate pacing. Compare only within this table.
+
+Use [observed_process](../../tests/fixtures/crawl_benchmark/runner.py)
+to time the CLI through save and export. CPU includes waited children.
+Sample Linux CLI VmHWM and process group RSS every 200 ms. Group RSS can
+count shared pages more than once and miss detached processes or short
+peaks. At 1,000 pages the final SQLite file shrank from 181.84 to 175.59 MiB
+and the compressed export from 11.31 to 6.75 MiB.
+
+### Evidence checks
+
+- Every expected URL rendered and had browser measurements. All runs
+  detected the missing title on `/category/00001`. SQLite quick checks
+  and foreign key checks passed.
+- Across 494,460 paired rows matched by page URL and rule ID, status,
+  score, weight, reason, advisory flag and scoring role agreed. Exact
+  overall scores, per-URL link scores and unmeasured counts agreed in
+  every pair. Unmeasured counts were 73, 701 and 7,001 respectively.
+- Live timings, random missing-page probe URLs and ordered samples of
+  referring pages can vary between runs. Every sampled referrer was an
+  actual source in the generated graph. The review also excluded varying
+  404 responses from reuse and separated crawl permits from external
+  link probe limits.
+- For each run, the [verifier](../../tests/fixtures/crawl_benchmark/verify_audit.py)
+  compared every finding and the complete JSON event stream with the
+  saved audit's re-export. Both digests matched within all 12 runs.
+  Cross-run digests include runtime observations and can differ.
 
 ## Method and reproduction
 
