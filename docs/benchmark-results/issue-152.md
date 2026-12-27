@@ -779,6 +779,31 @@ The benchmark covers worker scheduling only. Storage writes still
 apply backpressure through the bounded crawl channel. No physical
 disk bottleneck was established to justify a separate controller.
 
+## Step 18 · Memory reservation contention
+
+Refresh the run and process targets and perform admission in one critical
+section. A successful acquire, grow and release cycle now takes each
+lock three times instead of five. Lock order remains run then process.
+Worker batches still sample their run target at dispatch.
+
+[Nine alternating pairs](evidence/issue-152-step-18.csv) compare the
+reservation code at `162d75c` with this change. A standalone Rust 1.100.1
+harness compiled the budget implementation with `-O` on Linux x86-64.
+Each thread acquired 4 KiB, grew the lease by 8 KiB and dropped it.
+After 2,000 warm-up cycles per thread, time 50,000 cycles per thread
+from a shared barrier through join. Divide elapsed time by total cycles.
+The shared run used the minimum supported budget. Independent readers
+used automatic budgets and shared the process ledger.
+
+| Threads and run budgets | Median ns/cycle before | After | Faster pairs |
+| --- | ---: | ---: | ---: |
+| One | 155.66 | 81.28 | 9/9 |
+| Four sharing one run | 322.48 | 173.86 | 9/9 |
+| Four independent runs | 329.13 | 191.87 | 8/9 |
+
+These are throughput measurements of bookkeeping alone. They do not
+predict the duration of a crawl or include allocation of page bodies.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
