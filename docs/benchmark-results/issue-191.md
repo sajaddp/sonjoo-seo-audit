@@ -29,11 +29,17 @@ timings. Removing whitespace from the original live file alone gave
 673,896 bytes. Both writers still stream findings. No schema change or
 client-side lookup is required.
 
+For a larger streaming check, repeating the fixture with 100 pages and
+exporting the same saved audit yielded 22,007,969 bytes before and 12,884,477
+after (41.5% smaller). The decoded objects matched across all 40,200 findings
+and 100 URLs. Linux `wait4` measured peak RSS of 45,132 and 44,468 KiB for
+the two CLI export processes. This single observation covers export only,
+not the crawl or a fixed memory target.
+
 ## Reproduce
 
 Build the CLI at `3d6e823` and the updated revision with
-`cargo build --locked --bin sonjoo` (Rust 1.100.1, Linux x86_64). This test
-measures output bytes only. Start the repository fixture with
+`cargo build --locked --bin sonjoo` (Rust 1.100.1, Linux x86_64). Start the repository fixture with
 `python3 tests/fixtures/crawl_benchmark/generator.py serve healthy 5`.
 In a clean directory, set `URL` to its loopback origin with a trailing slash,
 and `OLD` and `NEW` to the absolute binary paths.
