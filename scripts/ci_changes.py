@@ -14,7 +14,7 @@ ALL = frozenset(JOBS)
 RUNTIME = frozenset({"rust", "browser", "rules", "examples", "mcp"})
 MARKDOWN_ONLY = {
     "README.md", "SECURITY.md",
-    "docs/AGENT_SKILLS.md", "docs/RELEASING.md", "docs/todo.md",
+    "docs/sentence-embeddings.md", "docs/RELEASING.md", "docs/todo.md",
 }
 SYNCED_DOCS = {"SUPPORT.md", "docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md", "docs/SCORING.md"}
 # These are read by the CLI, API, and AI documentation verifiers.
@@ -40,7 +40,6 @@ WORKFLOW_CI_FILES = {"scripts/ci_rust_tests.py", "scripts/test_ci_workflow_selec
 WORKFLOW_MARKDOWN = {"docs/CI.md", ".github/FUNDING.yml"}
 RULE_DOCS_INPUTS = {"assets/audit/areas.tsv", "assets/audit/checks.tsv", "assets/audit/options.json"}
 RULE_DOCS_CONTRACT = re.compile(r"tests/fixtures/rule_validation/[^/]+\.json\Z")
-BENCHMARK_EVIDENCE = re.compile(r"docs/benchmark-results/[^/]+(?:\.md|\.tar\.gz)\Z")
 DRAFT_JOBS = frozenset({"markdown", "lean", "rust", "docs"})
 RULE_CHECKS = {"scripts/verify_rule_validation.py", "scripts/test_verify_rule_validation.py", "tests/rule_validation.rs"}
 CHROMIUM_INPUTS = {"tests/browser/package.json", "tests/browser/package-lock.json", "tests/fixtures/browser_sites.py"}
@@ -113,9 +112,7 @@ def jobs_for_path(path):
 
 
 def workflow_jobs_for_path(path):
-    if path == "docs/benchmark-results/external.md":
-        return {"markdown", "docs"}
-    if path in WORKFLOW_MARKDOWN or BENCHMARK_EVIDENCE.fullmatch(path):
+    if path in WORKFLOW_MARKDOWN:
         return {"markdown"}
     jobs = jobs_for_path(path)
     if jobs is None and path.endswith(".md"):

@@ -28,14 +28,14 @@ class WorkflowRoutingTests(unittest.TestCase):
     def test_api_verifier_document_and_safe_metadata(self):
         article = "docs/site/src/content/docs/api/runs-and-findings.md"
         self.assertEqual(classify({article}, workflow_selection=True)[0], {"markdown", "docs", "examples"})
-        self.assertEqual(classify({"docs/benchmark-results/external.md"}, workflow_selection=True)[0],
+        self.assertEqual(classify({"docs/site/src/lib/crawlcheck.md"}, workflow_selection=True)[0],
                          {"markdown", "docs"})
-        for path in ("docs/CI.md", ".github/FUNDING.yml", "docs/benchmark-results/report.md",
-                     "docs/benchmark-results/evidence.tar.gz"):
+        self.assertEqual(classify({"docs/sentence-embeddings.md"}, workflow_selection=True)[0], {"markdown"})
+        for path in ("docs/CI.md", ".github/FUNDING.yml"):
             with self.subTest(path=path):
                 self.assertEqual(classify({path}), (ALL, "unmapped-path"))
                 self.assertEqual(classify({path}, workflow_selection=True)[0], {"markdown"})
-        self.assertEqual(classify({"docs/benchmark-results/tool.py"}, workflow_selection=True),
+        self.assertEqual(classify({"docs/unknown/tool.py"}, workflow_selection=True),
                          (ALL, "unmapped-path"))
 
     def test_lean_follows_proof_and_memory_core_changes(self):

@@ -133,5 +133,5 @@ diff -ru "$skill" .claude/skills/sonjoo-audit
 Remove any deleted package files from both copies. When releasing an updated
 plugin, bump the version in both manifests under `plugins/sonjoo/`.
 
-Run the [client verification steps](AGENT_SKILLS.md#verify-the-package-in-a-client)
+Run the [client verification steps](site/src/content/docs/ai/agent-skills.md#verify-the-package-in-a-client)
 after changing the package, installation steps, or audit workflow.

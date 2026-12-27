@@ -30,7 +30,7 @@ If an audit is part of deployment verification, run the same rule selection, pag
 
 | Integration | Use it for | Start here |
 | --- | --- | --- |
-| CLI | Reproducible audit files, gates, and snapshot workflows in shell scripts. | [CLI features](../cli-configuration/) |
+| CLI | Reproducible audit files, gates, and snapshot workflows in shell scripts. | [CLI commands](../../cli/commands/) |
 | Local HTTP | Start and cancel audits, stream progress, consume JSON, or download crawl exports from the same machine. | [Local HTTP API features](../http-api/) |
 | Stdio MCP | Let a compatible local client call named tools with structured arguments. | [MCP tools and agent skills](../mcp-agent-skills/) |
 | Rust library | Reuse engine, configuration, catalog, and report functions directly in a Rust program. | [Runnable Rust embedding example](../../rust/embedding/) |

@@ -55,7 +55,7 @@ In a saved crawl, filter **Pages**, expand **Performance, GA4 and local files â†
 
 Select a metric and a band to see the URLs behind it. Use **Show all results** to return to the full selection. For a redirect, check the final address. Blocked requests can make a local run partial. **Cancel measurements** preserves completed results and marks the remaining URLs as cancelled. **Export measurements** includes their states.
 
-CrUX groups query variants together. **Origin fallback** covers the whole origin when page data is unavailable. It is counted separately from page measurements. A missing value does not mean a fast page. [Configure the Google APIs](../../api/evidence-and-exports/#google-access) before requesting remote results.
+In **Pages**, select a public URL and device for CrUX. The field data covers the reporting period shown and stays in this tabâ€™s cache for up to one hour. Missing data does not affect the audit score. CrUX groups query variants together. **Origin fallback** covers the whole origin when page data is unavailable. It is counted separately from page measurements. A missing value does not mean a fast page. [Configure the Google APIs](../../api/evidence-and-exports/#google-access) before requesting remote results.
 
 ## Automated accessibility checks
 

@@ -23,7 +23,6 @@ New to Sonjoo? [Install Sonjoo](start/install/) and [run your first audit](start
 | Crawl a site and continue an interrupted run | [Audit and crawl](guides/audit-and-crawl/) |
 | Understand scores, coverage, and findings | [Reports and coverage](guides/reports-and-coverage/) |
 | Find the behavior and evidence for a rule ID | [Audit rule catalog](features/rules/) |
-| Check how a release was validated | [Evidence by release](guides/methodology/#evidence-by-release) |
 | Fix an installation, export, or connection issue | [Troubleshooting](resources/troubleshooting/) |
 
 ## Choose what to do

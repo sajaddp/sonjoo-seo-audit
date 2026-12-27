@@ -84,6 +84,24 @@ For a manual install, copy the entire `plugins/sonjoo/skills/sonjoo-audit/` dire
 | Claude Code | `.claude/skills/` | `~/.claude/skills/` |
 | Google Antigravity | `.agents/skills/` | `~/.gemini/config/skills/` |
 
+For example, to install in a Codex or Antigravity project on macOS or Linux:
+
+```sh
+mkdir -p .agents/skills
+cp -R /path/to/sonjoo-seo-audit/plugins/sonjoo/skills/sonjoo-audit .agents/skills/
+```
+
+On Windows PowerShell:
+
+```powershell
+$destination = '.agents/skills'
+New-Item -ItemType Directory -Path $destination -Force | Out-Null
+$skillSource = 'C:\path\to\sonjoo-seo-audit\plugins\sonjoo\skills\sonjoo-audit'
+Copy-Item -LiteralPath $skillSource -Destination $destination -Recurse -Force
+```
+
+For Claude Code, use `.claude/skills` as the destination. Repeat the copy to update a manual installation.
+
 ## Run your first audit with the skill
 
 Start a new client session after installing. Select `sonjoo-audit` from the Codex `$` skill picker, enter `/sonjoo:sonjoo-audit` in Claude Code when installed from the marketplace, or enter `/sonjoo-audit` in Antigravity or Claude Code when installed with `npx`.
@@ -97,11 +115,22 @@ Replace the example URL with a page you have permission to audit. The skill star
 
 ## Verify the package in a client
 
-Run `npx --yes skills@1.9.1 list` for a project skill, `npx --yes skills@1.9.1 list -g` for a personal skill, `claude plugin list` for a Claude Code plugin, or `codex plugin list` for a Codex plugin. From a Sonjoo checkout, start the same [local fixture used in the first audit guide](/sonjoo-seo-audit/start/first-audit/). In a fresh client session, ask for the title finding on `http://127.0.0.1:18765/healthy?remove-title=1`. The answer should cite `core-title-present`, the affected URL, and the missing title evidence.
+From the repository root, build Sonjoo and start a local test site with Python 3. If you use Claude Code, first run `claude plugin validate .` and `claude plugin validate ./plugins/sonjoo`.
+
+```sh
+cargo build --locked --bin sonjoo
+python3 tests/fixtures/sites.py --port 18765
+```
+
+Add the absolute path of `target/debug` to the client’s `PATH`. Use a separate temporary project for each installation method and allow access to the loopback fixture.
+
+Run `npx --yes skills@1.9.1 list` for a project skill, `npx --yes skills@1.9.1 list -g` for a personal skill, `claude plugin list` for a Claude Code plugin, or `codex plugin list` for a Codex plugin. In a fresh client session, ask for the title finding on `http://127.0.0.1:18765/healthy?remove-title=1`. The answer should cite `core-title-present`, the affected URL, and the missing title evidence.
 
 For deeper checks, ask for a two-page crawl from `http://127.0.0.1:18765/crawl-branch/` and verify the client reports two of two attempted pages measured. Next, provide a [sample JSON export](../../guides/reports-and-coverage/#inspect-a-sample-crawl-report) and verify the client can summarize the evidence from the file alone. Try a keyword brainstorming request and verify it does not start an audit.
 
-See the [MCP setup guide](../mcp/) if you want the skill to use a configured local server. See the [repository skill source](https://github.com/sajaddp/sonjoo-seo-audit/tree/main/plugins/sonjoo/skills/sonjoo-audit) and the [Agent Skills specification](https://agentskills.io/specification).
+Record the client version and observed tool calls. See the [MCP setup guide](../mcp/) if you want the skill to use a configured local server. See the [repository skill source](https://github.com/sajaddp/sonjoo-seo-audit/tree/main/plugins/sonjoo/skills/sonjoo-audit) and the [Agent Skills specification](https://agentskills.io/specification).
+
+For client-specific paths and invocation syntax, see [Codex](https://learn.chatgpt.com/docs/build-skills), [Claude Code](https://code.claude.com/docs/en/skills) and [Google Antigravity](https://antigravity.google/docs/skills).
 
 ## Manage multiple installations
 
