@@ -35,7 +35,7 @@ sonjoo audit https://example.com/ --format json.gz --output audit.json.gz
 sonjoo report "$audit_id" --format json.gz > saved.json.gz
 ~~~
 
-The CLI streams JSON into gzip. An audit written with `--output` is published after the compressed file is complete. Saved and retained JSON downloads also accept `format=json.gz` in the local API and return `application/gzip`. Use `gzip -dc` to read the JSON with existing tools.
+The CLI streams compact JSON into gzip for new audits. The fields and values match the plain JSON report, including `reportSummary`. Whitespace can differ. An audit written with `--output` is published after the compressed file is complete. Saved and retained JSON downloads also accept `format=json.gz` in the local API and return `application/gzip`. Use `gzip -dc` to read the JSON with existing tools.
 
 ## Read live and saved JSON
 

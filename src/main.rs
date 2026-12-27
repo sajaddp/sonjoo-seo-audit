@@ -845,7 +845,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 .is_none_or(|state| state == "completed");
             let gate_reason = header["gate"]["reason"].as_str().map(str::to_owned);
             write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
-                if format == "json" || gzip {
+                if gzip {
+                    reports::write_spooled_audit_compact(&report, writer)
+                } else if format == "json" {
                     reports::write_spooled_audit(&report, writer)
                 } else {
                     reports::write_spooled_presentation(&report, format, writer)

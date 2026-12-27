@@ -53,16 +53,16 @@ fn text(element: scraper::ElementRef<'_>) -> String {
 }
 
 pub fn pass(id: &str, message: impl Into<String>, details: Value) -> Value {
-    FindingFields::result(id, Outcome::Pass, &message.into(), details)
+    FindingFields::result(id, Outcome::Pass, message.into(), details)
 }
 pub fn warn(id: &str, message: impl Into<String>, details: Value) -> Value {
-    FindingFields::result(id, Outcome::Warn, &message.into(), details)
+    FindingFields::result(id, Outcome::Warn, message.into(), details)
 }
 pub fn fail(id: &str, message: impl Into<String>, details: Value) -> Value {
-    FindingFields::result(id, Outcome::Fail, &message.into(), details)
+    FindingFields::result(id, Outcome::Fail, message.into(), details)
 }
 pub fn not_measured(id: &str, message: impl Into<String>, details: Value, reason: &str) -> Value {
-    let mut r = FindingFields::result(id, Outcome::NotMeasured, &message.into(), details);
+    let mut r = FindingFields::result(id, Outcome::NotMeasured, message.into(), details);
     r["weight"] = json!(0);
     if !reason.is_empty() {
         r["reason"] = json!(reason);

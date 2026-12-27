@@ -12,18 +12,29 @@ pub fn write_spooled_audit(report: &SpooledAudit, writer: impl Write) -> Result<
         &AuditJson {
             report,
             summary: true,
+            pretty: true,
         },
     )?;
     Ok(())
 }
 
+/// Stream the public JSON report without reformatting compact findings before gzip.
+pub fn write_spooled_audit_compact(report: &SpooledAudit, writer: impl Write) -> Result<()> {
+    write_compact(report, writer, true)
+}
+
 pub(crate) fn write_spooled_audit_raw(report: &SpooledAudit, writer: impl Write) -> Result<()> {
+    write_compact(report, writer, false)
+}
+
+fn write_compact(report: &SpooledAudit, writer: impl Write, summary: bool) -> Result<()> {
     let _lease = report.budget.acquire("JSON export", 1024 * 1024)?;
     serde_json::to_writer(
         writer,
         &AuditJson {
             report,
-            summary: false,
+            summary,
+            pretty: false,
         },
     )?;
     Ok(())
@@ -32,6 +43,7 @@ pub(crate) fn write_spooled_audit_raw(report: &SpooledAudit, writer: impl Write)
 struct AuditJson<'a> {
     report: &'a SpooledAudit,
     summary: bool,
+    pretty: bool,
 }
 
 impl Serialize for AuditJson<'_> {
@@ -55,7 +67,7 @@ impl Serialize for AuditJson<'_> {
                     object.serialize_entry(key, &Coverage(self.report, value))?
                 }
                 "categoryResults" => {
-                    object.serialize_entry(key, &Categories(self.report, value, self.summary))?
+                    object.serialize_entry(key, &Categories(self.report, value, self.pretty))?
                 }
                 "reportSummary" if self.summary => object.serialize_entry(
                     key,

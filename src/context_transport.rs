@@ -566,6 +566,11 @@ impl Fetcher {
         self.worker_stop = Some(stop);
         self
     }
+    pub(crate) fn with_crawl_limits(mut self, slots: usize, per_host: usize) -> Self {
+        self.options.concurrency = slots;
+        self.options.per_host_concurrency = per_host;
+        self
+    }
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = cancel;
         self
@@ -1307,7 +1312,7 @@ impl Fetcher {
         }
         unreachable!("four bounded attempts return")
     }
-    fn take_slot(&self, host: &str, deadline: Option<Instant>) -> Result<SlotGuard> {
+    pub(crate) fn take_slot(&self, host: &str, deadline: Option<Instant>) -> Result<SlotGuard> {
         let mut scheduler = self
             .shared
             .scheduler
@@ -1979,7 +1984,7 @@ fn interrupted(error: &anyhow::Error) -> bool {
     let message = error.to_string();
     message.starts_with("aborted:") || message.starts_with("abandoned:")
 }
-struct SlotGuard {
+pub(crate) struct SlotGuard {
     shared: Arc<Shared>,
     host: String,
     ticket: u64,

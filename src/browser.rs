@@ -300,6 +300,7 @@ fn connect_cdp(
         .ok_or_else(|| anyhow!("CDP endpoint has no port"))?;
     let timeout = remaining_render_time(deadline)?.min(Duration::from_secs(2));
     let stream = TcpStream::connect_timeout(&SocketAddr::new(ip, port), timeout)?;
+    stream.set_nodelay(true)?;
     // Chromium can expose DevTools before it is ready to answer the upgrade.
     // Resume the same handshake so partial responses and cancellation are preserved.
     stream.set_nonblocking(true)?;
@@ -777,7 +778,6 @@ struct Cdp<'a> {
     waiting: HashSet<u64>,
     transient: Option<u64>,
     session: String,
-    sessions: HashSet<String>,
     fetcher: Option<&'a Fetcher>,
     cancel: Arc<AtomicBool>,
     deadline: Instant,
@@ -790,6 +790,7 @@ struct Cdp<'a> {
     styles: HashMap<String, String>,
     loaded: bool,
     last_network: Instant,
+    page_script: bool,
     status: u16,
     interacting: bool,
     main_frame: Option<String>,
@@ -849,7 +850,6 @@ impl<'a> Cdp<'a> {
             waiting: HashSet::new(),
             transient: None,
             session: String::new(),
-            sessions: HashSet::new(),
             fetcher,
             cancel,
             deadline,
@@ -862,6 +862,7 @@ impl<'a> Cdp<'a> {
             styles: HashMap::new(),
             loaded: false,
             last_network: Instant::now(),
+            page_script: false,
             status: 0,
             interacting: false,
             main_frame: None,
@@ -1041,9 +1042,14 @@ impl<'a> Cdp<'a> {
             .map_or(Value::Null, Value::take))
     }
     fn pump(&mut self) -> Result<()> {
+        self.pump_for(Duration::from_millis(50))
+    }
+    fn pump_for(&mut self, limit: Duration) -> Result<()> {
         self.memory.check()?;
         cancelled(&self.cancel)?;
-        let timeout = remaining_render_time(self.deadline)?.min(Duration::from_millis(50));
+        let timeout = remaining_render_time(self.deadline)?
+            .min(limit)
+            .min(Duration::from_millis(50));
         if timeout != self.read_timeout {
             self.socket.get_ref().set_read_timeout(Some(timeout))?;
             self.read_timeout = timeout;
@@ -1075,20 +1081,65 @@ impl<'a> Cdp<'a> {
     }
     fn wait(&mut self, millis: u64) -> Result<()> {
         let until = Instant::now() + Duration::from_millis(millis);
-        while Instant::now() < until {
-            self.pump()?
+        while let Some(remaining) = until
+            .checked_duration_since(Instant::now())
+            .filter(|t| !t.is_zero())
+        {
+            self.pump_for(remaining)?;
         }
         Ok(())
     }
+    fn settle(&mut self, modified: bool) -> Result<()> {
+        let start = Instant::now();
+        let until = start + Duration::from_secs(1);
+        // Only desktop's default profile tracks executed scripts via the debugger.
+        let mut early = !modified && !self.mobile_viewport && !self.page_script;
+        loop {
+            let quiet = Duration::from_millis(if early { 200 } else { 500 });
+            let ready = if modified {
+                self.last_network
+            } else {
+                self.last_network.max(start)
+            } + quiet;
+            let remaining = ready.min(until).saturating_duration_since(Instant::now());
+            if !remaining.is_zero() {
+                self.pump_for(remaining)?;
+                continue;
+            }
+            if modified || Instant::now() >= until {
+                return Ok(());
+            }
+            let state = self
+                .eval("globalThis.seoAuditReadings?.().readiness?.()", false)
+                .or_else(|_| {
+                    self.check()?;
+                    Ok::<_, anyhow::Error>(Value::Null)
+                })?;
+            if early && (self.page_script || state != "static") {
+                early = false;
+                continue;
+            }
+            if self.last_network.elapsed() < quiet {
+                continue;
+            }
+            if state != "changing" && !self.requests.keys().any(|id| id.starts_with("network:")) {
+                return Ok(());
+            }
+            self.wait(150.min(until.saturating_duration_since(Instant::now()).as_millis() as u64))?;
+        }
+    }
+
     fn event(&mut self, event: Value) -> Result<()> {
         let method = event["method"].as_str().unwrap_or("");
         let p = &event["params"];
         let session = event["sessionId"].as_str().unwrap_or("").to_string();
         match method {
             "Fetch.requestPaused" => self.fulfill(p, &session)?,
-            "Target.attachedToTarget" if self.fetcher.is_some() => {
+            // The browser-level event is the page we explicitly attach and
+            // configure before navigating. Auto-attached children still need
+            // interception before they can resume.
+            "Target.attachedToTarget" if self.fetcher.is_some() && !session.is_empty() => {
                 let child = p["sessionId"].as_str().unwrap_or("").to_string();
-                self.sessions.insert(child.clone());
                 self.notify(
                     "Fetch.enable",
                     json!({"patterns":[{"urlPattern":"*","requestStage":"Request"}]}),
@@ -1120,6 +1171,10 @@ impl<'a> Cdp<'a> {
                 }
             }
             "Page.loadEventFired" if session == self.session => self.loaded = true,
+            // A bootstrap script may remove itself after scheduling a timer.
+            "Debugger.scriptParsed" if p["url"].as_str().is_some_and(|url| !url.is_empty()) => {
+                self.page_script = true;
+            }
             "Runtime.exceptionThrown" => {
                 let e = &p["exceptionDetails"];
                 let text = e["exception"]["description"]
@@ -1647,6 +1702,7 @@ pub(crate) struct RenderContext<'a> {
     pub crawl_deadline: Option<Instant>,
     pub memory: &'a mut CaptureMemory,
     pub activity: &'a mut dyn FnMut(&str),
+    pub on_settle: &'a dyn Fn(),
 }
 
 /// A shared browser with independent disposable contexts and CDP connections.
@@ -1686,6 +1742,7 @@ impl BrowserSession {
                 crawl_deadline: None,
                 memory: &mut CaptureMemory::standalone()?,
                 activity: &mut |_| {},
+                on_settle: &|| {},
             },
         )
     }
@@ -1763,15 +1820,13 @@ pub fn probe() -> Result<()> {
     Ok(())
 }
 
-/// Print a Sonjoo-authored document from a private file, without an audit transport.
+/// Print a Sonjoo-authored HTML stream in a fresh, offline document.
 pub(crate) fn print_local_html(
-    path: &Path,
+    mut html: impl Read,
     mut output: impl Write,
     cancel: Arc<AtomicBool>,
 ) -> Result<()> {
     cancelled(&cancel)?;
-    let url = url::Url::from_file_path(path)
-        .map_err(|_| anyhow!("Could not open the temporary PDF report document"))?;
     let executable = discover_executable().map_err(|_| {
         anyhow!("PDF export requires local Chromium. Install Chromium or set SONJOO_CHROMIUM.")
     })?;
@@ -1795,24 +1850,38 @@ pub(crate) fn print_local_html(
     c.page("Network.enable", json!({}))?;
     c.page(
         "Network.setBlockedURLs",
-        json!({"urls":["http://*","https://*","ws://*","wss://*","ftp://*"]}),
+        json!({"urls":["http://*","https://*","ws://*","wss://*","ftp://*","file://*"]}),
     )?;
     c.page(
         "Emulation.setScriptExecutionDisabled",
         json!({"value":true}),
     )?;
-    c.loaded = false;
-    let navigation = c.page("Page.navigate", json!({"url":url.as_str()}))?;
-    if let Some(error) = navigation["errorText"].as_str() {
-        bail!("Chromium could not read the temporary PDF report document ({error})");
+    // Stream into about:blank. No file URL permissions or local server are needed.
+    // Base64 keeps markup out of the expression and TextDecoder joins split UTF-8.
+    c.eval(
+        "document.open(); const decoder = new TextDecoder('utf-8', {fatal:true});",
+        false,
+    )?;
+    let mut buffer = [0; 48 * 1024];
+    loop {
+        let n = html.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        c.eval(
+            &format!(
+                "document.write(decoder.decode(Uint8Array.from(atob('{}'), b => b.charCodeAt(0)), {{stream:true}}))",
+                STANDARD.encode(&buffer[..n])
+            ),
+            false,
+        )?;
     }
+    c.loaded = false;
+    c.eval("document.write(decoder.decode()); document.close()", false)?;
     while !c.loaded {
         c.pump()?;
     }
-    let frame = c.page("Page.getFrameTree", json!({}))?;
-    if frame["frameTree"]["frame"]["url"].as_str() != Some(url.as_str())
-        || c.eval("document.fonts.ready.then(() => document.readyState)", true)? != "complete"
-    {
+    if c.eval("document.fonts.ready.then(() => document.readyState)", true)? != "complete" {
         bail!("Chromium did not finish loading the PDF report document");
     }
     let response = c.page(
@@ -1859,6 +1928,7 @@ fn capture(
         crawl_deadline,
         memory,
         activity,
+        on_settle,
     } = rendering;
     let deadline =
         Instant::now() + Duration::from_millis(profile.capture_timeout(options.timeout_ms));
@@ -1938,9 +2008,9 @@ fn capture(
             )?;
         }
         if !modified {
-            let init = format!(
-                "{}\n{}",
+            let init = concat!(
                 include_str!("../assets/browser/web-vitals.attribution.iife.js"),
+                "\n",
                 include_str!("../assets/browser/collect.js")
             );
             c.page(
@@ -2033,17 +2103,15 @@ fn capture(
             }
         }
         phase = "settling";
+        // A mobile capture still needs its own navigation after desktop.
+        if mobile == options.mobile && (200..400).contains(&c.status) {
+            on_settle();
+        }
         activity("Waiting for the rendered page to settle…");
         if let Some(ms) = profile.settle_ms {
             c.wait(ms)?;
         } else {
-            let settle = Instant::now();
-            while settle.elapsed() < Duration::from_millis(1000) {
-                c.pump()?;
-                if c.last_network.elapsed() >= Duration::from_millis(500) {
-                    break;
-                }
-            }
+            c.settle(modified)?;
         }
         phase = "collection";
         activity(if mobile {
@@ -2172,33 +2240,8 @@ fn capture(
         if options.simulate_interaction && cwv.get("inp").is_some() {
             cwv["inpSynthetic"] = json!(true)
         }
-        let mut probes = json!({});
-        if mobile {
-            if !snapshot["layout"].is_null() {
-                let mut layout = snapshot["layout"].take();
-                layout["documentUrl"] = c.diagnostics["documentUrl"].clone();
-                layout["documentStatus"] = json!(c.status);
-                probes["layout"] = layout;
-            }
-        } else {
-            probes["captionAudio"] = snapshot["captionAudio"].take();
-            if let Ok(images) = c.eval(include_str!("../assets/browser/images.js"), false) {
-                probes["imageSizing"] = images
-            }
-            let axe = format!(
-                "{}\n{}",
-                include_str!("../assets/browser/axe.min.js"),
-                include_str!("../assets/browser/accessibility.js")
-            );
-            match c.eval(&axe, true) {
-                Ok(axe) => probes["axe"] = axe,
-                Err(e) => {
-                    c.check()?;
-                    c.diagnostics["probeErrors"] =
-                        json!({"axe":e.to_string().chars().take(500).collect::<String>()});
-                }
-            }
-        }
+        // Measure page code through interaction, before V8 instruments axe
+        // or its DOM probes affect the page's CSS usage.
         let coverage = if mobile || modified {
             None
         } else {
@@ -2217,6 +2260,33 @@ fn capture(
                 }
             }
         };
+        let mut probes = json!({});
+        if mobile {
+            if !snapshot["layout"].is_null() {
+                let mut layout = snapshot["layout"].take();
+                layout["documentUrl"] = c.diagnostics["documentUrl"].clone();
+                layout["documentStatus"] = json!(c.status);
+                probes["layout"] = layout;
+            }
+        } else {
+            probes["captionAudio"] = snapshot["captionAudio"].take();
+            if let Ok(images) = c.eval(include_str!("../assets/browser/images.js"), false) {
+                probes["imageSizing"] = images
+            }
+            let axe = concat!(
+                include_str!("../assets/browser/axe.min.js"),
+                "\n",
+                include_str!("../assets/browser/accessibility.js")
+            );
+            match c.eval(axe, true) {
+                Ok(axe) => probes["axe"] = axe,
+                Err(e) => {
+                    c.check()?;
+                    c.diagnostics["probeErrors"] =
+                        json!({"axe":e.to_string().chars().take(500).collect::<String>()});
+                }
+            }
+        }
         c.check()?;
         if let Some(set) = &fetcher.capture
             && !c.private_content
@@ -2565,6 +2635,7 @@ mod tests {
                 crawl_deadline: Some(expired),
                 memory: &mut CaptureMemory::standalone().unwrap(),
                 activity: &mut |_| {},
+                on_settle: &|| {},
             },
             cancel,
             false,
@@ -2721,16 +2792,14 @@ mod tests {
                 Ok(())
             }
         }
-        let directory = tempfile::tempdir().unwrap();
-        let document = directory.path().join("print.html");
-        fs::write(&document, "<h1>Local report</h1>").unwrap();
+        let document = "<h1>Local report</h1>".as_bytes();
         let cancel = Arc::new(AtomicBool::new(false));
-        let error = print_local_html(&document, Sink(None), cancel.clone()).unwrap_err();
+        let error = print_local_html(document, Sink(None), cancel.clone()).unwrap_err();
         assert_eq!(
             error.downcast_ref::<std::io::Error>().unwrap().kind(),
             ErrorKind::BrokenPipe
         );
-        let error = print_local_html(&document, Sink(Some(cancel.clone())), cancel).unwrap_err();
+        let error = print_local_html(document, Sink(Some(cancel.clone())), cancel).unwrap_err();
         assert!(error.to_string().contains("cancelled"), "{error}");
     }
 
@@ -2740,21 +2809,17 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
-        let directory = tempfile::tempdir().unwrap();
-        let document = directory.path().join("print preview.html");
-        fs::write(
-            &document,
-            format!(
-                "<!doctype html><meta charset=utf-8><title>Offline SEO report</title>\
-                 <h1>SEO report</h1><p>آزمون</p>\
-                 <img src=\"http://{address}/probe-image\">\
-                 <script>fetch('http://{address}/probe-script')</script>"
-            ),
-        )
-        .unwrap();
+        let prefix = "<!doctype html><meta charset=utf-8><title>Offline SEO report</title><h1>SEO report</h1><p>";
+        // Split the first Persian character between CDP chunks.
+        let document = format!(
+            "{prefix}{}آزمون</p>\
+             <img src=\"http://{address}/probe-image\">\
+             <script>fetch('http://{address}/probe-script')</script>",
+            " ".repeat(48 * 1024 - prefix.len() - 1)
+        );
         let mut bytes = Vec::new();
         let cancel = Arc::new(AtomicBool::new(false));
-        print_local_html(&document, &mut bytes, cancel.clone()).unwrap();
+        print_local_html(document.as_bytes(), &mut bytes, cancel).unwrap();
         assert!(bytes.starts_with(b"%PDF-"));
         assert!(bytes.windows(5).any(|window| window == b"%%EOF"));
         assert!(
@@ -2817,7 +2882,7 @@ mod tests {
             5000,
         );
         let accepted = server.join().unwrap();
-        connection?;
+        assert!(connection?.socket.get_ref().nodelay()?);
         assert!(accepted);
         Ok(())
     }

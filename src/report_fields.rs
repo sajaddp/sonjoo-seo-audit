@@ -1,5 +1,5 @@
 //! Stable fields shared by rule output, report projections and saved history.
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 
 pub(crate) enum Outcome {
     Pass,
@@ -35,23 +35,22 @@ impl<'a> FindingFields<'a> {
         }
     }
 
-    pub fn result(rule_id: &str, outcome: Outcome, message: &str, details: Value) -> Value {
+    pub fn result(rule_id: &str, outcome: Outcome, message: String, details: Value) -> Value {
         let (status, score) = match outcome {
             Outcome::Pass => ("pass", 100),
             Outcome::Warn => ("warn", 50),
             Outcome::Fail => ("fail", 0),
             Outcome::NotMeasured => ("not-measured", 50),
         };
-        let fields = FindingFields {
-            rule_id,
-            status,
-            message,
-        };
-        let mut row = json!({"ruleId":fields.rule_id,"status":fields.status,"message":fields.message,"score":score});
+        let mut row = Map::with_capacity(5);
+        row.insert("ruleId".into(), rule_id.into());
+        row.insert("status".into(), status.into());
+        row.insert("message".into(), Value::String(message));
+        row.insert("score".into(), score.into());
         if !details.is_null() {
-            row["details"] = details;
+            row.insert("details".into(), details);
         }
-        row
+        Value::Object(row)
     }
 }
 

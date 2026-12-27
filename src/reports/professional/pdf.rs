@@ -5,8 +5,7 @@ use anyhow::{Context, Result, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use std::{
-    fs::File,
-    io::{BufWriter, Write},
+    io::{BufWriter, Seek, Write},
     sync::{Arc, atomic::AtomicBool},
 };
 
@@ -140,7 +139,7 @@ fn validate_logo(value: &str) -> Result<String> {
 }
 
 const BRAND_FOOTER: &str = "@page { @bottom-left { content: 'Sonjoo'; color: #495e73; font: 8pt Vazirmatn, sans-serif; } }";
-const PRINT_STYLE: &str = r#"
+const DOCUMENT_STYLE: &str = r#"
 @page {
   size: A4;
   margin: 15mm 15mm 19mm;
@@ -154,7 +153,7 @@ const PRINT_STYLE: &str = r#"
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; color: var(--color-ink); background: white; font: 10pt/1.48 'Vazirmatn', system-ui, sans-serif; print-color-adjust: exact; overflow-wrap: anywhere; }
 body.inventory { page: inventory; }
-header { padding: 5mm 6mm 6mm; margin-bottom: 6mm; border-top: 1.1mm solid var(--color-gold); background: var(--color-night); color: white; }
+header { break-inside: avoid; padding: 5mm 6mm 6mm; margin-bottom: 6mm; border-top: 1.1mm solid var(--color-gold); background: var(--color-night); color: white; }
 .header-brand { display: flex; align-items: center; gap: 3mm; min-height: 7mm; font-size: 11pt; font-weight: 700; }
 .header-brand:empty { display: none; }
 .header-brand img.product-mark { width: 7mm; height: 7mm; border-radius: 1.4mm; padding: .8mm; background: white; }
@@ -165,18 +164,25 @@ header p { margin: 2mm 0 0; }
 .recorded { color: var(--color-night-muted); font-size: 9pt; }
 h1, h2, h3 { margin: 0; line-height: 1.22; break-after: avoid; }
 h1 { margin-top: 5mm; font-size: 29pt; letter-spacing: -.024em; }
-h2 { margin: 6mm 0 2mm; font-size: 17pt; letter-spacing: -.015em; }
+h2 { margin: 6mm 0 2.5mm; padding-bottom: 1.5mm; border-bottom: .4mm solid var(--color-line); font-size: 17pt; letter-spacing: -.015em; }
 h3 { margin: 0 0 1mm; font-size: 12pt; }
 p { margin: 0 0 2mm; orphans: 2; widows: 2; }
 ul { margin: 1mm 0 2mm; padding-inline-start: 5mm; }
 li { margin-bottom: .8mm; }
-.metrics { margin: 3mm 0; display: flex; gap: 3mm; break-inside: avoid; }
-.metrics div { flex: 1; background: var(--color-soft); padding: 3mm 4mm; border: .25mm solid var(--color-line); }
+.metrics { margin: 3mm 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--color-soft); break-inside: avoid; }
+.metrics div { padding: 3mm; }
+.metrics div:first-child { background: var(--color-accent-soft); color: var(--color-accent); }
 .metrics dt { color: var(--color-muted); font-size: 8.5pt; }
 .metrics dd { margin: .6mm 0 0; font-size: 17pt; font-weight: 700; line-height: 1.2; }
-.note { border: .25mm solid var(--color-line); background: var(--color-soft); padding: 2.5mm 3mm; break-inside: avoid; }
+.note { border-inline-start: 1mm solid var(--color-gold); background: var(--color-soft); padding: 2.5mm 3mm; break-inside: avoid; }
+ul.note { list-style: none; }
+.note li { display: inline; }
+.note li + li::before { content: "  •  "; color: var(--color-muted); white-space: pre; }
 .section-note, .muted, .finding-meta { color: var(--color-muted); }
-.finding { border-top: .25mm solid var(--color-line); margin-top: 2mm; padding: 2.75mm 0 1mm; break-inside: avoid; }
+section { counter-reset: priority; }
+h2 + p:has(+ .finding) { break-after: avoid; }
+.finding { counter-increment: priority; border-top: .25mm solid var(--color-line); margin-top: 2mm; padding: 3mm 0 1mm 9mm; break-inside: avoid; }
+.finding h3::before { content: counter(priority, decimal-leading-zero); display: inline-block; margin-inline-start: -9mm; width: 9mm; color: var(--color-accent); }
 .finding-meta { font-size: 8.5pt; margin-bottom: 1.4mm; break-after: avoid; }
 .badge { display: inline-block; font-weight: 700; margin-inline-end: 2mm; padding: .3mm 1.3mm; color: var(--color-ink); background: var(--color-soft); }
 .badge.fail { background: var(--color-fail-bg); color: var(--color-fail); }
@@ -201,6 +207,32 @@ tbody tr:nth-child(even) { background: var(--color-soft); }
 .inventory th:nth-child(3), .inventory th:nth-child(4), .inventory th:nth-child(5) { width: 12%; }
 .inventory th:nth-child(6) { width: 28%; }
 bdi { unicode-bidi: isolate; }
+.metrics, table { font-variant-numeric: tabular-nums; }
+.report table th:first-child { width: 30%; }
+.report table :is(td, th):not(:first-child) { text-align: end; }
+.print-hint { display: none; }
+@media screen {
+  html { background: var(--color-soft); }
+  body { max-width: 960px; margin: 0 auto 3rem; font-size: 1rem; line-height: 1.6; }
+  header, main { padding: clamp(1rem, 5vw, 3.25rem); }
+  header { margin: 0; }
+  main { padding-top: 0; display: flow-root; }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); }
+  h2 { margin-top: 2rem; }
+  .metrics div, th, td { padding: .85rem; }
+  .metrics dt, .finding-meta, .recorded { font-size: .9rem; }
+  .metrics dd { font-size: 1.6rem; }
+  .finding { padding-block: 1.1rem .5rem; }
+  .print-hint { display: block; margin: 0; padding: .6rem 1rem; color: var(--color-muted); background: var(--color-soft); text-align: end; font-size: .875rem; }
+}
+@media screen and (max-width: 660px) {
+  .metrics { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics dd { font-size: 1.25rem; }
+  .report table { table-layout: auto; font-size: .8125rem; }
+  .report table th:first-child { width: auto; }
+  .report thead th { overflow-wrap: normal; }
+  th, td { padding: .5rem .2rem; }
+}
 "#;
 
 pub(crate) fn write(
@@ -209,19 +241,23 @@ pub(crate) fn write(
     writer: impl Write,
     cancel: Arc<AtomicBool>,
 ) -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("report.html");
+    let mut document = tempfile::tempfile()?;
     {
-        let mut html = BufWriter::new(File::create(&path)?);
+        let mut html = BufWriter::new(&mut document);
         write_document(&report, &branding, &mut html)?;
         html.flush()?;
     }
     // Rendering only needs the private document. Release the projection and any row files.
     drop((report, branding));
-    crate::browser::print_local_html(&path, writer, cancel)
+    document.rewind()?;
+    crate::browser::print_local_html(document, writer, cancel)
 }
 
-fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Write) -> Result<()> {
+pub(crate) fn write_document(
+    report: &ExportReport,
+    branding: &Branding,
+    out: &mut impl Write,
+) -> Result<()> {
     let metadata = &report.header;
     let kind = s(&metadata["scope"], "kind");
     let (title, body_class) = match kind {
@@ -243,9 +279,11 @@ fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Wri
         out,
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>{title}{suffix}</title><style>
 {font}
-{theme}{PRINT_STYLE}{footer}</style></head><body class="{body_class}"><header>
+{theme}{DOCUMENT_STYLE}{footer}</style></head><body class="{body_class}">
+<p class="print-hint">Print or save as PDF · Ctrl+P / ⌘P</p><header>
 <div class="header-brand">"#
     )?;
     if !branding.white_label {
@@ -475,7 +513,7 @@ fn distribution(
             let number = value.map_or_else(|| "Unavailable".into(), |n| n.to_string());
             write!(
                 out,
-                "<div>{label} · {number}<div style='border-top:5pt solid #414957;width:{width:.2}%;margin:2pt 0 6pt'></div></div>"
+                "<div>{label} · {number}<div style='border-top:5pt solid var(--color-accent);width:{width:.2}%;margin:2pt 0 6pt'></div></div>"
             )?;
         }
     }
@@ -560,8 +598,13 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
     if let Some(notice) = super::super::browser_notice(metadata) {
         write!(out, "<p class=\"note\">{}</p>", xml(notice))?;
     }
-    for line in summary::score_reliability_lines(metadata) {
-        write!(out, "<p class=\"note\">{}</p>", xml(&line))?;
+    let reliability = summary::score_reliability_lines(metadata);
+    if !reliability.is_empty() {
+        write!(out, "<ul class=\"note\">")?;
+        for line in reliability {
+            write!(out, "<li>{}</li>", xml(&line))?;
+        }
+        write!(out, "</ul>")?;
     }
     for line in summary::outcome_lines(metadata) {
         write!(out, "<p>{}</p>", xml(&line))?;

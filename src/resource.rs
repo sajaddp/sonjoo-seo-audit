@@ -416,7 +416,6 @@ impl Reservation {
 
     /// Extend the same lifetime without releasing and reacquiring live bytes.
     pub(crate) fn grow(&mut self, phase: &str, bytes: usize) -> anyhow::Result<()> {
-        self.budget.refresh();
         let bytes = u64::try_from(bytes)?;
         let total = self
             .bytes
@@ -497,11 +496,20 @@ impl MemoryBudget {
         })
     }
 
-    pub(crate) fn refresh(&self) {
+    fn with_refreshed_ledgers<T>(&self, check: impl FnOnce(&mut Ledger, &mut Ledger) -> T) -> T {
         let mut ledger = self.ledger.lock().unwrap();
         let mut process = PROCESS.lock().unwrap();
         process.refresh();
         ledger.target = self.ceiling.min(process.ledger.target);
+        check(&mut ledger, &mut process.ledger)
+    }
+
+    /// Return whether existing reservations still fit both refreshed targets.
+    /// Reusing a lease needs no additional headroom.
+    pub(crate) fn refresh(&self) -> bool {
+        self.with_refreshed_ledgers(|run, shared| {
+            run.used <= run.target && shared.used <= shared.target
+        })
     }
 
     // Collection and analysis run consecutively. Keep accounting for live
@@ -512,12 +520,22 @@ impl MemoryBudget {
         }
     }
     /// Upper bound for queue sizing. Admission still checks both live totals.
-    pub(crate) fn worker_capacity(&self) -> usize {
-        // Network workers also wait on I/O. Bound queue allocation even for
-        // very large user concurrency and byte maxima.
+    pub(crate) fn worker_capacity(&self, rendered: bool) -> usize {
+        // Allow one job to make progress while another waits on I/O even on
+        // one core. Renderers otherwise scale one per available CPU.
         let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        let workers = if rendered {
+            cpus.max(2)
+        } else {
+            cpus.saturating_mul(4)
+        };
         let slots = ((self.ceiling - FIXED_BYTES) / self.worker_bytes) as usize;
-        slots.min(cpus.saturating_mul(4)).max(1)
+        slots.min(workers).max(1)
+    }
+
+    // For extra overlap, leave one worker's allowance for growing captures.
+    pub(crate) fn has_render_headroom(&self) -> bool {
+        self.available() as u64 / self.worker_bytes >= 2
     }
 
     pub(crate) fn reserve(&self) -> Option<Reservation> {
@@ -535,24 +553,28 @@ impl MemoryBudget {
     }
 
     fn admit(&self, bytes: u64) -> Option<()> {
+        self.with_refreshed_ledgers(|run, shared| run.reserve_with(shared, bytes))
+    }
+
+    // Workers use the run target sampled at the start of the dispatch batch.
+    fn try_reserve(&self, bytes: u64) -> Option<Reservation> {
         let mut ledger = self.ledger.lock().unwrap();
         let mut process = PROCESS.lock().unwrap();
         process.refresh();
-        ledger.reserve_with(&mut process.ledger, bytes)
+        ledger.reserve_with(&mut process.ledger, bytes)?;
+        Some(self.lease(bytes))
     }
 
-    fn try_reserve(&self, bytes: u64) -> Option<Reservation> {
-        self.admit(bytes)?;
-        Some(Reservation {
+    fn lease(&self, bytes: u64) -> Reservation {
+        Reservation {
             budget: self.clone(),
             bytes,
-        })
+        }
     }
 
     pub(crate) fn acquire(&self, phase: &str, bytes: usize) -> anyhow::Result<Reservation> {
-        self.refresh();
         let bytes = u64::try_from(bytes)?;
-        self.try_reserve(bytes).ok_or_else(|| {
+        self.admit(bytes).ok_or_else(|| {
             let state = self.ledger.lock().unwrap();
             let process = PROCESS.lock().unwrap();
             if let Some(error) = process.invalid_limit() {
@@ -560,17 +582,16 @@ impl MemoryBudget {
             }
             anyhow::anyhow!("resource-exhausted: {phase} needs {bytes} bytes, {} reserved, {} effective, {} requested, {} process-wide",
                 state.used, arithmetic::effective(state.used, state.target), state.target, process.ledger.used)
-        })
+        })?;
+        Ok(self.lease(bytes))
     }
 
     pub(crate) fn available(&self) -> usize {
-        self.refresh();
-        let state = self.ledger.lock().unwrap();
-        let process = PROCESS.lock().unwrap();
-        state
-            .target
-            .saturating_sub(state.used)
-            .min(process.ledger.target.saturating_sub(process.ledger.used)) as usize
+        self.with_refreshed_ledgers(|run, shared| {
+            run.target
+                .saturating_sub(run.used)
+                .min(shared.target.saturating_sub(shared.used)) as usize
+        })
     }
 
     pub(crate) fn exhausted(&self) -> anyhow::Error {
@@ -845,6 +866,43 @@ mod tests {
         assert!(admission.reserve().is_some());
         drop(second);
         assert_eq!(admission.ledger.lock().unwrap().used, FIXED_BYTES);
+    }
+
+    #[test]
+    fn concurrent_readers_cannot_overbook_the_same_run() {
+        let budget = MemoryBudget::new(false, MIN_BYTES).unwrap();
+        let chunk = ((MIN_BYTES - FIXED_BYTES) / 4) as usize;
+        let start = std::sync::Barrier::new(8);
+        let mut leases = std::thread::scope(|scope| {
+            let readers = [(); 8].map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    budget.acquire("reader", chunk).ok()
+                })
+            });
+            readers
+                .into_iter()
+                .filter_map(|r| r.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(leases.len(), 4);
+        assert!(leases[0].grow("decode", 1).is_err());
+        drop(leases.pop());
+        leases[0].grow("decode", chunk).unwrap();
+        assert_eq!(budget.available(), 0);
+        drop(leases);
+        assert_eq!(budget.available(), 4 * chunk);
+    }
+
+    #[test]
+    fn extra_render_workers_follow_cpu_and_remaining_memory() {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        let automatic = MemoryBudget::new(true, AUTOMATIC).unwrap();
+        assert_eq!(automatic.worker_capacity(true), cpus.max(2));
+        let budget = MemoryBudget::new(true, FIXED_BYTES + 2 * automatic.worker_bytes).unwrap();
+        assert_eq!(budget.worker_capacity(true), 2);
+        let _page = budget.reserve_page().unwrap();
+        assert!(!budget.has_render_headroom());
     }
 
     #[test]

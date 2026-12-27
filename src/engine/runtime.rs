@@ -119,6 +119,21 @@ impl JournalCollection {
         self.pages.len()
     }
 }
+fn sitemap_coverage(page: &Context) -> Option<(bool, Option<Vec<Value>>)> {
+    let inventory = page.sitemap_inventory.as_deref()?;
+    let complete = inventory["complete"].as_bool()?;
+    let gaps = inventory["gaps"].as_array().filter(|gaps| {
+        !gaps.is_empty()
+            && !(gaps.len() == 1
+                && crate::sitemap::sitemap_absent(&gaps[0])
+                && page
+                    .robots_txt
+                    .as_deref()
+                    .is_none_or(|body| crate::sitemap::sitemap_declarations(body).next().is_none()))
+    });
+    Some((complete, gaps.cloned()))
+}
+
 fn number(config: &Value, section: &str, key: &str, fallback: f64) -> f64 {
     config[section][key].as_f64().unwrap_or(fallback)
 }
@@ -399,7 +414,8 @@ fn collect_pages_impl(
         };
         let render = |url: &str,
                       fetcher: &Fetcher,
-                      memory: &mut crate::browser::CaptureMemory|
+                      memory: &mut crate::browser::CaptureMemory,
+                      on_settle: &dyn Fn()|
          -> Result<crate::browser::BrowserResult> {
             let mut browser_options = browser_options.clone();
             if let Some(slots) = &mobile_slots {
@@ -419,6 +435,7 @@ fn collect_pages_impl(
                         crawl_deadline: deadline,
                         memory,
                         activity: &mut |_| {},
+                        on_settle,
                     },
                 ),
                 Err(error) => Err(anyhow!("Chromium unavailable: {error:#}")),
@@ -631,7 +648,8 @@ fn validate_entry(page: &Context) -> Result<()> {
 
 /// Match the reference's refusal order before any rule can score an error document.
 fn unauditable_reason(url: &str, content_type: Option<&str>, html: &str) -> Option<String> {
-    if crate::context::normalize_whitespace(html).is_empty() {
+    use crate::rules::group2::jsonld::is_js_whitespace;
+    if html.chars().all(is_js_whitespace) {
         return Some(format!(
             "{url} returned an empty response body, so there is nothing to audit"
         ));
@@ -641,7 +659,7 @@ fn unauditable_reason(url: &str, content_type: Option<&str>, html: &str) -> Opti
         .split(';')
         .next()
         .unwrap_or("")
-        .trim_matches(|c: char| crate::context::normalize_whitespace(&c.to_string()).is_empty())
+        .trim_matches(is_js_whitespace)
         .to_ascii_lowercase();
     if !media_type.is_empty()
         && !["text/html", "application/xhtml+xml"].contains(&media_type.as_str())
@@ -699,6 +717,7 @@ fn render_single(
                 crawl_deadline: None,
                 memory: &mut memory,
                 activity: &mut |activity| progress(json!({"activity":activity})),
+                on_settle: &|| {},
             },
         );
         memory.check()?;
@@ -1249,6 +1268,19 @@ fn analyze_contexts_with_rows(
         .unwrap_or(crate::AUDIT_USER_AGENT);
     let check_robots =
         !stored_analysis && (compare_crawlers || active_ids.contains("technical-robots-txt-valid"));
+    // Stage graph input and the first sitemap observation while the page is
+    // decoded for rules. Link resolution still needs the complete index.
+    let mut sitemap = None;
+    let site_filters = (page_count > 0).then(|| pages.filters(0).clone());
+    let normalize = |url: &str| {
+        site_filters.as_ref().map_or_else(
+            || url.to_owned(),
+            |filters| crate::url_filter::UrlFilter::normalize_with_options(url, filters),
+        )
+    };
+    let mut link_index = (opts.crawl && !stored_analysis)
+        .then(crate::site::LinkIndex::new)
+        .transpose()?;
     let mut browser_coverage = BrowserCoverage::default();
     let mut active_ids = Some(active_ids);
     for i in 0..page_count {
@@ -1258,6 +1290,12 @@ fn analyze_contexts_with_rows(
             progress(
                 json!({"activity":null,"lastCheckedCategory":null,"pages":{"completed":i,"total":page_count,"currentUrl":page.url.as_str()}}),
             );
+            if let Some(index) = &mut link_index {
+                index.record(i, page, &normalize)?;
+            }
+            if sitemap.is_none() {
+                sitemap = sitemap_coverage(page);
+            }
             // Only the current page needs the rule selection during evaluation.
             if let Some(check) = &external {
                 page.external_link_check = Arc::new(check.page(page)?);
@@ -1634,34 +1672,12 @@ fn analyze_contexts_with_rows(
         result["run"]["maxDepth"] = json!(depth);
     }
     scoring.publish(&mut result);
-    for index in 0..pages.len() {
-        let evidence = pages.with_context(index, |page| {
-            let inventory = page.sitemap_inventory.as_deref()?;
-            let gaps = inventory["gaps"].as_array().filter(|gaps| {
-                !gaps.is_empty()
-                    && !(gaps.len() == 1
-                        && crate::sitemap::sitemap_absent(&gaps[0])
-                        && page.robots_txt.as_deref().is_none_or(|body| {
-                            crate::sitemap::sitemap_declarations(body).next().is_none()
-                        }))
-            });
-            Some((inventory["complete"].as_bool()?, gaps.cloned()))
-        })?;
-        if let Some((complete, gaps)) = evidence {
-            result["coverage"]["sitemapComplete"] = json!(complete);
-            if let Some(gaps) = gaps {
-                result["coverage"]["sitemapGaps"] = Value::Array(gaps);
-            }
-            break;
+    if let Some((complete, gaps)) = sitemap {
+        result["coverage"]["sitemapComplete"] = json!(complete);
+        if let Some(gaps) = gaps {
+            result["coverage"]["sitemapGaps"] = Value::Array(gaps);
         }
     }
-    let normalize = |url: &str| {
-        if pages.is_empty() {
-            url.to_owned()
-        } else {
-            crate::url_filter::UrlFilter::normalize_with_options(url, pages.filters(0))
-        }
-    };
     if opts.crawl {
         let discovery = crawl_report.get("discovery");
         result["run"]["discoverSitemaps"] = json!(
@@ -1674,9 +1690,9 @@ fn analyze_contexts_with_rows(
             result["coverage"]["discovery"] = discovery.clone();
         }
         result["extras"] = json!({});
-        if !stored_analysis {
+        if let Some(index) = link_index {
             let _graph = budget.acquire("Link Score tile and files", 10 * 1024 * 1024)?;
-            let scores = crate::site::link_scores(&pages, normalize)?;
+            let scores = crate::site::link_scores(index)?;
             if scores.len != 0 {
                 result["extras"] = json!({"linkScores":null,"linkScoreSummary":scores.summary});
                 disk.scores = Some(scores);
@@ -1889,6 +1905,65 @@ mod result_sink_tests {
     use super::*;
 
     #[test]
+    fn response_checks_use_javascript_whitespace_without_rewriting_the_body() {
+        let url = "https://example.test/";
+        assert!(unauditable_reason(url, Some("text/html"), "\u{feff}\t\u{00a0}").is_some());
+        assert_eq!(
+            unauditable_reason(
+                url,
+                Some("\u{feff}TEXT/HTML\u{2028}; charset=utf-8"),
+                "\u{85}"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn spooled_analysis_resolves_forward_links_and_keeps_first_sitemap_evidence() -> Result<()> {
+        let opts = AuditOptions {
+            url: "https://example.test/".into(),
+            categories: vec!["crawl".into()],
+            crawl: true,
+            ..Default::default()
+        };
+        let mut config = crate::config::default_config();
+        config["rules"]["enable"] = json!(["crawl-canonical-form-drift"]);
+        config["external_links"]["enabled"] = false.into();
+        let mut pages = [
+            Context::from_html(&opts.url, r#"<a href="/next">Next</a>"#),
+            Context::from_html("https://example.test/next", r#"<a href="/last">Last</a>"#),
+            Context::from_html("https://example.test/last", "Last"),
+        ];
+        let gaps = json!([{"url":"https://example.test/broken.xml","reason":"timeout"}]);
+        pages[1].sitemap_inventory = Some(Arc::new(json!({"complete":false,"gaps":gaps})));
+        pages[2].sitemap_inventory = Some(Arc::new(json!({"complete":true})));
+        let expected = crate::site::link_score_summary(&pages);
+        assert_eq!(expected["linkScoreSummary"]["pages"], 3);
+        let mut spool = PageSpool::new()?;
+        for page in pages {
+            spool.append(page)?;
+        }
+        let collected = SpoolCollected {
+            attempted: spool.len(),
+            pages: spool,
+            failures: 0,
+            crawl_report: json!({}),
+            page_records: crate::crawl_inventory::Inventory::new()?,
+            crawl_snapshot: None,
+        };
+        let report = analyze_spooled_contexts(&opts, &config, collected, Arc::default(), |_| {})?
+            .into_value()?;
+        assert_eq!(report["coverage"]["sitemapComplete"], false);
+        assert_eq!(report["coverage"]["sitemapGaps"], gaps);
+        assert_eq!(report["extras"]["linkScores"], expected["linkScores"]);
+        assert_eq!(
+            report["extras"]["linkScoreSummary"],
+            expected["linkScoreSummary"]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn extraction_spool_refuses_overflow_without_partial_records() -> Result<()> {
         let record = json!({"url":"https://example.test/","values":["a\nb","آ"]});
         let mut space = serde_json::to_string(&record)?.len();
@@ -1994,6 +2069,14 @@ mod result_sink_tests {
         let mut bytes = Vec::new();
         crate::reports::write_spooled_audit(&staged, &mut bytes)?;
         let report: Value = serde_json::from_slice(&bytes)?;
+        let mut compressed = Vec::new();
+        crate::reports::write_gzip_json(&mut compressed, |out| {
+            crate::reports::write_spooled_audit_compact(&staged, out)
+        })?;
+        let decoded: Value =
+            serde_json::from_reader(flate2::read::GzDecoder::new(&compressed[..]))?;
+        assert!(decoded["reportSummary"].is_object());
+        assert_eq!(decoded, report);
         let rows = report["categoryResults"]
             .as_array()
             .unwrap()

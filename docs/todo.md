@@ -1,14 +1,14 @@
 # Sonjoo SEO Audit Roadmap
 
-The roadmap orders **23 open issues in 10 execution groups** across two remaining levels of delivery complexity. There are five single-issue groups and five coordinated groups covering the other 18 issues.
+The roadmap lists **20 issues in 7 execution groups**. Level 4 is complete. Level 5 has **14 open issues in 4 groups**, including two single-issue groups and two coordinated groups.
 
 ## Roadmap overview
 
 | Level | Complexity | Groups | Issues | Points | Share of points | pain score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| [4](#level-4) | Complex | 3 | 6 | 42 | 25.77% | 6.7/10 |
-| [5](#level-5) | Very complex | 7 | 17 | 121 | 74.23% | 7.2/10 |
-| **Total** | | **10** | **23** | **163** | **100%** | **7.1/10** |
+| [4](#level-4) | Complex | 3 | 6 | 42 | 32.56% | 6.7/10 |
+| [5](#level-5) | Very complex | 4 | 14 | 87 | 67.44% | 7.3/10 |
+| **Total** | | **7** | **20** | **129** | **100%** | **7.1/10** |
 
 ## How to use this roadmap
 
@@ -52,25 +52,20 @@ Agree on stable repair references and effort bands. Checks for counts and refere
 
 ## Level 5
 
-**Very complex · 7 groups · 17 issues · 121 points**
-
-Groups 26 and 43 depend on funding for platform signing credentials and access to the respective release services. Schedule each platform independently when its signing budget and credentials are available.
+**Very complex · 4 groups · 14 issues · 87 points**
 
 Group 33 carries a compatibility risk across direct JSON exports and downloads of saved audits. Measure duplication on a reproducible crawl first. If the export changes, compare size and evidence coverage on the same crawl, verify that each finding still maps to its URLs and check that large reports still stream within the memory budget.
 
-Keep cross-browser support and throughput work independently measurable. For performance comparisons, establish a reproducible baseline, keep JavaScript rendering enabled and verify accuracy across small, medium and large workloads.
+For Group 60 performance comparisons, establish a reproducible baseline, keep JavaScript rendering enabled and verify accuracy across small, medium and large workloads.
 
 | Group | Issue | Scope | Points | pain score |
 | ---: | --- | --- | ---: | ---: |
-| 26 | [#187](https://github.com/sajaddp/sonjoo-seo-audit/issues/187) | Sign Windows installers for x64 and ARM64 and verify publisher identity. | 5 | 8/10 |
 | 33 | [#191](https://github.com/sajaddp/sonjoo-seo-audit/issues/191) | Measure redundant data in full JSON exports and reduce confirmed duplication while preserving detailed evidence. | 5 | 6/10 |
-| 43 | [#188](https://github.com/sajaddp/sonjoo-seo-audit/issues/188) | Sign and notarize macOS builds for Apple silicon and Intel. | 8 | 9/10 |
-| 59 | [#81](https://github.com/sajaddp/sonjoo-seo-audit/issues/81) | Evaluate and support optional Firefox and WebKit rendering with explicit engine identity and measurement limits. | 21 | 4/10 |
 | 60 | [#152](https://github.com/sajaddp/sonjoo-seo-audit/issues/152) | Improve audit throughput through hardware-aware processing and pipeline optimization while preserving coverage and bounded memory. | 21 | 9/10 |
 
 ### Group 61 — Verified CLI updates (23 points)
 
-Start with signed release metadata. The update command and the background notifier can then proceed in parallel. The doctor command needs both verified metadata and the explicit refresh path provided by the update command. Windows and macOS package signing remain separate in Groups 26 and 43.
+Start with signed release metadata. The update command and the background notifier can then proceed in parallel. The doctor command needs both verified metadata and the explicit refresh path provided by the update command.
 
 | Step | Issue | Scope | Points | pain score |
 | ---: | --- | --- | ---: | ---: |
