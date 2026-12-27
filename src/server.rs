@@ -1225,6 +1225,8 @@ async fn professional_download(
         format!("seo-issue-{id}-{rule}.{ext}")
     } else if format == ProfessionalFormat::Repairs {
         format!("seo-repairs-{id}.{ext}")
+    } else if format == ProfessionalFormat::ClientHtml {
+        format!("seo-report-{id}-client.{ext}")
     } else if is_inventory {
         format!("crawl-{id}-inventory.{ext}")
     } else {

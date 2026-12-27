@@ -234,7 +234,7 @@ function brandingDialog(context, restoreFocus) {
         return;
       }
       const filename = response.headers.get('Content-Disposition')?.match(/filename="([a-z0-9.-]+)"/i)?.[1];
-      const attachment = el('a', { href: url, download: filename ?? (html ? 'seo-report.html' : 'seo-report.pdf') });
+      const attachment = el('a', { href: url, download: filename ?? (html ? 'seo-report-client.html' : 'seo-report.pdf') });
       form.append(attachment);
       attachment.click();
       attachment.remove();

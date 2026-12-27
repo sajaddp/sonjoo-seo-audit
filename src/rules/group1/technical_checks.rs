@@ -1345,6 +1345,7 @@ fn missing_page_probe(c: &Context) -> Option<Value> {
         && response.as_ref().is_ok_and(|page| {
             page.status == 404
                 && page.redirect_chain.len() <= 1
+                && page.header("vary").is_none()
                 && !crate::captures::private_response(&page.headers)
         });
     let result = match response {

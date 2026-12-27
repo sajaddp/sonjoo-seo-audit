@@ -137,6 +137,8 @@ fn only_direct_public_not_found_evidence_is_reused_within_an_origin() {
             (429, ""),
             (200, ""),
             (404, "Cache-Control: private\r\n"),
+            (404, "Vary: *\r\n"),
+            (404, "Vary: Accept-Language\r\n"),
             (302, "Location: /redirected\r\n"),
             (404, ""),
             (404, ""),
@@ -162,7 +164,7 @@ fn only_direct_public_not_found_evidence_is_reused_within_an_origin() {
         technical(c, &mut rows);
         get(&rows, "technical-404-page")
     };
-    for code in [429, 200, 404, 302] {
+    for code in [429, 200, 404, 404, 404, 302] {
         assert_eq!(probe(&c)["details"]["statusCode"], code);
         assert!(c.site_analysis_cache.lock().unwrap().is_empty());
     }

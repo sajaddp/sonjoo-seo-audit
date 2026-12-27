@@ -46,6 +46,7 @@ try {
     const file = await pending;
     assert.equal(await file.failure(), null);
     assert(file.suggestedFilename().endsWith(`.${extension}`));
+    if (extension === 'html') assert(file.suggestedFilename().endsWith('-client.html'));
     const path = join(artifacts, `${fixtureName}.${extension}`);
     await file.saveAs(path);
     const bytes = await readFile(path);

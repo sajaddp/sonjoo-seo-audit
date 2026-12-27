@@ -2140,6 +2140,11 @@ fn crawl_internal(
                 let worker_budget = admission.clone();
                 let worker_cancel = worker_stop.0.clone();
                 let mut worker_fetcher = fetcher.clone().with_worker_stop(worker_cancel.clone());
+                if overlap {
+                    // The shared HTML and browser gate uses crawl limits, not the
+                    // external link probe limit on the original analysis fetcher.
+                    worker_fetcher = worker_fetcher.with_crawl_limits(slots, host_limit);
+                }
                 if worker_fetcher.capture.is_some() {
                     let policy = robots.clone();
                     let scope = filter.clone();
@@ -3251,10 +3256,19 @@ mod pacing_tests {
     #[test]
     fn late_browser_requests_share_slots_with_paced_html_fetches() -> Result<()> {
         let url = Url::parse("https://example.com/")?;
-        let fetcher = Fetcher::new(&url, 1000);
+        let probes = Fetcher::new(&url, 1000).with_options(crate::context::TransportOptions {
+            concurrency: 1,
+            ..Default::default()
+        });
+        let fetcher = probes.clone().with_crawl_limits(3, 2);
         let host = url.authority();
         let _first = fetcher.take_slot(host, None)?;
-        let second = fetcher.take_slot(host, None)?;
+        assert!(
+            probes
+                .take_slot(host, Some(Instant::now() + Duration::from_millis(30)))
+                .is_err()
+        );
+        let second = fetcher.take_slot(host, Some(Instant::now() + Duration::from_secs(2)))?;
         let now = Instant::now();
         let pacing = Mutex::new(Pacing::default());
         let cancel = AtomicBool::new(false);

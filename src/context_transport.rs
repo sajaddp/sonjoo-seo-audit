@@ -566,6 +566,11 @@ impl Fetcher {
         self.worker_stop = Some(stop);
         self
     }
+    pub(crate) fn with_crawl_limits(mut self, slots: usize, per_host: usize) -> Self {
+        self.options.concurrency = slots;
+        self.options.per_host_concurrency = per_host;
+        self
+    }
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = cancel;
         self
