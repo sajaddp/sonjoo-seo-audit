@@ -2068,6 +2068,7 @@ mod result_sink_tests {
         )?;
         let mut bytes = Vec::new();
         crate::reports::write_spooled_audit(&staged, &mut bytes)?;
+        assert!(!bytes.contains(&b'\n'));
         let report: Value = serde_json::from_slice(&bytes)?;
         let mut compressed = Vec::new();
         crate::reports::write_gzip_json(&mut compressed, |out| {

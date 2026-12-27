@@ -7,10 +7,11 @@ use reqwest::{
     StatusCode,
     blocking::{Client, RequestBuilder},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     io::Read,
     time::{Duration, Instant},
 };
@@ -35,14 +36,28 @@ pub(super) const CSV_SOURCE: &str = "Search Console · Pages.csv · Imported";
 #[derive(Deserialize)]
 #[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Input {
-    Csv {
-        input: String,
-    },
-    Google {
-        property: String,
-        start: String,
-        end: String,
-    },
+    Csv { input: String },
+    Google(Analytics),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Analytics {
+    property: String,
+    start: String,
+    end: String,
+    #[serde(default)]
+    include_queries: bool,
+    #[serde(default)]
+    include_devices: bool,
+    compare: Option<Period>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Period {
+    start: String,
+    end: String,
 }
 
 // Kept separate from reusable audit options, scores and exported reports.
@@ -73,7 +88,7 @@ impl Snapshot {
                 rows: SourceRows::Staged(index, &report.budget),
             }
         } else {
-            single = json!({"rows":[{"url":report.header["url"],"status":report.header["page"]["responseStatus"]}]});
+            single = json!({"rows":[{"url":report.header["url"],"status":report.header["page"]["responseStatus"],"title":report.header["page"]["title"]}]});
             Source::borrowed(&single).expect("single page row")
         };
         inventory.run = json!({"crawlFilters":report.header["run"]["crawlFilters"]});
@@ -84,6 +99,7 @@ impl Snapshot {
         // A failed optional match must not discard a completed audit or expose partial totals.
         if let Err(error) = self.batch.join(&inventory, scope) {
             self.batch.rows.clear();
+            self.batch.queries = None;
             self.batch.note = Some(format!("Could not match Search Console pages. {error}"));
         }
         report.search_console = Some(Box::new(self));
@@ -102,7 +118,11 @@ impl Snapshot {
 fn results(source: &str, date: &str, batch: &Batch) -> Value {
     let mut view = super::View::default();
     view.compare(batch, None, "", "");
-    json!({"source":source,"date":date,"note":batch.note,"fields":batch.fields,"rows":view.rows})
+    let mut result = json!({"source":source,"date":date,"note":batch.note,"fields":batch.fields,"rows":view.rows});
+    if let Some(queries) = &batch.queries {
+        result["queries"] = json!(queries);
+    }
+    result
 }
 
 pub(crate) fn saved_results(store: &Store, audit: &str) -> Result<Value> {
@@ -133,20 +153,11 @@ pub(crate) struct DesktopClient {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Action {
-    Connect {
-        installed: DesktopClient,
-    },
+    Connect { installed: DesktopClient },
     Status,
     Properties,
-    Analytics {
-        property: String,
-        start: String,
-        end: String,
-    },
-    Inspect {
-        property: String,
-        url: String,
-    },
+    Analytics(Analytics),
+    Inspect { property: String, url: String },
     Disconnect,
 }
 
@@ -373,9 +384,7 @@ impl Session {
     pub(crate) fn performance(
         &mut self,
         target: &str,
-        property: &str,
-        start: &str,
-        end: &str,
+        request: Analytics,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Snapshot> {
         self.expire();
@@ -386,23 +395,21 @@ impl Session {
             return Err(anyhow::Error::msg(StatusCode::UNAUTHORIZED).context(EXPIRED));
         };
         ensure!(
-            properties.iter().any(|p| p == property),
+            properties.contains(&request.property),
             "Select a verified Search Console property."
         );
         ensure!(
-            contains(property, target),
+            contains(&request.property, target),
             "Choose a Search Console property that covers the audit URL."
         );
-        let data = fetch_pages(cancelled, |offset| {
-            send(analytics_request(token, property, start, end, offset)?)
-        });
+        let data = request.fetch(token, cancelled);
         if data
             .as_ref()
             .is_err_and(|e| e.downcast_ref::<StatusCode>() == Some(&StatusCode::UNAUTHORIZED))
         {
             *self = Self::Disconnected;
         }
-        analytics_snapshot(property, start, end, data?)
+        analytics_snapshot(&request.property, &request.start, &request.end, data?)
     }
 
     pub(crate) fn run(
@@ -445,7 +452,9 @@ impl Session {
         else {
             return Err(anyhow::Error::msg(StatusCode::UNAUTHORIZED).context(EXPIRED));
         };
-        if let Action::Analytics { property, .. } | Action::Inspect { property, .. } = &action {
+        if let Action::Analytics(Analytics { property, .. }) | Action::Inspect { property, .. } =
+            &action
+        {
             ensure!(
                 properties.contains(property),
                 "Select a verified Search Console property."
@@ -458,16 +467,18 @@ impl Session {
                     Ok(json!({"connected":true,"properties":properties}))
                 })
             }
-            Action::Analytics {
-                property,
-                start,
-                end,
-            } => {
+            Action::Analytics(request) => {
                 ensure!(store.has_native_audit(audit)?, "Saved audit not found.");
-                fetch_pages(cancelled, |offset| {
-                    send(analytics_request(token, &property, &start, &end, offset)?)
+                request.fetch(token, cancelled).and_then(|data| {
+                    analytics(
+                        store,
+                        audit,
+                        &request.property,
+                        &request.start,
+                        &request.end,
+                        data,
+                    )
                 })
-                .and_then(|data| analytics(store, audit, &property, &start, &end, data))
             }
             Action::Inspect { property, url } => {
                 let (page, request) = inspection_request(token, &property, &url, store, audit)?;
@@ -567,30 +578,88 @@ fn fetch_pages(
     Ok(response)
 }
 
+// Keep page totals independent of Google's more selective query breakdown.
+impl Analytics {
+    fn fetch(&self, token: &str, cancelled: &dyn Fn() -> bool) -> Result<Value> {
+        ensure!(
+            self.include_queries || (!self.include_devices && self.compare.is_none()),
+            "Enable query analysis first."
+        );
+        if let Some(previous) = &self.compare {
+            validate_period(&previous.start, &previous.end)?;
+            ensure!(
+                previous.end < self.start,
+                "Choose an earlier, non-overlapping comparison period."
+            );
+        }
+        let rows = |start: &str, end: &str, dimensions: &[&str]| -> Result<Value> {
+            Ok(fetch_pages(cancelled, |offset| {
+                send(analytics_request(
+                    token,
+                    &self.property,
+                    start,
+                    end,
+                    offset,
+                    dimensions,
+                )?)
+            })?["rows"]
+                .take())
+        };
+        let current = |dimensions: &[&str]| rows(&self.start, &self.end, dimensions);
+        let mut data = json!({});
+        data["rows"] = current(&["page"])?;
+        if self.include_queries {
+            data["queryRows"] = current(&["query", "page"])?;
+            if self.include_devices {
+                data["deviceRows"] = current(&["query", "page", "device"])?;
+            }
+            if let Some(previous) = &self.compare {
+                data["period"] = json!(previous);
+                data["totals"] = current(&["query"])?;
+                data["previousTotals"] = rows(&previous.start, &previous.end, &["query"])?;
+                data["previousRows"] = rows(&previous.start, &previous.end, &["query", "page"])?;
+            }
+        }
+        Ok(data)
+    }
+}
+
+fn validate_period(start: &str, end: &str) -> Result<()> {
+    let date = |v: &str| v.len() == 10 && v.parse::<jiff::civil::Date>().is_ok();
+    ensure!(
+        date(start) && date(end) && start <= end,
+        "Choose an ordered date range (YYYY-MM-DD)."
+    );
+    Ok(())
+}
+
 fn analytics_request(
     token: &str,
     property: &str,
     start: &str,
     end: &str,
     offset: usize,
+    dimensions: &[&str],
 ) -> Result<RequestBuilder> {
-    let date = |v: &str| v.len() == 10 && v.parse::<jiff::civil::Date>().is_ok();
-    ensure!(
-        date(start) && date(end) && start <= end,
-        "Choose an ordered date range (YYYY-MM-DD)."
-    );
+    validate_period(start, end)?;
+    let aggregation = if dimensions == ["query"] {
+        "byProperty"
+    } else {
+        "byPage"
+    };
     let mut url = Url::parse(SITES)?;
     url.path_segments_mut()
         .unwrap()
         .extend([property, "searchAnalytics", "query"]);
     Ok(client()?.post(url).bearer_auth(token).json(&json!({
-        "startDate":start,"endDate":end,"dimensions":["page"],"type":"web",
-        "aggregationType":"byPage","dataState":"final","rowLimit":PAGE_SIZE,"startRow":offset,
+        "startDate":start,"endDate":end,"dimensions":dimensions,"type":"web",
+        "aggregationType":aggregation,"dataState":"final","rowLimit":PAGE_SIZE,"startRow":offset,
     })))
 }
 
 fn page_metrics(rows: Vec<Observation>) -> Batch {
     Batch {
+        queries: None,
         fields: ["Clicks", "Impressions", "CTR (ratio)", "Average position"]
             .map(String::from)
             .into(),
@@ -694,6 +763,244 @@ fn analytics(
     Ok(json!({"batch":id}))
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Queries {
+    by_query: Pairs,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    devices: Option<BTreeMap<String, Pairs>>,
+    #[serde(default)]
+    devices_truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    comparison: Option<Comparison>,
+    pub(super) titles: BTreeMap<String, Option<String>>,
+    truncated: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Comparison {
+    period: Period,
+    totals: BTreeMap<String, Metrics>,
+    previous_totals: BTreeMap<String, Metrics>,
+    previous_rows: Pairs,
+    truncated: bool,
+}
+
+fn totals(data: &Value) -> Result<BTreeMap<String, Metrics>> {
+    let rows = data
+        .as_array()
+        .filter(|r| r.len() <= LIMIT)
+        .context(INVALID)?;
+    let mut totals = BTreeMap::new();
+    for row in rows {
+        let [query] = row["keys"].as_array().context(INVALID)?.as_slice() else {
+            anyhow::bail!(INVALID)
+        };
+        let key = query
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .context(INVALID)?;
+        totals.entry(key.into()).or_insert(metrics(row)?);
+    }
+    Ok(totals)
+}
+
+type Pairs = BTreeMap<String, BTreeMap<String, Metrics>>;
+
+#[derive(Serialize, Deserialize)]
+struct Metrics {
+    clicks: f64,
+    impressions: f64,
+    ctr: f64,
+    position: f64,
+}
+
+fn metrics(item: &Value) -> Result<Metrics> {
+    let number = |name: &str| item[name].as_f64().filter(|v| *v >= 0.0).context(INVALID);
+    let ctr = number("ctr")?;
+    ensure!(ctr <= 1.0, INVALID);
+    Ok(Metrics {
+        clicks: number("clicks")?,
+        impressions: number("impressions")?,
+        ctr,
+        position: number("position")?,
+    })
+}
+
+fn read_pairs(
+    property: &str,
+    data: &Value,
+    by_device: bool,
+    mut insert: impl FnMut(&str, &str, String, Metrics),
+) -> Result<bool> {
+    let rows = data
+        .as_array()
+        .filter(|r| r.len() <= LIMIT)
+        .context(INVALID)?;
+    for row in rows {
+        let [query, page, rest @ ..] = row["keys"].as_array().context(INVALID)?.as_slice() else {
+            anyhow::bail!(INVALID);
+        };
+        let device = match rest {
+            [] => "",
+            [Value::Null] if by_device => "",
+            [Value::String(name)] if by_device => name.as_str().trim(),
+            _ => anyhow::bail!(INVALID),
+        };
+        let query = query
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .context(INVALID)?;
+        let page = page.as_str().context(INVALID)?;
+        ensure!(contains(property, page), INVALID);
+        let page = super::input_url(page).map_err(|_| anyhow::anyhow!(INVALID))?;
+        let values = metrics(row)?;
+        if values.impressions > 0.0 {
+            // Search Analytics already aggregates each pair over the full period.
+            // Repeated rows across pagination must never inflate the comparison.
+            insert(device, query, page, values);
+        }
+    }
+    Ok(rows.len() == LIMIT)
+}
+
+fn pairs(property: &str, data: &Value) -> Result<(Pairs, bool)> {
+    let mut by_query = Pairs::new();
+    let truncated = read_pairs(property, data, false, |_, query, page, values| {
+        by_query
+            .entry(query.into())
+            .or_default()
+            .entry(page)
+            .or_insert(values);
+    })?;
+    Ok((by_query, truncated))
+}
+
+fn queries(property: &str, data: &Value) -> Result<Queries> {
+    let (by_query, truncated) = pairs(property, &data["queryRows"])?;
+    let comparison = if let Some(period) = data.get("period") {
+        let (previous_rows, partial) = pairs(property, &data["previousRows"])?;
+        Some(Comparison {
+            period: serde_json::from_value(period.clone())?,
+            totals: totals(&data["totals"])?,
+            previous_totals: totals(&data["previousTotals"])?,
+            previous_rows,
+            truncated: partial
+                || ["totals", "previousTotals"]
+                    .iter()
+                    .any(|key| data[key].as_array().is_some_and(|rows| rows.len() == LIMIT)),
+        })
+    } else {
+        None
+    };
+    let mut devices_truncated = false;
+    let devices = if let Some(rows) = data.get("deviceRows") {
+        let mut groups = BTreeMap::<String, Pairs>::new();
+        devices_truncated = read_pairs(property, rows, true, |device, query, page, values| {
+            groups
+                .entry(device.into())
+                .or_default()
+                .entry(query.into())
+                .or_default()
+                .entry(page)
+                .or_insert(values);
+        })?;
+        Some(groups)
+    } else {
+        None
+    };
+    let titles = by_query
+        .values()
+        .flat_map(|pages| pages.keys().map(|url| (url.clone(), None)))
+        .collect();
+    Ok(Queries {
+        by_query,
+        titles,
+        truncated,
+        devices,
+        devices_truncated,
+        comparison,
+    })
+}
+
+/// Search one query at a time. Finish the page scan before opening the edge
+/// cursor because the live inventory shares a single SQLite connection.
+pub(crate) fn link_passages(
+    source: &super::Source<'_>,
+    destination: &str,
+    phrase: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Value> {
+    let phrase = phrase.split_whitespace().collect::<Vec<_>>().join(" ");
+    ensure!(
+        !phrase.is_empty() && phrase.chars().count() <= 512,
+        "Choose a search query up to 512 characters."
+    );
+    let mut eligible = false;
+    source.related("url", destination, |page| {
+        eligible = page["indexability"] == "indexable";
+        Ok(())
+    })?;
+    if !eligible {
+        return Ok(json!({"eligible":false}));
+    }
+    let pattern = regex::RegexBuilder::new(&regex::escape(&phrase))
+        .case_insensitive(true)
+        .build()?;
+    let mut matches = BTreeMap::new();
+    let mut sampled = 0;
+    let mut truncated = false;
+    source.visit("rows", |page| {
+        ensure!(!cancelled(), "Search analysis cancelled.");
+        let Some(url) = page["url"].as_str() else { return Ok(()) };
+        let text = &page["analysisText"];
+        if truncated || url == destination || page["indexability"] != "indexable"
+            || text["bodyMethod"] != "visible-blocks" {
+            return Ok(());
+        }
+        let Some(body) = text["body"].as_str().filter(|s| !s.trim().is_empty()) else {
+            return Ok(());
+        };
+        sampled += 1;
+        // Match whole words, including scripts without spaces between words.
+        use unicode_segmentation::UnicodeSegmentation;
+        let mut boundaries = body.split_word_bound_indices().map(|(i, _)| i).chain([body.len()]).peekable();
+        let mut at_boundary = |pos| {
+            while boundaries.peek().is_some_and(|&i| i < pos) { boundaries.next(); }
+            boundaries.peek() == Some(&pos)
+        };
+        for hit in pattern.find_iter(body) {
+            if !at_boundary(hit.start()) || !at_boundary(hit.end()) { continue; }
+            if matches.len() == 100 {
+                truncated = true;
+                break;
+            }
+            let start = body.ceil_char_boundary(hit.start().saturating_sub(120));
+            let end = body.floor_char_boundary((hit.end() + 120).min(body.len()));
+            matches.insert(url.to_owned(), json!({
+                "before":&body[start..hit.start()], "anchor":hit.as_str(), "after":&body[hit.end()..end],
+                "linked":false, "partial":text["bodyLimited"] != false
+            }));
+            break;
+        }
+        Ok(())
+    })?;
+    if !matches.is_empty() {
+        source.related("targetUrl", destination, |edge| {
+            ensure!(!cancelled(), "Search analysis cancelled.");
+            if let Some(item) = edge["sourceUrl"]
+                .as_str()
+                .and_then(|url| matches.get_mut(url))
+            {
+                item["linked"] = json!(true);
+            }
+            Ok(())
+        })?;
+    }
+    Ok(json!({"eligible":true, "matches":matches,"sampled":sampled,"truncated":truncated}))
+}
+
 fn analytics_snapshot(property: &str, start: &str, end: &str, data: Value) -> Result<Snapshot> {
     let mut rows = Vec::new();
     if let Some(items) = data.get("rows") {
@@ -704,15 +1011,10 @@ fn analytics_snapshot(property: &str, start: &str, end: &str, data: Value) -> Re
         for (index, item) in items.iter().enumerate() {
             let input = item["keys"][0].as_str().context(INVALID)?;
             ensure!(contains(property, input), INVALID);
-            let mut values = Vec::new();
-            for field in ["clicks", "impressions", "ctr", "position"] {
-                let value = item[field]
-                    .as_f64()
-                    .filter(|v| *v >= 0.0)
-                    .context(INVALID)?;
-                ensure!(field != "ctr" || value <= 1.0, INVALID);
-                values.push(value.to_string());
-            }
+            let m = metrics(item)?;
+            let values = [m.clicks, m.impressions, m.ctr, m.position]
+                .map(|v| v.to_string())
+                .into();
             rows.push(Observation {
                 row: index + 1,
                 input: input.into(),
@@ -721,7 +1023,11 @@ fn analytics_snapshot(property: &str, start: &str, end: &str, data: Value) -> Re
             });
         }
     }
-    let batch = page_metrics(rows);
+    let mut batch = page_metrics(rows);
+    batch.queries = data
+        .get("queryRows")
+        .map(|_| queries(property, &data))
+        .transpose()?;
     let source = format!("Search Console · {property} · {start} – {end} PT · Web (final)");
     Ok(Snapshot {
         batch,
@@ -791,6 +1097,7 @@ fn inspection(
     ]
     .map(|v| v.unwrap_or("Unavailable").to_owned());
     let batch = Batch {
+        queries: None,
         fields: [
             "Google verdict",
             "Coverage",
@@ -824,8 +1131,8 @@ mod tests {
             "url":"https://example.test/","timestamp":crate::engine::now(),"overallScore":71,
             "crawledPages":3,"categoryResults":[],
             "extras":{"crawlIndex":{"scope":{"entry":"https://example.test/"},"links":[],"rows":[
-                {"url":"https://example.test/a","status":200,"indexability":"indexable"},
-                {"url":"https://example.test/b","status":404},
+                {"url":"https://example.test/a","status":200,"indexability":"indexable","title":"Page A"},
+                {"url":"https://example.test/b","status":404,"title":"Page B"},
                 {"url":"https://other.test/c","status":200}
             ]}}
         }), "cli")?;
@@ -883,11 +1190,7 @@ mod tests {
         assert!(
             session
                 .run(
-                    Action::Analytics {
-                        property: "sc-domain:example.test".into(),
-                        start: "2026-01-01".into(),
-                        end: "2026-01-02".into()
-                    },
+                    Action::Analytics(test_request("sc-domain:example.test")),
                     4444,
                     &store,
                     &id,
@@ -896,6 +1199,11 @@ mod tests {
                 .is_err()
         );
         Ok(())
+    }
+
+    fn test_request(property: &str) -> Analytics {
+        serde_json::from_value(json!({"property":property,"start":"2026-01-01","end":"2026-01-31"}))
+            .unwrap()
     }
 
     #[test]
@@ -908,7 +1216,7 @@ mod tests {
         };
         let mut request = |url, site| {
             session
-                .performance(url, site, "2026-01-01", "2026-01-31", &|| false)
+                .performance(url, test_request(site), &|| false)
                 .err()
                 .unwrap()
                 .to_string()
@@ -920,13 +1228,7 @@ mod tests {
         }
         assert!(
             session
-                .performance(
-                    "https://example.test/",
-                    property,
-                    "2026-01-01",
-                    "2026-01-31",
-                    &|| false
-                )
+                .performance("https://example.test/", test_request(property), &|| false)
                 .is_err()
         );
         assert!(matches!(session, Session::Disconnected));
@@ -956,14 +1258,36 @@ mod tests {
         assert!(!contains(&sites[0], "https://example.test/blog/../private"));
         assert!(!contains(&sites[0], "https://user:pass@example.test/blog/"));
         assert!(
-            analytics_request("private", &sites[0], "2026-02-29", "2026-03-01", PAGE_SIZE).is_err()
+            analytics_request(
+                "private",
+                &sites[0],
+                "2026-02-29",
+                "2026-03-01",
+                PAGE_SIZE,
+                &["page"]
+            )
+            .is_err()
         );
         assert!(
-            analytics_request("private", &sites[0], "2026-02-28", "2026-02-01", PAGE_SIZE).is_err()
+            analytics_request(
+                "private",
+                &sites[0],
+                "2026-02-28",
+                "2026-02-01",
+                PAGE_SIZE,
+                &["page"]
+            )
+            .is_err()
         );
-        let request =
-            analytics_request("private", &sites[0], "2026-02-01", "2026-02-28", PAGE_SIZE)?
-                .build()?;
+        let request = analytics_request(
+            "private",
+            &sites[0],
+            "2026-02-01",
+            "2026-02-28",
+            PAGE_SIZE,
+            &["page"],
+        )?
+        .build()?;
         assert_eq!(
             request.url().as_str(),
             "https://www.googleapis.com/webmasters/v3/sites/https:%2F%2Fexample.test%2Fblog%2F/searchAnalytics/query"
@@ -973,6 +1297,201 @@ mod tests {
         assert_eq!(body["rowLimit"], PAGE_SIZE);
         assert_eq!(body["startRow"], PAGE_SIZE);
         assert!(!body.to_string().contains("private"));
+        Ok(())
+    }
+
+    #[test]
+    fn query_pairs_are_scoped_distinct_and_separate_from_page_totals() -> Result<()> {
+        let (_tmp, store, id) = fixture()?;
+        let original = store.report(&id)?;
+        let property = "sc-domain:example.test";
+        let a = "https://example.test/a";
+        let b = "https://example.test/b";
+        let c = "https://example.test/outside-crawl";
+        let pair = |query: &str, page: &str| {
+            json!({
+                "keys":[query, page],"clicks":2,"impressions":10,"ctr":0.2,"position":3.5
+            })
+        };
+        let mut zero = pair("solo", b);
+        zero["impressions"] = json!(0);
+        zero["clicks"] = json!(0);
+        zero["ctr"] = json!(0);
+        let data = json!({
+            "rows":[{"keys":[a],"clicks":7,"impressions":100,"ctr":0.07,"position":4}],
+            "queryRows":[pair("عبارت",a),pair("عبارت",b),pair("عبارت",a),
+                pair("solo",a),pair("solo","https://example.test/a#anchor"),zero,
+                pair("other",a),pair("other",c)]
+        });
+        analytics(&store, &id, property, "2026-01-01", "2026-01-31", data)?;
+        let saved = saved_results(&store, &id)?;
+        let performance = &saved["performance"];
+        assert!(
+            performance["source"]
+                .as_str()
+                .unwrap()
+                .contains("2026-01-01 – 2026-01-31 PT")
+        );
+        assert_eq!(performance["rows"][0][6], "7");
+        let queries = &performance["queries"];
+        assert_eq!(queries["truncated"], false);
+        assert_eq!(queries["titles"][a], "Page A");
+        assert_eq!(queries["titles"][b], "Page B");
+        assert!(queries["titles"][c].is_null());
+        let by_query = &queries["byQuery"];
+        assert_eq!(by_query["عبارت"].as_object().unwrap().len(), 2);
+        assert_eq!(
+            by_query["عبارت"][a],
+            json!({"clicks":2.0,"impressions":10.0,"ctr":0.2,"position":3.5})
+        );
+        assert_eq!(by_query["solo"].as_object().unwrap().len(), 1);
+        assert!(by_query["other"][c].is_object());
+        assert_eq!(original, store.report(&id)?);
+        for bad in [
+            pair("query", "https://other.test/x"),
+            pair("", a),
+            json!({"keys":["q",a,"DESKTOP"],"clicks":2,"impressions":10,"ctr":0.2,"position":1}),
+            json!({"keys":[a]}),
+        ] {
+            assert!(
+                analytics(
+                    &store,
+                    &id,
+                    property,
+                    "2026-01-01",
+                    "2026-01-31",
+                    json!({"rows":[],"queryRows":[bad]})
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(saved_results(&store, &id)?, saved);
+        let regular = analytics_snapshot(property, "2026-01-01", "2026-01-31", json!({"rows":[]}))?;
+        assert!(regular.results()["performance"].get("queries").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn internal_links_use_recorded_words_and_separate_known_links() -> Result<()> {
+        let target = "https://example.test/a";
+        let a = "https://example.test/b";
+        let b = "https://example.test/c";
+        let page = |url: &str, body: &str| {
+            json!({"url":url,"indexability":"indexable",
+            "analysisText":{"body":body,"bodyMethod":"visible-blocks","bodyLimited":true}})
+        };
+        let inventory = json!({
+            "rows":[page(target, "deep links"), page(a, "deep linksmith. See Deep Links or deep links."),
+                page(b, "درباره deep links و购买指南"), page("https://example.test/d", "deep linksmith"),
+                {"url":"https://example.test/e","indexability":"indexable","title":"Deep links"}],
+            "links":[{"sourceUrl":b,"targetUrl":target,"linkType":"nofollow"},
+                     {"sourceUrl":b,"targetUrl":target,"linkType":"follow"}]
+        });
+        let source = super::super::Source::borrowed(&inventory).unwrap();
+        let data = link_passages(&source, target, "deep  links", &|| false)?;
+        let hits = &data["matches"];
+        assert_eq!(hits.as_object().unwrap().len(), 2);
+        assert_eq!(hits[a]["anchor"], "Deep Links");
+        assert_eq!(hits[a]["before"], "deep linksmith. See ");
+        assert_eq!(hits[a]["linked"], false);
+        assert_eq!(hits[a]["partial"], true);
+        assert_eq!(hits[b]["linked"], true);
+        assert_eq!(
+            link_passages(&source, target, "购买", &|| false)?["matches"][b]["anchor"],
+            "购买"
+        );
+        assert_eq!(
+            link_passages(&source, "https://other.test/", "deep links", &|| false)?["eligible"],
+            false
+        );
+        assert!(
+            link_passages(&source, target, ".*", &|| false)?["matches"]
+                .as_object()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(link_passages(&source, target, "deep links", &|| true).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn breakdowns_keep_device_unknowns_and_property_totals_separate() -> Result<()> {
+        let (_tmp, store, id) = fixture()?;
+        let site = "sc-domain:example.test";
+        let url = "https://example.test/a";
+        let row = |keys: Value, clicks: u64| json!({"keys":keys,"clicks":clicks,"impressions":10,"ctr":clicks as f64/10.,"position":5});
+        let period = json!({"start":"2025-12-01","end":"2025-12-31"});
+        let data = json!({
+            "rows":[row(json!([url]), 5)],
+            "queryRows":[row(json!(["q",url]), 4)],
+            "deviceRows":[row(json!(["q",url,"MOBILE"]),1),row(json!(["q",url,"DESKTOP"]),2),row(json!(["q",url]),1)],
+            "period":period,
+            "previousRows":[row(json!(["q",url]), 0)],
+            "totals":[row(json!(["q"]),3)],
+            "previousTotals":[row(json!(["q"]),0)]
+        });
+        analytics(&store, &id, site, "2026-01-01", "2026-01-31", data)?;
+        let saved = saved_results(&store, &id)?;
+        let q = &saved["performance"]["queries"];
+        assert_eq!(q["devices"][""]["q"][url]["clicks"], 1.0);
+        assert_eq!(q["devices"]["DESKTOP"]["q"][url]["clicks"], 2.0);
+        assert_eq!(q["byQuery"]["q"][url]["clicks"], 4.0);
+        assert_eq!(q["comparison"]["totals"]["q"]["clicks"], 3.0);
+        assert_eq!(q["comparison"]["previousTotals"]["q"]["clicks"], 0.0);
+        assert_eq!(q["comparison"]["period"], period);
+        assert_eq!(q["comparison"]["previousRows"]["q"][url]["clicks"], 0.0);
+        let input = json!({"method":"google","property":site,"start":"2026-01-01","end":"2026-01-31",
+            "includeQueries":true,"includeDevices":true,"compare":period});
+        let Input::Google(mut request) = serde_json::from_value(input)? else {
+            unreachable!()
+        };
+        assert!(request.include_devices && request.include_queries);
+        request.compare.as_mut().unwrap().end = request.start.clone();
+        assert!(
+            request
+                .fetch("token", &|| false)
+                .unwrap_err()
+                .to_string()
+                .contains("non-overlapping")
+        );
+        for (dimensions, aggregation) in [
+            (vec!["query"], "byProperty"),
+            (vec!["query", "page", "device"], "byPage"),
+        ] {
+            let req = analytics_request("token", site, "2026-01-01", "2026-01-31", 0, &dimensions)?
+                .build()?;
+            let payload: Value = serde_json::from_slice(req.body().unwrap().as_bytes().unwrap())?;
+            assert_eq!(payload["aggregationType"], aggregation);
+            assert_eq!(payload["dimensions"], json!(dimensions));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn query_request_keeps_the_selected_period_and_limits() -> Result<()> {
+        let request = analytics_request(
+            "token",
+            "sc-domain:example.test",
+            "2026-01-01",
+            "2026-01-31",
+            PAGE_SIZE,
+            &["query", "page"],
+        )?
+        .build()?;
+        let body: Value = serde_json::from_slice(request.body().unwrap().as_bytes().unwrap())?;
+        assert_eq!(
+            body,
+            json!({"startDate":"2026-01-01","endDate":"2026-01-31",
+            "dimensions":["query","page"],"type":"web","aggregationType":"byPage","dataState":"final",
+            "rowLimit":PAGE_SIZE,"startRow":PAGE_SIZE})
+        );
+        let pair = json!({"keys":["q","https://example.test/"],"clicks":1,"impressions":2,"ctr":0.5,"position":1});
+        let data = queries(
+            "sc-domain:example.test",
+            &json!({"queryRows":vec![pair; LIMIT]}),
+        )?;
+        assert!(data.truncated);
+        assert_eq!(data.by_query["q"].len(), 1);
         Ok(())
     }
 

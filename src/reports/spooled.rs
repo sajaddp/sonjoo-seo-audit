@@ -5,21 +5,8 @@ use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, value::RawValue};
 use std::io::Write;
 
+/// Stream the full public report, reusing compact findings in both JSON formats.
 pub fn write_spooled_audit(report: &SpooledAudit, writer: impl Write) -> Result<()> {
-    let _lease = report.budget.acquire("JSON export", 1024 * 1024)?;
-    serde_json::to_writer_pretty(
-        writer,
-        &AuditJson {
-            report,
-            summary: true,
-            pretty: true,
-        },
-    )?;
-    Ok(())
-}
-
-/// Stream the public JSON report without reformatting compact findings before gzip.
-pub fn write_spooled_audit_compact(report: &SpooledAudit, writer: impl Write) -> Result<()> {
     write_compact(report, writer, true)
 }
 
@@ -29,21 +16,13 @@ pub(crate) fn write_spooled_audit_raw(report: &SpooledAudit, writer: impl Write)
 
 fn write_compact(report: &SpooledAudit, writer: impl Write, summary: bool) -> Result<()> {
     let _lease = report.budget.acquire("JSON export", 1024 * 1024)?;
-    serde_json::to_writer(
-        writer,
-        &AuditJson {
-            report,
-            summary,
-            pretty: false,
-        },
-    )?;
+    serde_json::to_writer(writer, &AuditJson { report, summary })?;
     Ok(())
 }
 
 struct AuditJson<'a> {
     report: &'a SpooledAudit,
     summary: bool,
-    pretty: bool,
 }
 
 impl Serialize for AuditJson<'_> {
@@ -67,7 +46,7 @@ impl Serialize for AuditJson<'_> {
                     object.serialize_entry(key, &Coverage(self.report, value))?
                 }
                 "categoryResults" => {
-                    object.serialize_entry(key, &Categories(self.report, value, self.pretty))?
+                    object.serialize_entry(key, &Categories(self.report, value))?
                 }
                 "reportSummary" if self.summary => object.serialize_entry(
                     key,
@@ -134,7 +113,7 @@ impl Serialize for Extras<'_> {
     }
 }
 
-struct Categories<'a>(&'a SpooledAudit, &'a Value, bool);
+struct Categories<'a>(&'a SpooledAudit, &'a Value);
 
 impl Serialize for Categories<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -151,7 +130,6 @@ impl Serialize for Categories<'_> {
                 report: self.0,
                 index,
                 category,
-                pretty: self.2,
             })?;
         }
         seq.end()
@@ -162,7 +140,6 @@ struct Category<'a> {
     report: &'a SpooledAudit,
     index: usize,
     category: &'a Map<String, Value>,
-    pretty: bool,
 }
 
 impl Serialize for Category<'_> {
@@ -170,7 +147,7 @@ impl Serialize for Category<'_> {
         let mut object = serializer.serialize_map(Some(self.category.len()))?;
         for (key, value) in self.category {
             if key == "results" {
-                object.serialize_entry(key, &Rows(self.report, self.index, self.pretty))?;
+                object.serialize_entry(key, &Rows(self.report, self.index))?;
             } else {
                 object.serialize_entry(key, value)?;
             }
@@ -179,7 +156,7 @@ impl Serialize for Category<'_> {
     }
 }
 
-struct Rows<'a>(&'a SpooledAudit, usize, bool);
+struct Rows<'a>(&'a SpooledAudit, usize);
 
 impl Serialize for Rows<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -197,9 +174,6 @@ impl Serialize for Rows<'_> {
                     &row,
                     crate::peers::Lists::Live(peers),
                 ))?;
-            } else if self.2 {
-                let row: Value = serde_json::from_slice(line).map_err(S::Error::custom)?;
-                seq.serialize_element(&row)?;
             } else {
                 let row: &RawValue = serde_json::from_slice(line).map_err(S::Error::custom)?;
                 seq.serialize_element(row)?;

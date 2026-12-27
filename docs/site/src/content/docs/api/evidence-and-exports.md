@@ -81,6 +81,18 @@ Use `status` to check the local session, `properties` to load verified propertie
 {"action":"analytics","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}
 ```
 
+Set `"includeQueries": true` in the Google `searchConsole` object or the `analytics` action to request query and page pairs for the same verified property and period. The default is off. Requests use final Web data in batches of 1,000 up to 10,000 rows per dimension set. A failed request saves no partial data.
+
+With queries enabled, add `"includeDevices": true` to fetch separate query, page and device rows. The optional `"compare": {"start":"2025-12-01","end":"2025-12-31"}` must end before the selected period. It requests earlier query and page pairs plus separate query totals for both periods. Only query totals use property aggregation. All other requests use page aggregation.
+
+Read `performance.queries` from the saved or retained Search Console endpoint. `byQuery` maps each query to distinct landing URLs with positive impressions and their `clicks`, `impressions`, `ctr` (ratio) and `position`. `titles` maps URLs to recorded audit titles or `null`. `truncated` indicates that the query row limit was reached. Google can omit queries even below the limit. Use the independent page rows for totals. Search terms are excluded from audit exports.
+
+Optional `devices` groups pairs by device (empty key for unknown). Check `devicesTruncated` before comparing. Optional `comparison` contains `period`, property-level `totals` and `previousTotals` keyed by query, `previousRows` keyed by query and page, and `truncated`. Missing keys do not imply zero.
+
+On the audit crawl endpoint, `view=search-repairs` adds `performance.repairs` when complete findings are available. Each rule maps to indices in the same response’s matched page rows. Count shared indices once per repair. For `view=search-content&url=...`, supply an exact URL to read its recorded visible text, headings and sampling flags. Without a recorded sample the response is an empty object.
+
+For a local internal link search use `view=search-links`, `url` (the inventory destination) and `phrase` (up to 512 characters from the selected query). The response indicates whether the destination is `eligible` (recorded as indexable). For eligible destinations, `matches` maps up to 100 other indexable source URLs to a case-insensitive whole-phrase match with `before`, `anchor`, `after`, `partial` and `linked`. Check `truncated` and the number of pages sampled. An unrecorded link may still exist outside the crawl.
+
 To request the indexed version of one saved inventory URL, submit its exact address. Google receives the full address, including any query string. The result is a saved snapshot with its own lookup time. The operation does not run a live test.
 
 ```json

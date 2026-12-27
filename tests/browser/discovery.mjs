@@ -133,6 +133,7 @@ try {
   await pages.setInputFiles({ name: 'Pages.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + jsUrl + ',2,8,25%,4\n' + googleOnly + ',1,10,10%,3') });
   assert(await main.locator('#audit-input-error').isHidden());
+  await main.locator('#audit-text').check();
   const full = await submit({ enabled: true, pageLimit: 5000000 });
   assert.deepEqual(full.result.coverage.pages.sort(), [target, staticUrl, sitemapUrl, jsUrl, sharedUrl].sort());
   assert.deepEqual(full.result.coverage.discovery.bySource.sitemap, counts(3, 3, 0));
@@ -345,6 +346,140 @@ try {
   await metrics.getByRole('cell', { name: '25%' }).waitFor();
   assert.deepEqual(googleRequests, []);
 
+  // Page-only exports must not be used to infer query overlap.
+  assert.equal(await main.locator('.google-overlap').count(), 0);
+  const a = { clicks: 2, impressions: 10, ctr: 0.2, position: 2.4 };
+  const b = { clicks: 0, impressions: 7, ctr: 0, position: 4.1 };
+  await page.route(base + '/api' + new URL(page.url()).pathname + '/search-console', async route => {
+    const data = await (await route.fetch()).json();
+    data.performance.rows.find(row => row[1] === target)[5] = target + '#section';
+    data.performance.queries = {
+      titles: { [target]: 'Landing <title>', [jsUrl]: 'درباره ما' }, truncated: true,
+      byQuery: { 'shared term': { [target]: a, [jsUrl]: b }, 'solo term': { [target]: a },
+        'other term': { [jsUrl]: b, [googleOnly]: a } },
+    };
+    await route.fulfill({ json: data });
+  }, { times: 1 });
+  await page.reload();
+  const overlap = main.locator('.google-overlap');
+  await overlap.locator('summary').click();
+  assert.equal(await overlap.getByRole('button').count(), 2);
+  await overlap.getByText(/Only the first 10,000/).waitFor();
+  await overlap.getByRole('button', { name: /shared term/ }).click();
+  const comparison = overlap.getByRole('region', { name: 'Possible keyword cannibalization' });
+  await comparison.getByText('Landing <title>').waitFor();
+  await comparison.getByText('درباره ما').waitFor();
+  const compared = comparison.locator('tbody tr');
+  assert.equal(await compared.count(), 2);
+  for (const [index, values] of [['2', '10', '20%', '2.40'], ['0', '7', '0%', '4.10']].entries()) {
+    const row = compared.nth(index);
+    for (const value of values) await row.getByRole('cell', { name: value, exact: true }).waitFor();
+  }
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await metrics.getByRole('button', { name: 'Shared queries · ' + target }).click();
+  assert.equal(await overlap.getByRole('button', { name: /other term|solo term/ }).count(), 0);
+  await overlap.getByRole('button', { name: /shared term/ }).click();
+  await comparison.getByRole('button', { name: 'Shared queries · ' + jsUrl }).click();
+  await overlap.getByRole('button', { name: /other term/ }).click();
+  await comparison.getByText('Title unavailable').waitFor();
+  await overlap.getByRole('button', { name: 'Back', exact: true }).click();
+  await overlap.getByRole('button', { name: 'All shared queries' }).click();
+  await overlap.getByRole('searchbox').fill('other term');
+  assert.equal(await overlap.getByRole('button').count(), 1);
+  await metrics.getByRole('cell', { name: '25%' }).waitFor();
+
+  // Combine real crawl evidence with a local, deterministic Search Analytics response.
+  const current = { clicks: 4, impressions: 120, ctr: 4 / 120, position: 4 };
+  const earlier = { clicks: 6, impressions: 150, ctr: 0.04, position: 5 };
+  const tracked = jsUrl + '?utm_source=google';
+  const queries = {
+    titles: { [jsUrl]: 'Widget guide', [target]: 'Home' },
+    byQuery: { 'widget prices': { [jsUrl]: current }, 'home': { [target]: earlier },
+      discovery: { [tracked]: { ...current, position: 2 } } },
+    devices: { MOBILE: { 'widget prices': { [jsUrl]: current } } },
+    comparison: { period: { start: '2025-12-01', end: '2025-12-31' }, totals: { 'widget prices': current },
+      previousTotals: { 'widget prices': earlier }, previousRows: { 'widget prices': { [jsUrl]: earlier } } },
+  };
+  const attachQueries = async route => {
+    const data = await (await route.fetch()).json();
+    if (route.request().url().endsWith('/search-console')) {
+      data.performance.rows.find(row => row[1] === jsUrl)[5] = tracked;
+    }
+    data.performance.queries = queries;
+    await route.fulfill({ json: data });
+  };
+  await page.route(base + '/api' + full.path + '/search-console', attachQueries, { times: 1 });
+  await page.goto(base + full.path + '#search-console');
+  const analysis = main.locator('.google-insights');
+  await analysis.locator('summary').click();
+  const view = analysis.getByRole('combobox', { name: 'Analysis', exact: true });
+  await analysis.locator('tbody tr').first().waitFor();
+  assert.equal(await analysis.locator('tbody tr').count(), 2);
+  assert.equal(await analysis.locator('tbody tr').first().locator('td').first().innerText(), 'home');
+  await analysis.getByLabel('Sort by').selectOption('asc');
+  assert.equal(await analysis.locator('tbody tr').first().locator('td').first().innerText(), 'widget prices');
+  await analysis.getByLabel('Position to').fill('4');
+  assert.equal(await analysis.locator('tbody tr').count(), 1);
+  assert.equal(await analysis.getByRole('link', { name: jsUrl }).getAttribute('href'),
+    '#crawl-url=' + encodeURIComponent(jsUrl) + '&from=search-console');
+  await view.selectOption({ label: 'Title review' });
+  await analysis.getByRole('button', { name: jsUrl, exact: true }).click();
+  await analysis.getByText('prices', { exact: true }).waitFor();
+  await view.selectOption({ label: 'CTR by position' });
+  await analysis.getByLabel('Device').selectOption('MOBILE');
+  await analysis.getByLabel('Brand terms').fill('WIDGET, sample');
+  await analysis.getByLabel('Segment').selectOption('brand');
+  await analysis.getByRole('button', { name: '4–<11' }).click();
+  const exported = page.waitForEvent('download');
+  await analysis.getByRole('button', { name: 'Export selection' }).click();
+  const selected = JSON.parse(await readFile(await (await exported).path(), 'utf8'));
+  assert.equal(selected.rows.length, 1);
+  assert.equal(selected.rows[0].baseline, null);
+  assert.equal(selected.device, 'MOBILE');
+  assert.equal(selected.segment, 'brand');
+  assert.equal(selected.band, '4–<11');
+  await view.selectOption({ label: 'Query changes' });
+  await analysis.getByText('Site decline').waitFor();
+  await analysis.getByRole('button', { name: 'widget prices' }).click();
+  await analysis.getByRole('link', { name: jsUrl }).waitFor();
+  await view.selectOption({ label: 'Content gaps' });
+  await analysis.getByRole('button', { name: jsUrl, exact: true }).click();
+  await analysis.getByText('Missing words', { exact: false }).waitFor();
+  await analysis.getByRole('button', { name: 'Back' }).click();
+  await analysis.getByRole('button', { name: tracked, exact: true }).click();
+  await analysis.getByText('Word matches · 1', { exact: true }).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await view.selectOption({ label: 'Internal links' });
+  await analysis.getByRole('searchbox').fill('discovery');
+  await analysis.getByRole('button', { name: 'discovery', exact: true }).click();
+  const suggestions = analysis.getByRole('region', { name: 'Link suggestions' });
+  await suggestions.locator('mark').first().waitFor();
+  assert.equal(await suggestions.locator('mark').first().innerText(), 'discovery');
+  assert.deepEqual((await suggestions.getByRole('link').allTextContents()).sort(), [staticUrl, sharedUrl, sitemapUrl].sort());
+  await analysis.locator('summary').filter({ hasText: 'Already linked' }).click();
+  await analysis.getByRole('region', { name: 'Already linked' }).getByRole('link', { name: target, exact: true }).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await analysis.getByRole('button', { name: 'Back' }).click();
+  assert.equal(await analysis.getByRole('searchbox').inputValue(), 'discovery');
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await view.selectOption({ label: 'CTR by position' });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  const repairsPath = base + '/api' + full.path + '/crawl?view=search-repairs';
+  const exposure = await (await page.request.get(repairsPath)).json();
+  assert(Object.values(exposure.performance.repairs).some(indices =>
+    indices.some(i => exposure.performance.rows[i][1] === jsUrl)));
+  await page.route(repairsPath, attachQueries, { times: 1 });
+  await page.goto(base + full.path + '#fix-queue');
+  await main.getByLabel('Sort repairs by').selectOption('clicks');
+  await main.getByText(/Critical issues stay first/).waitFor();
+  await main.locator('.report-issue-row').filter({ hasText: /Matched pages · 1/ }).first().click();
+  await main.locator('.report-issue-details summary').filter({ hasText: 'Matched pages' }).click();
+  await main.getByRole('button', { name: 'Queries', exact: true }).click();
+  await main.getByLabel('Queries', { exact: true }).getByText('widget prices', { exact: true }).waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
   // Start a real local PKCE flow, then simulate Google denying the grant.
   await page.goto(base + '/settings');
   await main.getByText('Status: Not connected').waitFor();
@@ -397,6 +532,31 @@ try {
   });
   await submitPages.click();
   await main.getByText('Search Console quota reached.').waitFor();
+  const includeQueries = main.getByRole('checkbox', { name: 'Analyze queries and find competing pages' });
+  assert(!await includeQueries.isChecked());
+  await includeQueries.check();
+  await page.route(base + '/api/runs', async route => {
+    assert.deepEqual(route.request().postDataJSON().searchConsole,
+      { method: 'google', property: site, start: '2026-01-01', end: '2026-01-31', includeQueries: true });
+    await route.fulfill({ status: 400, json: { error: { message: 'Query selection checked.' } } });
+  }, { times: 1 });
+  await submitPages.click();
+  await main.getByText('Query selection checked.').waitFor();
+  await main.getByLabel('Include CTR by device').check();
+  await main.getByLabel('Compare with an earlier period').check();
+  await main.getByLabel('Earlier start').fill('2025-12-01');
+  await main.getByLabel('Earlier end').fill('2026-01-02');
+  await submitPages.click();
+  await main.getByText('Choose an earlier, non-overlapping comparison period.').waitFor();
+  await main.getByLabel('Earlier end').fill('2025-12-31');
+  await page.route(base + '/api/runs', async route => {
+    const input = route.request().postDataJSON().searchConsole;
+    assert.equal(input.includeDevices, true);
+    assert.deepEqual(input.compare, queries.comparison.period);
+    await route.fulfill({ status: 400, json: { error: { message: 'Comparison checked.' } } });
+  }, { times: 1 });
+  await submitPages.click();
+  await main.getByText('Comparison checked.').waitFor();
   await main.getByRole('radio', { name: 'Without Search Console' }).check();
   assert(await main.getByLabel('Start date').isHidden());
   assert(await main.locator('#audit-input-error').isHidden());

@@ -3,7 +3,7 @@ use super::summary;
 use anyhow::Result;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserializer, Serialize};
-use serde_json::ser::{Formatter, PrettyFormatter};
+use serde_json::ser::{CompactFormatter, Formatter, PrettyFormatter};
 use serde_json::{Map, Value, json};
 use std::{
     collections::HashSet,
@@ -76,7 +76,7 @@ fn write_report(
         inventory: None,
         record: Default::default(),
         writer,
-        formatter: PrettyFormatter::new(),
+        formatter: CompactFormatter,
     };
     if metadata.is_some() {
         output.formatter.begin_object(&mut output.writer)?;
@@ -114,14 +114,14 @@ fn write_report(
 }
 
 type InventoryRows = (BufWriter<File>, usize);
-struct Output<W> {
+struct Output<W, F = CompactFormatter> {
     record: crate::resource::json::Record,
     inventory: Option<InventoryRows>,
     writer: W,
-    formatter: PrettyFormatter<'static>,
+    formatter: F,
 }
 
-impl<W: Write> Output<W> {
+impl<W: Write, F: Formatter + Clone> Output<W, F> {
     fn value(&mut self, value: &impl Serialize) -> Result<()> {
         value.serialize(&mut serde_json::Serializer::with_formatter(
             &mut self.writer,
@@ -170,13 +170,13 @@ enum Keep {
     Inventory,
     InventoryRows,
 }
-struct Forward<'a, W> {
+struct Forward<'a, W, F> {
     deferred: Option<&'a mut super::Deferred>,
-    output: &'a mut Output<W>,
+    output: &'a mut Output<W, F>,
     keep: Keep,
     first: Option<bool>,
 }
-impl<'de, W: Write> DeserializeSeed<'de> for Forward<'_, W> {
+impl<'de, W: Write, F: Formatter + Clone> DeserializeSeed<'de> for Forward<'_, W, F> {
     type Value = Value;
     fn deserialize<D: Deserializer<'de>>(mut self, parser: D) -> Result<Value, D::Error> {
         if matches!(self.keep, Keep::Row | Keep::Html | Keep::Text) {
@@ -205,7 +205,7 @@ impl<'de, W: Write> DeserializeSeed<'de> for Forward<'_, W> {
     }
 }
 
-impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
+impl<'de, W: Write, F: Formatter + Clone> Visitor<'de> for Forward<'_, W, F> {
     type Value = Value;
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("a JSON value")
@@ -802,6 +802,7 @@ mod tests {
         super::super::write_audit_json(&mut report.clone(), &mut expected).unwrap();
         let mut output = Vec::new();
         write_raw(&raw[..], &mut output).unwrap();
+        assert!(!output.contains(&b'\n'));
         assert_eq!(
             serde_json::from_slice::<Value>(&output).unwrap(),
             serde_json::from_slice::<Value>(&expected).unwrap()

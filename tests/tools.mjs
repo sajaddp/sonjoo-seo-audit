@@ -1,3 +1,4 @@
+import './search-insights.mjs';
 import './report-planning.mjs';
 import assert from 'node:assert/strict';
 import * as tools from '../ui/workbench/tools.js';
