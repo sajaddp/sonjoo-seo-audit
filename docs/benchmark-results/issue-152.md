@@ -673,6 +673,23 @@ then 0.75 ms on reopen (one trial). SQLite integrity and foreign key checks
 passed. Sorted per-audit finding identities, statuses and scoring fields
 matched across databases and after migration. Keep the partial index.
 
+## Follow-up 4 · Direct comparison against the pre-worker release build
+
+Compare the saved release executable from 2a77776 (build 10) with f3c5e25
+(build 17, identical production code to f9b7caf). Use the stock local
+`rendered` site layout with rendering disabled, unchanged body size and
+the follow-up 1 CLI protocol. No browser process was started.
+
+| Pages | Pairs | Wall s before / after | Paired time change | Faster pairs | Peak MiB before / after | Database change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [100](evidence/issue-152-review-4-100.csv) | 5 | 1.717 / 1.724 | +2.4% | 1/5 | 60.86 / 59.20 | −3.4% |
+| [1,000](evidence/issue-152-review-4-1000.csv) | 3 | 16.899 / 17.004 | +1.6% | 1/3 | 69.49 / 67.61 | −3.7% |
+
+All 16 runs passed coverage, stored data and report round-trip checks.
+Both sizes used less peak memory and disk in every pair. Neither workload
+demonstrated faster whole audits. Wall and RSS columns give independent
+medians. Percentage changes are medians of the paired differences.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
