@@ -49,6 +49,8 @@ const pages = [
 const targets = new Map([
   ...pages.map(({ source, section = 'contribute', slug }) => [source, `${siteBase}/${section}/${slug}/`]),
   ['site/src/content/docs/ai/agent-skills.md#verify-the-package-in-a-client', `${siteBase}/ai/agent-skills/#verify-the-package-in-a-client`],
+  ['METHODOLOGY.md#http-benchmark-on-linux', `${siteBase}/guides/methodology/#http-benchmark-on-linux`],
+  ['crawl-benchmark.csv', `${repository}/blob/main/docs/crawl-benchmark.csv`],
   ['CI.md', `${repository}/blob/main/docs/CI.md`],
   ['../DESIGN.md', `${repository}/blob/main/DESIGN.md`],
   ['SCORING_RULE_EVIDENCE.md', `${repository}/blob/main/docs/SCORING_RULE_EVIDENCE.md`],

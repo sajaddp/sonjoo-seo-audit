@@ -127,6 +127,74 @@ The stock benchmark runs deterministic loopback workloads and verifies the expec
 
 Fixture capacity, local network conditions, and system caches matter. The stock workload calibrates the fixture and can mark a saturated or uncalibrated case inconclusive. The [benchmark guide](CRAWL_BENCHMARK.md) explains how to reproduce each workload. Distinguish the configured reservation budget, process RSS and the isolated Sonjoo cgroup peak. The cgroup includes charged file cache and kernel memory. External browser processes run separately.
 
+### HTTP benchmark on Linux
+
+On December 27, 2026, we ran the CLI from [commit d87266f](https://github.com/sajaddp/sonjoo-seo-audit/commit/d87266fa797e96aad162e2f1dcd8e09ee9d94a14) against a local test site.
+The binary reports 1.7.2 and includes changes after that release.
+These timings describe this source build on a shared machine.
+
+**Crawl** fetches pages and writes a resumable journal. **Audit** starts
+from scratch, crawls the site, runs all 402 selected rules, saves to SQLite
+and writes a compressed JSON report. Each row summarizes three timed runs
+after one warm-up. Throughput uses the median elapsed time. The range and
+maximum exclude the warm-up.
+
+| CLI task | Pages | Median (s) | Range (s) | Pages/s | Median peak RSS (MiB) | Highest peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Crawl | 100 | 0.143 | 0.122–0.177 | 700.1 | 25.7 | 25.8 |
+| Crawl | 1,000 | 0.573 | 0.571–0.583 | 1,744.3 | 26.9 | 27.1 |
+| Audit | 100 | 2.263 | 1.722–2.282 | 44.2 | 58.8 | 59.0 |
+| Audit | 1,000 | 17.927 | 17.096–18.169 | 55.8 | 67.4 | 67.4 |
+
+[Inspect the raw measurements (CSV)](crawl-benchmark.csv) for all 16 runs, including
+warm-ups. The verifier checked the exact URL set and SQLite integrity
+after each timed command. Every audit found the seeded missing title on
+`/category/00001`. The direct and saved reports matched within each run.
+The 1,000-page audits each produced 402,000 rule-page rows, including
+6,000 marked as not measured. Selecting a rule does not guarantee that its
+required evidence was available.
+
+#### Test conditions
+
+- Debian 13, Linux 6.18.64 x86-64, AMD EPYC 9V74, a CPU quota equivalent to four cores and a 16 GiB memory limit. Sonjoo used Automatic memory management.
+- Rust 1.100.1, Cargo release profile with the locked dependencies, Python 3.12.14 and ijson 3.6.0. CLI SHA-256 `77825273322b662282f35441118ed4789f77d0592311d5dc353effbbf43ffe1b`.
+- The `healthy` loopback fixture used seed 719777. Concurrency was 20 overall and five per host, with zero configured delays and robots enforcement on. Chromium rendering, sitemap discovery and external link checks were off.
+- Each command used a fresh workspace and Sonjoo home. OS caches were left intact. Elapsed time includes CLI startup and exit. It excludes fixture startup and verification. Peak RSS uses the larger of the sampled process-group RSS (200 ms interval) and the child high-water mark from `wait4`. The fixture and verifier are outside that measurement.
+
+The short crawl runs are sensitive to scheduling and timer resolution.
+Real sites add network latency, server delays and potentially browser work.
+Use these measurements for reference when repeating this workload.
+
+#### Repeat the HTTP benchmark
+
+From the repository root at the tested commit, use Bash with the Rust and
+Python versions above. Keep Python assertions enabled.
+
+```bash
+set -eu
+unset SONJOO_PROCESS_MEMORY_BYTES
+cargo test --release --locked --test crawl_benchmark --no-run
+SONJOO_BENCH_FIXTURE_SMOKE=1 cargo test --release --locked --test crawl_benchmark smoke -- --exact
+work=$(mktemp -d)
+python3 -m venv "$work/venv"
+python="$work/venv/bin/python"
+"$python" -m pip install ijson==3.6.0
+for mode in collection audit; do
+  for pages in 100 1000; do
+    for run in warmup 1 2 3; do
+      "$python" -B tests/fixtures/crawl_benchmark/verify_audit.py \
+        --binary target/release/sonjoo --mode "$mode" --pages "$pages" \
+        --work "$work/$mode-$pages-$run"
+    done
+  done
+done
+```
+
+Use the three numbered `receipt.json` files per case. Check `verified`
+before comparing `measurements.wallSeconds` or `measurements.peakRssBytes`.
+The CSV includes each audit's report digest for comparison with its saved
+copy. Timestamps and local ports can change the digest between runs.
+
 ## Reproducibility and regression prevention
 
 For a rule result, check out the matching source revision and use its locked dependencies and fixture definitions. Inspect the authored contract, expected outcomes, and referenced assets. Set `SONJOO_CHROMIUM` to a supported executable, then run the documented full validation from the repository root.

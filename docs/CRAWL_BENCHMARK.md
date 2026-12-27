@@ -2,7 +2,8 @@
 
 Sonjoo's benchmark suite measures the production crawler, rule analysis,
 reporting, and journal recovery against deterministic websites served on
-loopback. The results describe these workloads on the recorded machine.
+loopback. See the [Linux HTTP benchmark](METHODOLOGY.md#http-benchmark-on-linux)
+for verified crawl and audit times, memory usage and raw measurements.
 
 The engine accepts explicit positive page budgets. Set
 `SONJOO_BENCH_SCALE_PAGES` to override the `scale` profile's default of
