@@ -106,6 +106,9 @@ struct AuditArgs {
     no_render: bool,
     #[arg(long)]
     mobile: bool,
+    /// Mobile render attempts per crawl (default 25), or all eligible pages.
+    #[arg(long, requires = "mobile", value_name = "N|all")]
+    mobile_budget: Option<engine::MobileBudget>,
     #[arg(long)]
     simulate_interaction: bool,
     #[arg(long)]
@@ -190,8 +193,14 @@ enum Commands {
         #[arg(long, conflicts_with = "resume")]
         render: bool,
         /// Collect HTTP responses without Chromium.
-        #[arg(long, conflicts_with_all = ["resume", "render"])]
+        #[arg(long, conflicts_with_all = ["resume", "render", "mobile"])]
         no_render: bool,
+        /// Also render mobile pages for parity checks.
+        #[arg(long, conflicts_with = "resume")]
+        mobile: bool,
+        /// Mobile render attempts per crawl (default 25), or all eligible pages.
+        #[arg(long, requires = "mobile", value_name = "N|all")]
+        mobile_budget: Option<engine::MobileBudget>,
         #[arg(long)]
         output: Option<PathBuf>,
         #[arg(short = 'v', long)]
@@ -274,6 +283,9 @@ enum Commands {
         categories: Vec<String>,
         #[arg(long)]
         mobile: bool,
+        /// Mobile render attempts per crawl (default 25), or all eligible pages.
+        #[arg(long, requires = "mobile", value_name = "N|all")]
+        mobile_budget: Option<engine::MobileBudget>,
         #[arg(long)]
         simulate_interaction: bool,
     },
@@ -727,6 +739,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             );
             opts.measure_cwv = measure;
             opts.mobile = mobile;
+            opts.mobile_budget = a.mobile_budget.unwrap_or_default();
             opts.simulate_interaction = simulate;
             opts.save = !a.no_save && (a.save || opts.save);
             opts.staging = a.staging;
@@ -899,6 +912,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             no_discover_sitemaps,
             render,
             no_render,
+            mobile,
+            mobile_budget,
             output,
             verbose,
         } => {
@@ -931,7 +946,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 let mut opts = AuditOptions::from_config(url.into(), &config)?;
                 opts.crawl = true;
                 opts.discover_sitemaps = sitemap_override(discover_sitemaps, no_discover_sitemaps);
-                opts.measure_cwv = render || (!no_render && opts.measure_cwv);
+                opts.measure_cwv = mobile || render || (!no_render && opts.measure_cwv);
+                opts.mobile = mobile;
+                opts.mobile_budget = mobile_budget.unwrap_or_default();
                 opts.validate()?;
                 let journal = crawl_store::CrawlJournal::create(output, &opts, &config)?;
                 (journal, opts, config)
@@ -1031,8 +1048,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 opts.url,
                 collected.page_count()
             );
-            opts.measure_cwv = false;
-            opts.mobile = false;
+            opts.measure_cwv &= opts.mobile;
             opts.simulate_interaction = false;
             opts.categories = cats;
             opts.staging = staging;
@@ -1113,6 +1129,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             cwv,
             categories: cats,
             mobile,
+            mobile_budget,
             simulate_interaction,
         } => {
             let cats = categories(cats)?;
@@ -1141,6 +1158,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     measure_cwv,
                     categories: cats,
                     mobile,
+                    mobile_budget: mobile_budget.unwrap_or_default(),
                     simulate_interaction,
                     ..Default::default()
                 }

@@ -596,7 +596,7 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
         )?;
     }
     if let Some(notice) = super::super::browser_notice(metadata) {
-        write!(out, "<p class=\"note\">{}</p>", xml(notice))?;
+        write!(out, "<p class=\"note\">{}</p>", xml(&notice))?;
     }
     let reliability = summary::score_reliability_lines(metadata);
     if !reliability.is_empty() {

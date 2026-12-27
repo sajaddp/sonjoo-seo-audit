@@ -222,6 +222,57 @@ pub(crate) fn parse_timestamp(raw: &str) -> Option<jiff::Timestamp> {
     raw.parse().ok()
 }
 
+/// Mobile rendering stays opt-in. The budget limits attempts, including failed ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Value")]
+pub enum MobileBudget {
+    #[serde(rename = "all")]
+    All,
+    #[serde(untagged)]
+    Attempts(std::num::NonZeroU32),
+}
+
+impl Default for MobileBudget {
+    fn default() -> Self {
+        Self::Attempts(std::num::NonZeroU32::new(25).unwrap())
+    }
+}
+
+impl MobileBudget {
+    const INVALID: &str = "mobileBudget must be a positive integer up to 4294967295 or 'all'";
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl std::str::FromStr for MobileBudget {
+    type Err = &'static str;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        if raw == "all" {
+            return Ok(Self::All);
+        }
+        raw.parse().map(Self::Attempts).map_err(|_| Self::INVALID)
+    }
+}
+
+impl TryFrom<Value> for MobileBudget {
+    type Error = &'static str;
+
+    fn try_from(value: Value) -> Result<Self, Self::Error> {
+        if value == "all" {
+            return Ok(Self::All);
+        }
+        value
+            .as_u64()
+            .and_then(|n| n.try_into().ok())
+            .and_then(std::num::NonZeroU32::new)
+            .map(Self::Attempts)
+            .ok_or(Self::INVALID)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AuditOptions {
@@ -244,6 +295,8 @@ pub struct AuditOptions {
     #[serde(default)]
     pub measure_cwv: bool,
     pub mobile: bool,
+    #[serde(skip_serializing_if = "MobileBudget::is_default")]
+    pub mobile_budget: MobileBudget,
     pub simulate_interaction: bool,
     pub categories: Vec<String>,
     pub save: bool,
@@ -267,6 +320,7 @@ impl Default for AuditOptions {
             timeout: 30000,
             measure_cwv: crate::config::DEFAULT_AUDIT_RENDER,
             mobile: false,
+            mobile_budget: MobileBudget::default(),
             simulate_interaction: false,
             categories: vec![],
             save: true,
@@ -342,6 +396,9 @@ impl AuditOptions {
     }
     pub fn profile(&self) -> Value {
         let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":SCORING_VERSION,"enableRules":["*"],"disableRules":[]});
+        if self.mobile && self.crawl {
+            profile["mobileBudget"] = json!(self.mobile_budget);
+        }
         if self.sitemap_only {
             profile["sitemapOnly"] = json!(true);
         }

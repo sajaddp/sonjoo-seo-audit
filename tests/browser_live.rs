@@ -238,6 +238,44 @@ fn crawl_deadline_bounds_in_flight_render_readiness() {
 }
 #[test]
 #[ignore = "requires a Chromium executable"]
+fn mobile_version_matches_navigation_script_and_subresource() {
+    let (_fixture, port) = fixture();
+    let url = url::Url::parse(&format!("http://127.0.0.1:{port}/version")).unwrap();
+    let desktop = "CustomDesktop/1";
+    let result = render(
+        url.as_str(),
+        &Fetcher::new(&url, 5000),
+        &BrowserOptions {
+            mobile: true,
+            user_agent: Some(desktop.into()),
+            ..BrowserOptions::default()
+        },
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    let major = result.diagnostics["mobileBrowserMajor"].as_u64().unwrap();
+    let mobile = result.mobile_html.unwrap();
+    let ua = format!(
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/{major}.0.0.0 Mobile Safari/537.36 Sonjoo/{}",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(mobile.contains(&format!("<h1>mobile-{major}</h1>")));
+    assert!(result.html.contains("<h1>desktop</h1>"));
+    for key in ["agent", "script", "resource"] {
+        assert!(
+            mobile.contains(&format!(r#"data-{key}="{ua}""#)),
+            "{mobile}"
+        );
+        assert!(
+            result.html.contains(&format!(r#"data-{key}="{desktop}""#)),
+            "{}",
+            result.html
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a Chromium executable"]
 fn actual_javascript_mobile_metrics_axe_and_coverage() {
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/browser")).unwrap();
@@ -471,6 +509,33 @@ fn redirected_assets_and_javascript_errors_match_observed_responses() {
 }
 #[test]
 #[ignore = "requires a Chromium executable"]
+fn mobile_parity_rejects_browser_generated_documents() {
+    let (_fixture, port) = fixture();
+    let base = url::Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
+    let options = BrowserOptions {
+        mobile: true,
+        ..Default::default()
+    };
+    let browser = BrowserSession::new(&options, Arc::default()).unwrap();
+    let fetcher = Fetcher::new(&base, 5000);
+    for path in ["desktop-json", "mobile-json", "mobile-empty"] {
+        let url = base.join(path).unwrap();
+        let result = browser
+            .render(url.as_str(), &fetcher, &options, Arc::default())
+            .unwrap();
+        assert_eq!(result.status_code, 200);
+        assert!(result.mobile_html.is_none(), "{path}");
+        if path == "desktop-json" {
+            assert_eq!(result.diagnostics["mobileCaptureState"], "ineligible");
+        } else {
+            assert!(result.html.contains("Desktop"));
+            assert_eq!(result.diagnostics["mobileCaptureState"], "unusable");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a Chromium executable"]
 fn mobile_failure_preserves_desktop_measurements() {
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/mobile-failure")).unwrap();
@@ -613,4 +678,116 @@ fn frame_comparison_needs_a_bounded_matching_response() {
     assert_eq!(rows[3]["comparison"]["samplesEqual"], true);
     assert_eq!(rows[4]["provenance"], "unmeasured");
     assert!(rows[4].get("comparison").is_none());
+}
+
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn mobile_coverage_across_forty_pages() {
+    use sonjoo::engine::{AuditOptions, audit_configured};
+    let (_fixture, port) = fixture();
+    let mut config = sonjoo::config::default_config();
+    config["crawler"]["rendering"] = json!({"settle_ms": 0});
+    config["crawler"]["per_host_delay_ms"] = json!(0);
+    config["crawler"]["delay_ms"] = json!(0);
+    for (budget, expected) in [
+        (None, 0),
+        (Some("25"), 25),
+        (Some("30"), 30),
+        (Some("all"), 40),
+    ] {
+        let options = AuditOptions {
+            url: format!("http://127.0.0.1:{port}/parity/1"),
+            crawl: true,
+            max_pages: 40,
+            concurrency: 4,
+            measure_cwv: true,
+            discover_sitemaps: Some(false),
+            mobile: budget.is_some(),
+            mobile_budget: budget
+                .filter(|s| *s != "25")
+                .map(|s| s.parse().unwrap())
+                .unwrap_or_default(),
+            categories: vec!["mobile".into()],
+            save: false,
+            ..Default::default()
+        };
+        let report = if expected == 30 {
+            use sonjoo::{crawl_store::CrawlJournal, engine};
+            let dir = tempfile::tempdir().unwrap();
+            let root = Some(dir.path());
+            let job = CrawlJournal::create(root, &options, &config).unwrap();
+            let id = job.id().to_owned();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let partial = engine::collect_pages_with_journal(
+                &options,
+                &config,
+                cancel.clone(),
+                Some(&job),
+                |event| {
+                    if event["crawl"]["crawled"] == 26 {
+                        cancel.store(true, Ordering::Relaxed);
+                    }
+                },
+            );
+            assert!(cancel.load(Ordering::Relaxed) && partial.is_err());
+            drop(job);
+            let job = CrawlJournal::resume(root, &id).unwrap();
+            let (saved, config) = job.profile().unwrap();
+            let collected = engine::collect_pages_with_journal(
+                &saved,
+                &config,
+                Arc::default(),
+                Some(&job),
+                |_| {},
+            )
+            .unwrap();
+            engine::analyze_contexts_configured(&saved, &config, collected, Arc::default(), |_| {})
+                .unwrap()
+        } else {
+            audit_configured(&options, &config, Arc::default(), |_| {}).unwrap()
+        };
+        let coverage = &report["coverage"]["mobile"];
+        eprintln!("{budget:?}: {coverage}");
+        assert_eq!(coverage["eligible"], 40);
+        assert_eq!(coverage["attempted"], expected);
+        assert_eq!(coverage["failed"], i32::from(options.mobile));
+        assert_eq!(coverage["usable"], expected - i32::from(options.mobile));
+        assert_eq!(coverage["skipped"], 40 - expected);
+        assert_eq!(
+            coverage["skippedByReason"][if options.mobile { "budget" } else { "disabled" }],
+            40 - expected
+        );
+        let canonical: Vec<_> = report["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|category| category["results"].as_array().unwrap())
+            .filter(|row| row["ruleId"] == "mobile-parity-canonical")
+            .collect();
+        assert_eq!(canonical.len(), 40);
+        let status = |path: &str| {
+            canonical
+                .iter()
+                .find(|row| row["details"]["pageUrl"].as_str().unwrap().ends_with(path))
+                .unwrap()["status"]
+                .as_str()
+                .unwrap()
+        };
+        assert_eq!(status("/parity/3"), "not-measured");
+        assert_eq!(
+            status("/parity/28"),
+            if expected >= 28 {
+                "fail"
+            } else {
+                "not-measured"
+            }
+        );
+        assert_eq!(
+            canonical
+                .iter()
+                .filter(|row| row["status"] == "fail")
+                .count(),
+            usize::from(expected >= 28)
+        );
+    }
 }

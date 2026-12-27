@@ -23,7 +23,8 @@ sonjoo audit https://example.com/ --categories core --no-save --format json
 | `--max-duration SECONDS` | Set a crawl collection budget of 1–86,400 seconds. The default CLI configuration has no duration limit. |
 | `--categories ID,ID` | Select categories by comma-separated ID. If omitted, select all categories, subject to the effective rule configuration. |
 | `--render`, `--cwv`, `--no-render` | Chromium rendering and lab measurements are requested by default. Linked crawls also discover additional anchors after JavaScript runs. Use `--no-render` for HTTP-only collection. |
-| `--mobile`, `--simulate-interaction` | Enable rendering. Mobile parity covers up to 25 pages per crawl. Interaction simulation requires a single page. |
+| `--mobile`, `--simulate-interaction` | Enable rendering. Interaction simulation requires a single page. |
+| `--mobile-budget N` or `--mobile-budget all` | With `--mobile`, limit attempts per crawl (default 25) or render all eligible pages. Failed attempts count. |
 | `--question TEXT` | Look for an answer passage on the entry page with local text matching. The CLI trims leading and trailing whitespace and requires 1–500 characters. |
 | `--format FORMAT`, `--json`, `--output FILE` | Select and write an [export](../exports/). |
 | `--summary` | Print a compact JSON summary and write the full report to a new `--output` file. Supports JSON or gzip JSON and cannot be combined with `--verbose`. |
@@ -36,7 +37,7 @@ sonjoo audit https://example.com/ --categories core --no-save --format json
 
 ## Crawl and analyze
 
-- `sonjoo crawl <url> [--max-pages N] [--max-depth N] [--output DIRECTORY]` fetches and stores snapshots up to the requested page budget. If you omit `--max-pages`, Sonjoo uses `crawler.max_pages` (default 50). Use `--no-discover-sitemaps` or `--no-render` to opt out of those defaults. `--output` selects a directory, and the command prints a crawl ID.
+- `sonjoo crawl <url> [--max-pages N] [--max-depth N] [--output DIRECTORY]` fetches and stores snapshots up to the requested page budget. If you omit `--max-pages`, Sonjoo uses `crawler.max_pages` (default 50). Use `--mobile` with an optional `--mobile-budget` for mobile parity. Use `--no-discover-sitemaps` or `--no-render` to opt out of those defaults. `--output` selects a directory, and the command prints a crawl ID.
 - `sonjoo crawl --resume <crawl-id> [--max-pages N] [--output DIRECTORY]` continues fetching with the saved settings. The optional page limit can stay the same or increase.
 - `sonjoo analyze <crawl-id>` or `sonjoo analyze --latest` evaluates saved snapshots from the working directory. Use `--json` for machine output, `--save` or `--no-save` to override history, `--categories` and `--config` to select checks, and `--fail-under` to set the score gate. Use `--staging` to treat pages blocked by recorded robots or `noindex` directives as outside public search eligibility. See [snapshot limitations](../../guides/audit-and-crawl/#rerun-rules-on-the-latest-snapshot).
 
@@ -90,7 +91,7 @@ Select `codex`, `claude-code` or `antigravity` and either `project` or `user`. B
 | Command | Purpose |
 | --- | --- |
 | `sonjoo serve --no-open --port 7360` | Start the local dashboard and API on loopback. The default port is 7360. Use `--port 0` to select a free port. |
-| `sonjoo serve --audit URL` | Start the server with an audit. Use `--crawl` for a website crawl, `--no-discover-sitemaps` to skip sitemap-driven discovery in a crawl, or `--no-render` for HTTP-only collection. The initial audit also accepts `--max-pages`, `--categories`, `--cwv`, `--mobile` and `--simulate-interaction`. |
+| `sonjoo serve --audit URL` | Start the server with an audit. Use `--crawl` for a website crawl, `--no-discover-sitemaps` to skip sitemap-driven discovery in a crawl, or `--no-render` for HTTP-only collection. The initial audit also accepts `--max-pages`, `--categories`, `--cwv`, `--mobile`, `--mobile-budget` and `--simulate-interaction`. |
 | `sonjoo desktop`, `sonjoo desktop status`, `sonjoo desktop stop` | Open the dashboard in the default browser, show the desktop server's URL, or stop the server started by the desktop launcher. |
 | `sonjoo mcp` | Run the [MCP server](../../ai/mcp/) as a subprocess started by a local agent client over standard input and output. |
 | `sonjoo self doctor` | Check the engine, history, dashboard, Chromium, rules and installed agent skills offline. Add `--verbose` for existing history counts. |

@@ -2755,6 +2755,9 @@ fn add_transient_state(mut detail: Value, state: &Value) -> Value {
     ] {
         run[k] = state["args"][k].clone();
     }
+    if let Some(budget) = state["args"].get("mobileBudget") {
+        run["mobileBudget"] = budget.clone();
+    }
     meta["run"] = run;
     detail
 }
@@ -2826,6 +2829,7 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         ("discoverSitemaps", "sitemap discovery", true),
         ("discoverJavascript", "JavaScript URL discovery", true),
         ("mobile", "mobile parity", true),
+        ("mobileBudget", "mobile attempt budget", true),
         ("simulateInteraction", "simulated interaction", true),
         ("categories", "categories", true),
         ("scoringVersion", "scoring model", true),
@@ -2848,6 +2852,7 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
             | "ignoreCrawlDelay" => {
                 json!(false)
             }
+            "mobileBudget" => json!(crate::engine::MobileBudget::default()),
             "ruleOptions" | "renderingProfile" => json!({}),
             _ => Value::Null,
         };

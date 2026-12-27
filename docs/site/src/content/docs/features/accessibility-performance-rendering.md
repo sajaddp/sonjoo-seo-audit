@@ -27,7 +27,18 @@ Chromium executes page scripts and captures the rendered DOM separately from the
 
 A rendered crawl can discover additional links from the Chromium-rendered page alongside links and canonical declarations from the fetched HTML. Use a [fixed URL list](../crawling/#choose-the-crawl-input) to inspect pages that require user actions to reveal their links. See [rendered content rules](../rules/js/), [rendered links](../rules/js/#js-rendered-links), and [canonical mismatch](../rules/js/#js-canonical-mismatch).
 
-Each crawl allows up to 25 mobile attempts in addition to the desktop renders. Each viewport has its own timeout within the overall crawl deadline. The inspector reports missing mobile layout evidence as unmeasured. Use **Mobile lab diagnostics** to open a matching mobile Lighthouse or PageSpeed Insights JSON file up to 10 MiB locally. Only applicable binary viewport and target-size checks are shown. These lab diagnostics provide no field measurements or guarantee of usability.
+Mobile parity is off by default. In **New audit → Checks and collection**, enable **Mobile parity** with Chromium rendering on. For a crawl, set **Mobile attempts** (default 25) or select **All eligible pages**. You can also save this choice in a crawl profile.
+
+```sh
+sonjoo audit https://example.com/ --crawl --mobile --mobile-budget 30
+sonjoo audit https://example.com/ --crawl --mobile --mobile-budget all
+```
+
+Each usable desktop render qualifies for a second render with an Android profile and the running Chromium major version. This adds time, traffic and memory use. Each viewport has its own timeout. The crawl's page, time, concurrency and memory limits still apply. Failed attempts count against the budget, even after resuming a crawl.
+
+The report shows eligible pages, attempts, usable captures, failures and reasons for skipped pages in `coverage.mobile`. An empty or non-HTML mobile response counts as a failed attempt, even with HTTP 200. Missing mobile evidence leaves parity checks unmeasured and preserves desktop results.
+
+The inspector reports missing mobile layout evidence as unmeasured. Use **Mobile lab diagnostics** to open a matching mobile Lighthouse or PageSpeed Insights JSON file up to 10 MiB locally. Only applicable binary viewport and target-size checks are shown. These lab diagnostics provide no field measurements or guarantee of usability.
 
 **Mobile parity** compares desktop and emulated mobile content, titles, canonicals, structured data, and links. This can reveal a mobile rendering or template discrepancy. Other [mobile layout rules](../rules/mobile/) look at viewport declarations, likely horizontal overflow, small fonts, and interstitial patterns. The emulated run covers one browser configuration. Verify device-specific and interactive scenarios on representative devices when they matter.
 

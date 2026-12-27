@@ -1040,6 +1040,13 @@ fn restore_context(
     context.url_filter_options = filter.clone();
     context.cwv = page.get("cwv").cloned();
     context.render_diagnostics = page.get("renderDiagnostics").cloned();
+    context.capture_lease = Some(lease);
+    if let Some(rendered) = page["renderedHtml"].as_str() {
+        context.admit_rendered_document(rendered)?;
+        context.rendered_html = Some(rendered.to_owned());
+        context.mobile_html = page["mobileHtml"].as_str().map(str::to_owned);
+        context.probes = page.get("probes").cloned();
+    }
     let links = crate::crawl_store::stored_links(page)?;
     if discover_javascript {
         context.crawl_rendered_links = links;
@@ -1048,7 +1055,6 @@ fn restore_context(
         context.cookies = cookies.as_array().cloned();
     }
     context.restore_privacy(page);
-    context.capture_lease = Some(lease);
     Ok(context)
 }
 
@@ -3102,6 +3108,16 @@ fn snapshot_page(
     if let Some(links) = &context.crawl_rendered_links {
         serde_json::to_writer(&mut cost, links)?;
     }
+    if context
+        .render_diagnostics
+        .as_ref()
+        .is_some_and(|d| d.get("mobileCaptureState").is_some())
+    {
+        cost.bytes = cost
+            .bytes
+            .saturating_add(context.rendered_html.as_ref().map_or(0, String::len))
+            .saturating_add(context.mobile_html.as_ref().map_or(0, String::len));
+    }
     let lease = (cost.bytes > 0)
         .then(|| budget.acquire("snapshot discovery links", cost.bytes))
         .transpose()?;
@@ -3141,9 +3157,19 @@ fn snapshot_page_with_html(context: &Context, depth: usize, html: Value) -> Valu
     }
     if let Some(diagnostics) = &context.render_diagnostics
         && (diagnostics.get("renderingProfile").is_some()
-            || diagnostics.get("renderError").is_some())
+            || diagnostics.get("renderError").is_some()
+            || diagnostics.get("mobileCaptureState").is_some())
     {
         page["renderDiagnostics"] = diagnostics.clone();
+        if diagnostics.get("mobileCaptureState").is_some() {
+            page["renderedHtml"] = json!(context.rendered_html);
+            if let Some(mobile) = &context.mobile_html {
+                page["mobileHtml"] = json!(mobile);
+                if let Some(layout) = context.probes.as_ref().and_then(|p| p.get("mobileLayout")) {
+                    page["probes"] = json!({"mobileLayout":layout});
+                }
+            }
+        }
     }
     if let Some(links) = &context.crawl_rendered_links {
         page["crawlRenderedLinks"] = json!(links);

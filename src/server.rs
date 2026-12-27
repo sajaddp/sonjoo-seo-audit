@@ -5286,6 +5286,35 @@ mod interface_tests {
     }
 
     #[test]
+    fn mobile_budget_round_trips_without_enabling_mobile() {
+        let mut args = json!({"url":"https://example.com","crawl":true,"mobileBudget":"all"});
+        assert!(!parse_run_args(&args).unwrap().mobile);
+        args["mobile"] = json!(true);
+        args["measureCwv"] = json!(true);
+        for budget in [json!("all"), json!(30), json!(25)] {
+            args["mobileBudget"] = budget.clone();
+            assert_eq!(
+                parse_run_args(&args).unwrap().profile()["mobileBudget"],
+                budget
+            );
+        }
+        args.as_object_mut().unwrap().remove("mobileBudget");
+        assert_eq!(parse_run_args(&args).unwrap().profile()["mobileBudget"], 25);
+        for invalid in [
+            json!(0),
+            json!(-1),
+            json!(1.5),
+            json!("30"),
+            json!("any"),
+            json!(null),
+            json!(4294967296u64),
+        ] {
+            args["mobileBudget"] = invalid;
+            assert!(parse_run_args(&args).is_err());
+        }
+    }
+
+    #[test]
     fn nested_run_args_retain_top_level_url_and_types() {
         let opts=parse_run_args(&json!({"url":"https://example.com","ignored":"top-level ignored when nested","options":{"crawl":true,"maxPages":3,"discoverSitemaps":true}})).unwrap();
         assert_eq!(opts.url, "https://example.com/");

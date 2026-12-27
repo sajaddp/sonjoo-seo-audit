@@ -18,6 +18,11 @@ struct BrowserCoverage {
     unavailable: bool,
     timed_out: bool,
     error_responses: usize,
+    mobile_ineligible: usize,
+    mobile_attempts: usize,
+    mobile_usable: usize,
+    mobile_budget_skips: usize,
+    mobile_deadline_skips: usize,
 }
 
 impl BrowserCoverage {
@@ -29,6 +34,17 @@ impl BrowserCoverage {
         self.attempted += 1;
         if trusted_render && !diagnostics["renderError"].is_string() {
             self.measured += 1;
+            match diagnostics["mobileCaptureState"].as_str() {
+                Some("ineligible") => self.mobile_ineligible += 1,
+                Some("budget") => self.mobile_budget_skips += 1,
+                Some("deadline") => self.mobile_deadline_skips += 1,
+                _ if page.mobile_html.is_some() => {
+                    self.mobile_attempts += 1;
+                    self.mobile_usable += 1;
+                }
+                _ if diagnostics["mobileRenderError"].is_string() => self.mobile_attempts += 1,
+                _ => {}
+            }
         } else if page.rendered_html.is_some()
             && !diagnostics["renderError"].is_string()
             && !(200..300).contains(
@@ -41,6 +57,26 @@ impl BrowserCoverage {
         }
         self.unavailable |= diagnostics["browserUnavailable"] == true;
         self.timed_out |= diagnostics["captureState"] == "timeout";
+    }
+
+    fn mobile_report(&self, enabled: bool, crawl_report: &Value) -> Value {
+        // An interrupted capture consumes its reservation even if the page was retried.
+        let attempted = crawl_report["mobileAttempts"]
+            .as_u64()
+            .unwrap_or_default()
+            .max(self.mobile_attempts as u64);
+        let eligible = self.measured - self.mobile_ineligible;
+        let skipped = eligible - self.mobile_attempts;
+        let unavailable = skipped - self.mobile_budget_skips - self.mobile_deadline_skips;
+        json!({
+            "enabled": enabled, "eligible": eligible, "attempted": attempted,
+            "usable": self.mobile_usable, "failed": attempted - self.mobile_usable as u64,
+            "skipped": skipped, "skippedByReason": {
+                "budget": self.mobile_budget_skips, "deadline": self.mobile_deadline_skips,
+                "disabled": if enabled {0} else {unavailable},
+                "unavailable": if enabled {unavailable} else {0},
+            }
+        })
     }
 
     fn report(&self, requested: bool, pages: usize) -> Value {
@@ -408,7 +444,7 @@ fn collect_pages_impl(
                 CollectionMode::Journal(job) => Some(*job),
                 CollectionMode::Single => None,
             };
-            Some(MobileSlots::new(journal)?)
+            Some(MobileSlots::new(journal, opts.mobile_budget)?)
         } else {
             None
         };
@@ -417,10 +453,6 @@ fn collect_pages_impl(
                       memory: &mut crate::browser::CaptureMemory,
                       on_settle: &dyn Fn()|
          -> Result<crate::browser::BrowserResult> {
-            let mut browser_options = browser_options.clone();
-            if let Some(slots) = &mobile_slots {
-                browser_options.mobile = slots.reserve()?;
-            }
             match browser
                 .as_ref()
                 .expect("renderer only installed for rendered crawls")
@@ -436,6 +468,7 @@ fn collect_pages_impl(
                         memory,
                         activity: &mut |_| {},
                         on_settle,
+                        mobile_slots: mobile_slots.as_ref(),
                     },
                 ),
                 Err(error) => Err(anyhow!("Chromium unavailable: {error:#}")),
@@ -527,6 +560,9 @@ fn collect_pages_impl(
         let blocked = outcome.index.blocked;
         let mut report = json!({"rateLimitedPages":outcome.index.rate_limited,"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
         report["diagnostics"] = outcome.diagnostics;
+        if let Some(slots) = mobile_slots {
+            report["mobileAttempts"] = json!(slots.attempts());
+        }
         if let Some(simulation) = outcome.report.get_mut("robotsSimulation") {
             report["robotsSimulation"] = simulation.take();
         }
@@ -718,6 +754,7 @@ fn render_single(
                 memory: &mut memory,
                 activity: &mut |activity| progress(json!({"activity":activity})),
                 on_settle: &|| {},
+                mobile_slots: None,
             },
         );
         memory.check()?;
@@ -1594,6 +1631,13 @@ fn analyze_contexts_with_rows(
     }
     let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":null,"detail":"per-page"},"completionState":if failures>0||collection_incomplete{"completed-with-gaps"}else{"completed"}});
     result["coverage"]["browser"] = browser_coverage.report(opts.measure_cwv, page_count);
+    if opts.crawl || opts.mobile {
+        let enabled = opts.mobile && opts.measure_cwv;
+        result["coverage"]["mobile"] = browser_coverage.mobile_report(enabled, &crawl_report);
+        if enabled && opts.crawl {
+            result["coverage"]["mobilePageLimit"] = json!(opts.mobile_budget);
+        }
+    }
     if disk.covered.is_none() {
         result["coverage"]["pages"] = json!([pages.url(0)?]);
     }
@@ -1712,9 +1756,6 @@ fn analyze_contexts_with_rows(
                 .unavailable_extractions()
                 .map(|value| (&mut custom, value));
             let _inventory = budget.acquire("Explorer inventory", 4 * 1024 * 1024)?;
-            if opts.mobile && opts.measure_cwv {
-                result["coverage"]["mobilePageLimit"] = json!(MobileSlots::LIMIT);
-            }
             if config["_runtime"]["captureMiB"].is_number() {
                 result["coverage"]["privateCaptures"] = json!(true);
             }

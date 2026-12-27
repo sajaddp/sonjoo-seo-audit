@@ -48,7 +48,7 @@ pub(super) fn bounded(
     }
     Ok(number as usize)
 }
-pub(super) const RUN_OPTIONS: [&str; 19] = [
+pub(super) const RUN_OPTIONS: [&str; 20] = [
     "urlList",
     "listFormat",
     "question",
@@ -60,6 +60,7 @@ pub(super) const RUN_OPTIONS: [&str; 19] = [
     "concurrency",
     "measureCwv",
     "mobile",
+    "mobileBudget",
     "simulateInteraction",
     "categories",
     "timeout",

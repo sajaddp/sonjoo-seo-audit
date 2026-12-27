@@ -73,6 +73,25 @@ const checkbox = (label, checked) => {
   input.checked = checked;
   return { input, label: el('label', { class: 'run-toggle' }, input, el('strong', {}, label)) };
 };
+export function mobileBudgetFields(value) {
+  const count = el('input', { type: 'number', min: 1, max: 4294967295, step: 1, required: true });
+  const all = checkbox(t('All eligible pages'), false);
+  const limit = field(t('Mobile attempts'), count);
+  const panel = el('div', { class: 'stack' }, all.label, limit);
+  function sync(visible) {
+    panel.hidden = !visible;
+    count.disabled = !visible || all.input.checked;
+    limit.hidden = all.input.checked;
+  }
+  function restore(budget) {
+    all.input.checked = budget === 'all';
+    count.value = all.input.checked ? 25 : budget ?? 25;
+  }
+  restore(value);
+  all.input.onchange = () => sync(!panel.hidden);
+  return { panel, count, all: all.input, sync, restore, value: () => all.input.checked ? 'all' : count.valueAsNumber };
+}
+
 const choice = (values, selected) => {
   const input = el('select', {}, values.map(([value, name]) => el('option', { value }, name)));
   input.value = selected;
@@ -311,6 +330,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const rendering = checkbox(t('Render with Chromium'), profileRendering(current, defaults.measureCwv));
   const sitemaps = checkbox(t('Discover URLs from XML sitemaps'), current.discoverSitemaps ?? defaults.discoverSitemaps);
   const mobile = checkbox(t('Mobile parity'), current.mobile === true);
+  const budget = mobileBudgetFields(current.mobileBudget);
   const interaction = checkbox(t('Simulate interaction'), current.simulateInteraction === true);
   const staging = checkbox('Staging mode', current.staging === true);
   const save = checkbox('Save audit reports', current.save !== false);
@@ -421,7 +441,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
       'Changes apply to future audits and schedules using this profile. Saved reports stay unchanged.')),
     grid(field('Profile name', name), field('Starting URL', address), field('Crawl scope', scope),
       field(t('Page limit'), maxPages)), listLabel,
-    el('div', { class: 'profile-toggles' }, preferred.label, rendering.label, sitemaps.label, mobile.label, interaction.label),
+    el('div', { class: 'profile-toggles' }, preferred.label, rendering.label, sitemaps.label, mobile.label, interaction.label), budget.panel,
     el('div', { class: 'profile-find' }, el('h4', {}, 'Crawl configuration'), settingsSearch()),
     disclose('Fetch and network settings',
       grid(field(t('Concurrent requests'), concurrency), field(t('Request timeout (milliseconds)'), timeout),
@@ -450,11 +470,13 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
     list.disabled = listLabel.hidden;
     list.required = !listLabel.hidden;
     for (const { input, label } of [sitemaps, mobile, interaction]) {
-      const visible = input === sitemaps.input ? linked : scope.value === 'single' && rendering.input.checked;
+      const visible = input === sitemaps.input ? linked : rendering.input.checked && (input === mobile.input || scope.value === 'single');
       input.disabled = !visible;
       label.hidden = !visible;
     }
+    budget.sync(scope.value !== 'single' && !mobile.input.disabled && mobile.input.checked);
   }
+  mobile.input.onchange = sync;
   scope.onchange = sync;
   rendering.input.onchange = sync;
   sync();
@@ -479,6 +501,8 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
       discoverSitemaps: linked && sitemaps.input.checked, mobile: !mobile.input.disabled && mobile.input.checked,
       simulateInteraction: !interaction.input.disabled && interaction.input.checked, staging: staging.input.checked,
       save: save.input.checked, categories: ruleFields.categories() };
+    if (!budget.panel.hidden) nextOptions.mobileBudget = budget.value();
+    else delete nextOptions.mobileBudget;
     if (scope.value === 'list') nextOptions.urlList = list.value;
     else delete nextOptions.urlList;
     for (const [key, input] of [['maxPages', maxPages], ['concurrency', concurrency], ['timeout', timeout], ['maxDuration', duration]]) {
