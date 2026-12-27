@@ -165,6 +165,138 @@ export function landingPageCrawl({ base, result, audit, id }) {
     el('div', { class: 'row' }, load, status), preview);
 }
 
+export function inspectionBatch(base, selection) {
+  const postLocal = (path, body) => api(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const property = el('select', { required: true });
+  const budget = el('input', { type: 'number', min: 1, max: 100, required: true, value: 10 });
+  const feedback = el('p', { role: 'status' });
+  const output = el('div', { class: 'stack' });
+  const settings = el('a', { href: '/settings', hidden: true }, t('Connect Google Search Console'));
+  const check = action(t('Load verified properties'), async () => {
+    reset();
+    check.disabled = true;
+    try {
+      let session = await postLocal('/api/search-console', { action: 'status' });
+      if (session.connected && !session.properties?.length) {
+        session = await postLocal('/api/search-console', { action: 'properties' });
+      }
+      const sites = session.properties ?? [];
+      property.replaceChildren(...sites.map(site => new Option(site, site)));
+      settings.hidden = Boolean(sites.length);
+      controls.hidden = !sites.length;
+      feedback.textContent = sites.length ? '' : session.connected
+        ? t('No verified properties available for this account.')
+        : t('Connect to Google and select a verified property, or choose another option.');
+    } catch (error) { feedback.textContent = error.message; }
+    finally { check.disabled = false; }
+  });
+  let revision = 0;
+  function reset() {
+    revision++;
+    output.replaceChildren();
+    feedback.textContent = '';
+    budget.disabled = preview.disabled = check.disabled = property.disabled = false;
+  }
+  property.onchange = reset;
+  const preview = action(t('Preview inspections'), async () => {
+    reset();
+    const version = revision;
+    const site = property.value;
+    if (!site || !property.reportValidity()) return;
+    preview.disabled = check.disabled = property.disabled = true;
+    feedback.textContent = t('Loading…');
+    try {
+      const { rows, total } = await selectionRows(base + '/crawl', selection, 100);
+      if (version !== revision) return;
+      const urls = [...new Set(rows.map(row => row.url))];
+      const data = await postLocal(base + '/search-console', { action: 'inspectionPreview', property: site, urls });
+      if (version !== revision) return;
+      const records = urls.map(url => {
+        const values = data.pages[url];
+        return { url, values, state: values ? 'Retained' : values === null ? 'Pending' : 'Excluded' };
+      });
+      const pending = records.filter(row => row.state === 'Pending');
+      const estimate = el('span', { role: 'status' });
+      const status = el('p', { role: 'status' });
+      const grid = el('div');
+      const headers = ['URL', 'Lookup', 'Google verdict', 'Coverage', 'Indexing state', 'Google-selected canonical', 'Last Google crawl', 'Lookup time (UTC)'];
+      const cells = row => [row.url, row.state, ...(row.values ?? Array(6).fill(''))];
+      const save = action(t('Download results'), () => {
+        download('url-inspection.json', JSON.stringify({ property: site,
+          results: records.map(row => Object.fromEntries(cells(row).map((value, i) => [headers[i], value]))) }, null, 2));
+      });
+      let stopped = false;
+      const stop = action(t('Cancel'), () => {
+        stopped = true;
+        stop.disabled = true;
+        status.textContent = t('Stopping after the current request…');
+      });
+      stop.hidden = true;
+      const render = () => {
+        const next = new Set(pending.slice(0, budget.validity.valid ? budget.valueAsNumber : 0));
+        estimate.textContent = t('Requests this run: {count}', { count: next.size });
+        grid.replaceChildren(table(headers.map(h => t(h)), records.map(row =>
+          cells(row).map((cell, index) => {
+            if (index === 1) return next.has(row) ? el('strong', {}, t('Next request')) : t(cell);
+            return el('bdi', {}, cell || '—');
+          })), { label: t('URL inspection') }));
+        run.disabled = !next.size;
+      };
+      budget.oninput = render;
+      const run = action(t('Send to Google'), async () => {
+        if (run.disabled || !budget.reportValidity() || !pending.length) return;
+        const limit = Math.min(budget.valueAsNumber, pending.length);
+        stopped = false;
+        run.disabled = preview.disabled = check.disabled = budget.disabled = property.disabled = true;
+        stop.hidden = stop.disabled = false;
+        let message = '';
+        for (let i = 0; i < limit; i++) {
+          if (version !== revision || !output.isConnected || stopped) break;
+          const row = pending[0];
+          status.textContent = t('Request {current} of {total}', { current: i + 1, total: limit });
+          try {
+            const result = await postLocal(base + '/search-console', { action: 'inspect', property: site, url: row.url, pendingOnly: true });
+            row.values = result.values;
+            row.state = result.retained ? 'Retained' : result.unavailable ? 'Unavailable' : 'Fresh';
+          } catch (error) {
+            if ([401, 409, 429].includes(error.status)) {
+              message = error.message;
+              break;
+            }
+            row.state = error.status === 403 ? 'Denied' : error.status === 422 ? 'Unavailable' : 'Failed';
+          }
+          pending.shift();
+          if (version !== revision || stopped || i + 1 === limit) break;
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+        if (version !== revision) return;
+        stop.hidden = true;
+        preview.disabled = check.disabled = budget.disabled = property.disabled = false;
+        status.textContent = [message, t('{count} pending', { count: pending.length })].filter(Boolean).join(' · ');
+        run.textContent = t('Resume inspections');
+        render();
+      });
+      feedback.textContent = t('{selected} of {total} rows · {excluded} excluded · {count} new requests', {
+        selected: rows.length, total, excluded: data.excluded.length, count: data.requests,
+      });
+      render();
+      output.append(el('bdi', {}, site),
+        el('p', {}, t('Check Google’s recorded index status. Google receives the full URL, including query parameters.')),
+        field(t('Request limit per run'), budget),
+        el('div', { class: 'row' }, estimate, run, stop, save), status, grid);
+    } catch (error) { feedback.textContent = error.message; }
+    finally {
+      if (version === revision) check.disabled = property.disabled = preview.disabled = false;
+    }
+  });
+  const controls = el('div', { class: 'row', hidden: true }, field(t('Search Console property'), property), preview);
+  return { reset, form: el('div', { class: 'stack' },
+    el('p', {}, t('Preview the first 100 filtered URLs locally. Only pending URLs are sent to Google when you start. Results are index snapshots, not live tests.')),
+    el('div', { class: 'row' }, check, settings), controls, feedback, output) };
+}
+
 function analytics(endpoint, selection, urlLink) {
   const property = el('input', { inputmode: 'numeric', pattern: '[0-9]+', required: true });
   const start = el('input', { type: 'date', required: true });

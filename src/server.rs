@@ -3326,7 +3326,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if audit.is_none()
                 && matches!(
                     action,
-                    search_console::Action::Analytics(_) | search_console::Action::Inspect { .. }
+                    search_console::Action::Analytics(_)
+                        | search_console::Action::Inspect { .. }
+                        | search_console::Action::InspectionPreview { .. }
                 )
             {
                 return option_error("Select a saved audit for this action.");

@@ -153,11 +153,22 @@ pub(crate) struct DesktopClient {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Action {
-    Connect { installed: DesktopClient },
+    Connect {
+        installed: DesktopClient,
+    },
     Status,
     Properties,
     Analytics(Analytics),
-    Inspect { property: String, url: String },
+    InspectionPreview {
+        property: String,
+        urls: Vec<String>,
+    },
+    Inspect {
+        property: String,
+        url: String,
+        #[serde(default, rename = "pendingOnly")]
+        pending_only: bool,
+    },
     Disconnect,
 }
 
@@ -452,8 +463,9 @@ impl Session {
         else {
             return Err(anyhow::Error::msg(StatusCode::UNAUTHORIZED).context(EXPIRED));
         };
-        if let Action::Analytics(Analytics { property, .. }) | Action::Inspect { property, .. } =
-            &action
+        if let Action::Analytics(Analytics { property, .. })
+        | Action::Inspect { property, .. }
+        | Action::InspectionPreview { property, .. } = &action
         {
             ensure!(
                 properties.contains(property),
@@ -480,9 +492,27 @@ impl Session {
                     )
                 })
             }
-            Action::Inspect { property, url } => {
+            Action::InspectionPreview { property, urls } => {
+                inspection_preview(store, audit, &property, urls)
+            }
+            Action::Inspect {
+                property,
+                url,
+                pending_only,
+            } => {
+                // Check again under the session lock, in case another tab finished this URL.
+                if pending_only {
+                    let saved = inspection_preview(store, audit, &property, vec![url.clone()])?;
+                    let values = &saved["pages"][url.as_str()];
+                    if values.is_array() {
+                        return Ok(json!({"retained":true,"values":values}));
+                    }
+                }
                 let (page, request) = inspection_request(token, &property, &url, store, audit)?;
-                send(request).and_then(|data| inspection(store, audit, &property, page, data))
+                ensure!(!cancelled(), "URL inspection cancelled.");
+                send(request).and_then(|data| {
+                    inspection(store, audit, &property, page, data, pending_only)
+                })
             }
             _ => unreachable!(),
         };
@@ -1037,6 +1067,54 @@ fn analytics_snapshot(property: &str, start: &str, end: &str, data: Value) -> Re
     })
 }
 
+fn inspection_preview(
+    store: &Store,
+    audit: &str,
+    property: &str,
+    urls: Vec<String>,
+) -> Result<Value> {
+    ensure!(urls.len() <= 100, "Select up to 100 URLs.");
+    let inventory = store
+        .inventory_source(audit, false)?
+        .context("Saved crawl not found.")?;
+    let mut pages = BTreeMap::new();
+    let mut excluded = Vec::new();
+    for url in urls.into_iter().collect::<std::collections::BTreeSet<_>>() {
+        let mut count = 0;
+        if contains(property, &url) && !url.contains('#') {
+            inventory.related("url", &url, |_| {
+                count += 1;
+                Ok(())
+            })?;
+        }
+        if count == 1 {
+            pages.insert(url, Value::Null);
+        } else {
+            excluded.push(url);
+        }
+    }
+    let db = store.connection()?;
+    let mut saved = db.prepare(
+        "SELECT data FROM url_evidence_imports WHERE audit_id=? AND source=? ORDER BY id DESC",
+    )?;
+    let source = format!("URL Inspection · Google index snapshot · {property}");
+    let mut cursor = saved.query([audit, &source])?;
+    let mut pending = pages.len();
+    while pending > 0 {
+        let Some(row) = cursor.next()? else { break };
+        let batch: Batch = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
+        for observation in batch.rows {
+            if let Some(slot) = pages.get_mut(&observation.input)
+                && slot.is_null()
+            {
+                *slot = json!(observation.values);
+                pending -= 1;
+            }
+        }
+    }
+    Ok(json!({"pages":pages,"excluded":excluded,"requests":pending}))
+}
+
 fn inspection_request(
     token: &str,
     property: &str,
@@ -1074,14 +1152,16 @@ fn inspection(
     property: &str,
     page: Page,
     data: Value,
+    retain_unavailable: bool,
 ) -> Result<Value> {
     let status = &data["inspectionResult"]["indexStatusResult"];
     let field = |key: &str| status[key].as_str().filter(|s| !s.is_empty());
     let verdict = field("verdict").filter(|s| *s != "VERDICT_UNSPECIFIED");
     let coverage = field("coverageState");
     let indexing = field("indexingState").filter(|s| *s != "INDEXING_STATE_UNSPECIFIED");
+    let unavailable = verdict.or(coverage).or(indexing).is_none();
     ensure!(
-        verdict.or(coverage).or(indexing).is_some(),
+        !unavailable || (retain_unavailable && data["inspectionResult"].is_object()),
         "Google has no index status available for this URL."
     );
     let canonical = field("googleCanonical").filter(|s| crate::context::validate_url(s).is_ok());
@@ -1116,7 +1196,7 @@ fn inspection(
     };
     let source = format!("URL Inspection · Google index snapshot · {property}");
     let id = batch.insert(&store.connection()?, audit, &source, &lookup[..10])?;
-    Ok(json!({"batch":id}))
+    Ok(json!({"batch":id,"values":batch.rows[0].values,"unavailable":unavailable}))
 }
 
 #[cfg(test)]
@@ -1660,6 +1740,7 @@ mod tests {
                 property,
                 page.clone(),
                 json!({"inspectionResult":{"indexStatusResult":status,"inspectionResultLink":"ignored-secret"}}),
+                false,
             )
         };
         assert!(save(json!({})).is_err());
@@ -1690,6 +1771,40 @@ mod tests {
             "NEUTRAL"
         );
         assert_eq!(v.imports.len(), 2);
+        let a = "https://example.test/a";
+        let b = "https://example.test/b";
+        let outside = "https://other.test/c";
+        let preview = inspection_preview(
+            &store,
+            &id,
+            property,
+            [a, b, a, outside, outside].map(String::from).into(),
+        )?;
+        assert_eq!(preview["requests"], 1);
+        assert_eq!(preview["pages"][a][0], "NEUTRAL");
+        assert!(preview["pages"][b].is_null());
+        assert_eq!(preview["excluded"], json!([outside]));
+        assert!(inspection_preview(&store, &id, property, vec![a.into(); 101]).is_err());
+        let (other, _) = request(b)?;
+        let result = inspection(
+            &store,
+            &id,
+            property,
+            other,
+            json!({"inspectionResult":{}}),
+            true,
+        )?;
+        assert_eq!(result["unavailable"], true);
+        let next = inspection_preview(&store, &id, property, vec![a.into(), b.into()])?;
+        assert_eq!(next["requests"], 0);
+        assert_eq!(next["pages"][b][0], "Unavailable");
+        assert!(
+            next["pages"][b][5]
+                .as_str()
+                .unwrap()
+                .parse::<jiff::Timestamp>()
+                .is_ok()
+        );
         assert_eq!(store.report(&id)?, original);
         Ok(())
     }

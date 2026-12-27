@@ -447,6 +447,68 @@ try {
   await page.unroute('**/api/audits/*/search-console');
   await page.evaluate(id => localStorage.removeItem('sonjoo.ga4./api/audits/' + id + '/crawl'), auditId);
   await landing.locator('summary').click();
+  const inspections = main.locator('#inspection-batch');
+  await inspections.locator('summary').click();
+  const calls = [];
+  let releaseInspection;
+  const waiting = new Promise(resolve => { releaseInspection = resolve; });
+  const observed = ['PASS', 'Indexed', 'Allowed', zulu, '2026-01-05', '2026-01-06'];
+  await page.route('**/api/search-console', route => route.fulfill({ json: { properties: [fixtureOrigin] } }));
+  await page.route('**/api/audits/*/search-console', route => {
+    const input = route.request().postDataJSON();
+    if (input.action === 'inspectionPreview') {
+      assert.equal(input.property, fixtureOrigin);
+      assert.equal(new Set(input.urls).size, input.urls.length);
+      const pages = Object.fromEntries(input.urls.slice(0, 5).map((url, i) => [url, i === 0 ? observed : null]));
+      return route.fulfill({ json: { pages, requests: 4, excluded: input.urls.slice(5) } });
+    }
+    assert.equal(input.action, 'inspect');
+    assert.equal(input.pendingOnly, true);
+    calls.push(input.url);
+    if (calls.length === 2) return route.fulfill({ status: 429, json: { error: { message: 'Quota reached' } } });
+    if (calls.length === 3) return route.fulfill({ status: 403, json: { error: { message: 'Access denied' } } });
+    if (calls.length === 4) return waiting.then(() => route.fulfill({ json: {
+      unavailable: true, values: ['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', '2026-01-06'],
+    } }));
+    if (calls.length === 5) return route.fulfill({ status: 503, json: { error: { message: 'Failed' } } });
+    return route.fulfill({ json: { values: observed } });
+  });
+  await inspections.getByText('Load verified properties').click();
+  await inspections.getByText('Preview inspections').click();
+  await inspections.getByText('Retained', { exact: true }).waitFor();
+  assert.equal(calls.length, 0);
+  await inspections.getByLabel('Request limit per run').fill('1');
+  await inspections.getByText('Send to Google').click();
+  await inspections.getByText('Fresh', { exact: true }).waitFor();
+  assert.equal(calls.length, 1);
+  await inspections.getByText('Resume inspections').click();
+  await inspections.getByText(/Quota reached/).waitFor();
+  await inspections.getByText('Resume inspections').click();
+  await inspections.getByText('Denied', { exact: true }).waitFor();
+  assert.equal(calls.length, 3);
+  assert.notEqual(calls[0], calls[1]);
+  assert.equal(calls[1], calls[2]);
+  await inspections.getByLabel('Request limit per run').fill('2');
+  const nextRequest = page.waitForRequest(request => request.url().endsWith('/search-console') && request.method() === 'POST');
+  await inspections.getByText('Resume inspections').click();
+  await nextRequest;
+  await inspections.getByRole('button', { name: 'Cancel', exact: true }).click();
+  releaseInspection();
+  await inspections.getByText('1 pending', { exact: true }).waitFor();
+  assert.equal(calls.length, 4);
+  await inspections.getByText('Resume inspections').click();
+  await inspections.getByText('Failed', { exact: true }).waitFor();
+  assert.equal(calls.length, 5);
+  const exported = page.waitForEvent('download');
+  await inspections.getByText('Download results').click();
+  const snapshot = JSON.parse(await readFile(await (await exported).path(), 'utf8'));
+  assert.equal(snapshot.results[0]['Google-selected canonical'], zulu);
+  assert.deepEqual(snapshot.results.slice(0, 6).map(row => row.Lookup),
+    ['Retained', 'Fresh', 'Denied', 'Unavailable', 'Failed', 'Excluded']);
+  await checkAccessibility('inspection batch');
+  await page.unroute('**/api/audits/*/search-console');
+  await page.unroute('**/api/search-console');
+  await inspections.locator('summary').click();
   const lab = main.locator('details').filter({ has: page.locator('summary').filter({hasText:'Performance lab and field data'}) }).last();
   await lab.locator('summary').first().click();
   await lab.getByText('Load filtered URLs').click();

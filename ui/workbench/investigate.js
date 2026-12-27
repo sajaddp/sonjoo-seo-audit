@@ -2,7 +2,7 @@ import { promptReview } from './prompts.js';
 import { isolateLtr, t } from './locale.js';
 import { performancePanel } from './performance.js';
 import { redirectPanel } from './redirects.js';
-import { analyticsPanel, backlinkLookup, disavowEditor, landingPageCrawl } from './enrichment.js';
+import { analyticsPanel, backlinkLookup, disavowEditor, inspectionBatch, landingPageCrawl } from './enrichment.js';
 import { compareSites } from './history-metrics.js';
 import { distributions } from './distributions.js';
 import { api, statusClasses, indexabilityNames, savedSegments, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
@@ -759,6 +759,7 @@ export function renderInventory(host, context) {
     el('div', { class: 'inventory-actions' }, filterToggle, grid.controls));
   const insights = selectionEvidence(endpoint, () => applied);
   const prompts = promptReview(endpoint, () => applied);
+  const inspections = !context.retained && inspectionBatch(context.base, () => applied);
   const social = socialMetadata(context, () => applied, rememberList);
   const related = el('div', { class: 'inventory-links' });
   if (!context.retained) related.append(el('a', { href: '#crawl-comparison' }, icon('compare', 16), t('Compare crawl URLs')));
@@ -773,6 +774,7 @@ export function renderInventory(host, context) {
     utilities.append(disclosure(t('Performance, GA4 and local files'), [
       performancePanel(context, () => applied, inventoryUrl),
       analyticsPanel(endpoint, () => applied, inventoryUrl),
+      disclosure(t('URL inspection'), inspections.form, { id: 'inspection-batch' }),
       disclosure(t('Find orphan pages'), () => landingPageCrawl(context), { id: 'landing-pages' }),
       disclosure(t('URL evidence · Local files'), () => localEvidence(context.base, () => applied), { id: 'crawl-evidence' }),
     ]));
@@ -1141,6 +1143,7 @@ export function renderInventory(host, context) {
       markSelected();
       if (changed) {
         insights.refresh();
+        if (inspections) inspections.reset();
         if (filtersChanged) prompts.reset();
         else prompts.reorder();
         if (!savedSocial) social.refresh();

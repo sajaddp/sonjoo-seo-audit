@@ -93,11 +93,19 @@ On the audit crawl endpoint, `view=search-repairs` adds `performance.repairs` wh
 
 For a local internal link search use `view=search-links`, `url` (the inventory destination) and `phrase` (up to 512 characters from the selected query). The response indicates whether the destination is `eligible` (recorded as indexable). For eligible destinations, `matches` maps up to 100 other indexable source URLs to a case-insensitive whole-phrase match with `before`, `anchor`, `after`, `partial` and `linked`. Check `truncated` and the number of pages sampled. An unrecorded link may still exist outside the crawl.
 
+For a local preview, send the following to `POST /api/audits/:id/search-console` with a verified property and up to 100 URLs. The response includes `pages` keyed by eligible URL, the `excluded` list and the remaining `requests` count. Each page contains the latest saved inspection values for this property or `null` if pending. Google receives no preview requests.
+
+```json
+{"action":"inspectionPreview","property":"sc-domain:example.com","urls":["https://example.com/products"]}
+```
+
 To request the indexed version of one saved inventory URL, submit its exact address. Google receives the full address, including any query string. The result is a saved snapshot with its own lookup time. The operation does not run a live test.
 
 ```json
 {"action":"inspect","property":"sc-domain:example.com","url":"https://example.com/products"}
 ```
+
+A successful inspection returns the saved batch ID and `values` in this order — verdict, coverage, indexing state, Google-selected canonical, last crawl and lookup time. For a batch set `pendingOnly: true` to reuse completed snapshots, including unavailable index data. A reused response has `retained: true` and `values`. Stop on HTTP 429 and resume with a fresh preview after the quota resets.
 
 ## Match inventory columns across JSON, CSV and Excel
 
