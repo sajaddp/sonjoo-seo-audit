@@ -654,30 +654,6 @@ main:has(.product-home) > .content-panel {
 }
 
 /* ProductDetails */
-:where(.product-sections) .research {
-  display: grid;
-  gap: 1.1rem clamp(1.75rem, 5vw, 4.5rem);
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  background: var(--color-soft);
-  padding-inline: clamp(1rem, 4.5vw, 3.25rem);
-  padding-block: clamp(1.35rem, 4.5vw, 2.65rem);
-  border: 1px solid var(--color-line);
-  border-radius: 0.9rem;
-}
-:where(.product-sections) .research-score { align-self: stretch; }
-:where(.product-sections) .research-number {
-  color: var(--color-ink);
-  font: 730 clamp(3.2rem, 7vw, 5.2rem)/1 var(--sl-font);
-  letter-spacing: -0.035em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-:where(.product-sections) .research-number span { font-size: 0.46em; color: var(--color-muted); letter-spacing: normal; }
-:where(.product-sections) .research-label { color: var(--color-muted); margin-top: 0.15rem; font-size: 0.95rem; }
-:where(.product-sections) .research .research-copy h2 { font-size: clamp(1.45rem, 3vw, 2.05rem); }
-:where(.product-sections) .research-copy p { margin-block-start: 0.6rem; color: var(--color-muted); max-width: 72ch; }
-:where(.product-sections) .research-copy .research-method { font-size: 0.925rem; max-width: 54ch; text-wrap: pretty; }
 :where(.product-sections) .detail-links { display: flex; flex-wrap: wrap; column-gap: 1.15rem; }
 :where(.product-sections) .detail-links a, :where(.product-sections) .privacy-link a {
   display: inline-flex;
@@ -688,7 +664,6 @@ main:has(.product-home) > .content-panel {
   font-weight: 650;
 }
 :where(.product-sections) .detail-links svg { flex: none; }
-:where(.product-sections) .research-copy .detail-links { margin-block: 0.38rem -0.4rem; }
 :where(.product-sections) .capability-layout {
   display: grid;
   align-items: center;
@@ -718,16 +693,6 @@ main:has(.product-home) > .content-panel {
 }
 :where(.product-sections) .dashboard-image figcaption a { display: inline-flex; min-height: 2.75rem; align-items: center; }
 :where(.product-sections) .privacy-link { margin-block-start: 0.35rem; }
-@media (min-width: 47rem) {
-  :where(.product-sections) .research { grid-template-columns: minmax(max-content, 1fr) minmax(0, 3fr); }
-  :where(.product-sections) .research-score {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding-inline-end: 1rem;
-    border-inline-end: 1px solid var(--color-line);
-  }
-}
 @media (min-width: 58rem) {
   :where(.product-sections) .capability-layout { grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.14fr); }
 }

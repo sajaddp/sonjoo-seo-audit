@@ -4,7 +4,7 @@ import { Icon } from '@astrojs/starlight/components';
 import { pageUrl } from '../../../site.config.mjs';
 import dashboard from '../../../../images/sonjoo-overview.webp';
 
-import { benchmark, homeSections } from '../../lib/home';
+import { homeSections } from '../../lib/home';
 const capabilities = [
   {
     label: 'Crawl a site and check indexability',
@@ -23,23 +23,6 @@ const capabilities = [
   },
 ];
 ---
-
-<section class="home-section research" aria-labelledby={homeSections.benchmark.id}>
-  <div class="research-score">
-    <div class="research-number">{benchmark.score}<span> / {benchmark.total}</span></div>
-    <div class="research-label">Points on planted faults</div>
-  </div>
-  <div class="research-copy">
-    <h2 id={homeSections.benchmark.id}>{homeSections.benchmark.title}</h2>
-    <p>{benchmark.summary}</p>
-    <p class="research-method">{benchmark.method}</p>
-    <div class="detail-links">
-      <a href={`${pageUrl('guides/methodology').pathname}#evidence-by-release`}>Evidence by release</a>
-      <a href={`${benchmark.url}#method`}>Read {benchmark.label} <Icon name="external" size="0.875rem" /></a>
-      <a href={benchmark.grade}>Sonjoo grade sheet <Icon name="external" size="0.875rem" /></a>
-    </div>
-  </div>
-</section>
 
 <section class="home-section" aria-labelledby={homeSections.capabilities.id}>
   <h2 id={homeSections.capabilities.id}>{homeSections.capabilities.title}</h2>

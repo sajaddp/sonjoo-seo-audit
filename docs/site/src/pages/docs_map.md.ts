@@ -19,7 +19,6 @@ export const GET: APIRoute = async () => {
     const outline = slug ? renderedHeadings : [
       ...[homeSections.download, homeSections.report, homeSections.comparison].map(homeHeading),
       { ...homeHeading(homeSections.recommendations), depth: 3 },
-      homeHeading(homeSections.benchmark),
       homeHeading(homeSections.capabilities),
       ...renderedHeadings,
       homeHeading(homeSections.support),

@@ -1,10 +1,7 @@
 import { columns, highlights, pickColumns, picks, tableMarkdown } from './comparison';
 import { pageUrl, repo } from '../../site.config.mjs';
-import { frontmatter as benchmark } from '../../../benchmark-results/external.md';
 import release from './release.json';
 import sample from '../../../examples/crawl-report.json';
-
-export { benchmark };
 
 export const intro = 'Crawl your site locally with Sonjoo. Find broken links, indexing issues, and AI crawler access problems with evidence for each finding.';
 export const accountInfo = 'No account or third-party API key for core audits';
@@ -60,7 +57,6 @@ export const homeSections = {
   report: { id: 'what-a-finding-looks-like', title: 'Explore a real audit report' },
   comparison: { id: 'compare-seo-tools', title: 'Sonjoo vs Screaming Frog vs Sitebulb vs Ahrefs' },
   recommendations: { id: 'which-tool', title: 'Which SEO audit tool fits your needs?' },
-  benchmark: { id: 'benchmark-results', title: 'Independent evaluation of v1.5.0' },
   capabilities: { id: 'what-sonjoo-measures', title: 'See what a crawler can reach' },
   download: { id: 'download-sonjoo', title: 'Download Sonjoo' },
   support: { id: 'support-sonjoo', title: 'Support Sonjoo' },
@@ -69,7 +65,7 @@ export const homeSections = {
 export const supportCopy = 'Optional donations help maintain audit rules, improve reports, and keep Sonjoo free and open source.';
 
 export function homeMarkdown() {
-  const { report, benchmark: research, capabilities, download, support } = homeSections;
+  const { report, capabilities, download, support } = homeSections;
   const { measured, attempted } = sample.result.coverage;
   const { selectedRules, catalogSize } = sample.result.ruleCoverage;
   const { lowerBound, upperBound } = sample.result.scoreReliability;
@@ -93,9 +89,6 @@ export function homeMarkdown() {
       `### ${homeSections.recommendations.title}`,
       'Our recommendations for free, local audits.',
       tableMarkdown(pickColumns, picks),
-      `## ${research.title}`,
-      `${benchmark.score} of ${benchmark.total} points on planted faults. ${benchmark.summary} ${benchmark.method}`,
-      `[${benchmark.label}](${benchmark.url}) · [Evidence by release](${pageUrl('guides/methodology')}#evidence-by-release) · [Sonjoo grade sheet](${benchmark.grade})`,
       `## ${capabilities.title}`,
       `[Website crawling](${pageUrl('features/crawling')}) · [Technical SEO and indexability](${pageUrl('features/technical-seo')}) · [Rendered-content analysis](${pageUrl('features/accessibility-performance-rendering')}) · [AI Search Evidence (GEO)](${pageUrl('features/ai-search-extraction')}) · [Local execution and data](${pageUrl('features/privacy-installation')})`,
     ].join('\n\n'),

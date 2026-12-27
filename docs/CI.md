@@ -53,7 +53,7 @@ A tag starts validation and packaging in parallel after the version check. Publi
 
 **Retry unavailable hosted runners** retries failed jobs at most twice when GitHub explicitly reports that a hosted runner could not acquire a job. It accepts only the resulting aggregate gate failures alongside those unassigned jobs. Test failures, manual cancellations, fork PRs and superseded PR heads do not qualify. The workflow loads its policy from the default branch and reads only GitHub metadata.
 
-The crawl benchmark publishes workload measurements with its own scope and limitations. [Current benchmark results](CRAWL_BENCHMARK.md#isolated-linux-measurements)
+The crawl benchmark publishes workload measurements with its own scope and limitations. [Run isolated Linux measurements](CRAWL_BENCHMARK.md#isolated-linux-measurements)
 
 ## Measuring workflow cost
 

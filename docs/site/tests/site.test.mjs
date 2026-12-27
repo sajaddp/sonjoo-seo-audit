@@ -238,15 +238,21 @@ test('homepage links directly to the published installers, archives, MCP bundle 
   assert.equal(structuredData(doc).softwareVersion, tag.slice(1));
 });
 
-test('historical results link to the tested builds and their evidence', () => {
-  const section = page('').querySelector('.research');
-  assert.match(section.textContent, /Independent evaluation of v1\.5\.0/);
-  assert.ok(section.querySelector('a[href$="#evidence-by-release"]'));
-  const evidence = page('guides/methodology')
-    .querySelector('.sl-heading-wrapper:has(> #evidence-by-release) ~ table').textContent;
-  assert.match(evidence, /v1\.6\.3.*Project validation.*No independent/s);
-  assert.match(evidence, /v1\.6\.0.*Project performance/s);
-  assert.match(evidence, /v1\.5\.0.*Independent CrawlCheck/s);
+test('archived benchmarks stay out of public pages and the documentation map', () => {
+  for (const text of [
+    readBuilt(pageUrl('').pathname),
+    readBuilt(pageUrl('guides/methodology').pathname),
+    readBuilt(markdownPath('guides/methodology')),
+    readBuilt(markdownPath('')),
+    readBuilt(base + '/docs_map.md'),
+  ]) {
+    assert.doesNotMatch(text, /benchmark-results|Independent evaluation of v1\.5\.0|CrawlCheck|26\.031 seconds/);
+  }
+  assert.ok(page('').querySelector('a[href$="#evidence-by-release"]'));
+  const validation = page('guides/methodology')
+    .querySelector('.sl-heading-wrapper:has(> #evidence-by-release) ~ table');
+  assert.match(validation.textContent, /v1\.6\.3.*Project validation.*No independent/s);
+  assert.ok(validation.querySelector('a[href*="/actions/runs/"]'));
 });
 
 test('the sitemap and output contain exactly the intended indexable HTML pages', () => {

@@ -62,10 +62,8 @@ The latest [stable download](https://github.com/sajaddp/sonjoo-seo-audit/release
 | Tested build and date | Source and scope | Settings and evidence |
 | --- | --- | --- |
 | [v1.6.3](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.6.3) · December 20, 2026 | Project validation of 400 rules in 2,535 fixture cases. No independent detection grade or performance measurement is documented for this release. | [CI run](https://github.com/sajaddp/sonjoo-seo-audit/actions/runs/50674482457/job/156365882618) on Ubuntu 24.04 with Chromium and locked dependencies. Check out `v1.6.3` and repeat the [full validation](#reproducibility-and-regression-prevention) with the [tagged fixtures](https://github.com/sajaddp/sonjoo-seo-audit/tree/v1.6.3/tests/fixtures/rule_validation). |
-| v1.6.0 · evidence verified December 16, 2026 | Project performance trial. One 1,000-page loopback crawl in 26.031 seconds, including storage and export. | Linux x64, HTTP only, concurrency 20, five requests per host, no sitemap discovery or external link checks. [Hardware, commands and receipts](benchmark-results/current.md) |
-| v1.5.0 · December 6, 2026 | Independent CrawlCheck evaluation. 42.5 of 73 points on planted faults, with a clean comparison site. The study credited partial matches and recorded four wrong answers. | Hosted Linux, build `9db68fb1`, headless Chrome and direct access. The graded first run used `sonjoo audit <URL> --crawl --max-pages 200 --no-save --fail-under 0 --format json`. [Method](https://crawlcheck.io/research/best-ai-audit-tool#method) and [grade, raw file names and second command](https://crawlcheck.io/research/best-ai-audit-tool-round-2/evidence/grades/sonjoo.json) |
 
-The independent grade covers only the tested sites and build. A miss in that study needs a new measurement on a newer release before it can be called fixed or still present. Passing project fixtures alone cannot establish that.
+Use the same sites, settings and evaluation criteria to check whether a finding has changed in a newer release. Passing project fixtures alone cannot establish that.
 
 ## Detection accuracy
 
@@ -126,7 +124,7 @@ The stock benchmark runs deterministic loopback workloads and verifies the expec
 | Network activity | Fixture request counts, including applicable retries, assets, and rule probes. Separate collection and analysis traffic when available. |
 | Throughput | The verified number of units, such as eligible HTML pages, divided by elapsed time for the named phase. State the denominator and time boundary. |
 
-Fixture capacity, local network conditions, and system caches matter. The stock workload calibrates the fixture and can mark a saturated or uncalibrated case inconclusive. The [benchmark guide](CRAWL_BENCHMARK.md) records each measured build and workload. Distinguish the configured reservation budget, process RSS and the isolated Sonjoo cgroup peak. The cgroup includes charged file cache and kernel memory. External browser processes run separately.
+Fixture capacity, local network conditions, and system caches matter. The stock workload calibrates the fixture and can mark a saturated or uncalibrated case inconclusive. The [benchmark guide](CRAWL_BENCHMARK.md) explains how to reproduce each workload. Distinguish the configured reservation budget, process RSS and the isolated Sonjoo cgroup peak. The cgroup includes charged file cache and kernel memory. External browser processes run separately.
 
 ## Reproducibility and regression prevention
 
