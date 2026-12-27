@@ -214,8 +214,6 @@ Use **Delete project**, `sonjoo logs delete shop --confirm` or `{"action":"delet
 
 Run `python3 scripts/verify_log_counts.py` for the 100,000-row inventory, `python3 scripts/verify_log_formats.py` for mixed formats and archives, and `python3 scripts/verify_log_identity.py` for local rules, import filters and verification. Run `python3 scripts/verify_log_analysis.py` after building the debug binary. It creates a temporary project and checks overlapping gzip and plain files, custom columns, redirects, missing measurements, spoofed crawler claims, URL joins, privacy and deletion. It uses synthetic cached ranges and makes no live requests.
 
-In one Linux debug run of the 100,000-row CSV test, Sonjoo retained 99,996 unique URLs, rejected two rows and counted two duplicates. One match was ambiguous. Sampling every 10 ms observed peaks of 34,184 KiB resident memory and 12,498,432 bytes for the project database and journal, excluding the input CSV. These measurements depend on the machine and input.
-
 ## Reproduce the capacity check
 
 From a source checkout, run
@@ -226,5 +224,3 @@ python3 scripts/verify_log_capacity.py --interrupt
 ~~~
 
 The script generates a million events split across gzip and plain files, checks SQLite integrity, counts, byte totals and duplicate replay, then kills another import mid-file and verifies recovery. The input is synthetic. Long paths and user agents can exhaust storage before the event limit. The Website Audit memory proof does not cover log imports.
-
-One Linux x86-64 run with Rust 1.100.1, four CPU cores of quota and a 16 GiB memory limit imported 1,000,000 events (115,345,780 decoded bytes) in 13.8 seconds. The importer peaked at 17,816 KiB RSS and the database occupied 203,702,272 bytes. Replaying both files added zero events. A separate interrupted project recovered all 1,000,000 events. The timing excludes fixture generation, independent checks and recovery. Other tests shared the machine, so use this as capacity evidence rather than a throughput guarantee.

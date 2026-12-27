@@ -107,8 +107,7 @@ The 8,192 MiB process RSS safeguard and Sonjoo's Automatic memory management
 remained in effect. Verification needs additional time and disk space to
 export the saved report.
 
-These results apply only to the sampled workloads. See the
-[architectural acceptance criteria](https://github.com/sajaddp/sonjoo-seo-audit/issues/96).
+These results apply only to the sampled workloads.
 
 ### Forced-stop recovery check
 

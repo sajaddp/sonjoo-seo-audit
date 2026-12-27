@@ -256,9 +256,11 @@ test('the external grade stays tied to the tested release without archived perfo
   assert.ok(evaluation.querySelector('a[href^="https://crawlcheck.io/"][href$="/sonjoo.json"]'));
   const validation = page('guides/methodology')
     .querySelector('.sl-heading-wrapper:has(> #evidence-by-release) ~ table');
-  assert.match(validation.textContent, /v1\.6\.3.*Project validation.*No independent/s);
+  assert.match(validation.textContent, /1\.8\.0 pre-release.*Project benchmark.*50,000 pages.*resource use and throughput only/s);
   assert.match(validation.textContent, /v1\.5\.0.*Independent CrawlCheck/s);
-  assert.ok(validation.querySelector('a[href*="/actions/runs/"]'));
+  assert.ok(validation.querySelector('a[href$="#http-benchmark-on-linux"]'));
+  assert.ok(validation.querySelector('a[href$="/docs/crawl-benchmark.csv"]'));
+  assert.ok(validation.querySelector('a[href*="/commit/"]'));
 });
 
 test('the sitemap and output contain exactly the intended indexable HTML pages', () => {

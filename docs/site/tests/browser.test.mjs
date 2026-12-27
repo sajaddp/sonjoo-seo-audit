@@ -374,9 +374,9 @@ test('the sample report filters the saved fix queue and exposes evidence to keyb
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
     assert.equal(await report.locator('[data-finding]:visible').count(), 4);
-    await report.getByRole('button', { name: 'Show all 12 findings' }).focus();
+    await report.getByRole('button', { name: 'Show all 9 findings' }).focus();
     await page.keyboard.press('Enter');
-    assert.equal(await report.locator('[data-finding]:visible').count(), 12);
+    assert.equal(await report.locator('[data-finding]:visible').count(), 9);
     const firstNewFinding = report.locator('[data-finding]').nth(4).locator('summary').first();
     assert.ok(await firstNewFinding.evaluate((summary) => summary === document.activeElement));
     await report.getByRole('button', { name: 'Show fewer findings' }).click();
@@ -385,14 +385,14 @@ test('the sample report filters the saved fix queue and exposes evidence to keyb
     const category = report.getByRole('combobox', { name: 'Category' });
     await category.selectOption('Core');
     await report.getByRole('combobox', { name: 'Status' }).selectOption('warn');
-    assert.equal(await report.getByRole('status').innerText(), '2 of 12 findings shown');
+    assert.equal(await report.getByRole('status').innerText(), '1 of 9 findings shown');
     const visible = report.locator('[data-finding]:visible');
     assert.deepEqual(await visible.locator('summary > .finding-title code').allTextContents(),
-      ['core-title-unique', 'core-robots-meta']);
+      ['core-title-unique']);
     await visible.first().locator('summary').first().focus();
     await page.keyboard.press('Enter');
     assert.match(await visible.first().innerText(), /Affected URLs and evidence.*How to fix it/s);
-    assert.match(await report.getByRole('complementary', { name: 'Audit coverage' }).innerText(), /4 of 4.*54 of 398.*0–100/s);
+    assert.match(await report.getByRole('complementary', { name: 'Audit coverage' }).innerText(), /4 of 4.*54 of 402.*0–100/s);
   } finally {
     await page.close();
   }

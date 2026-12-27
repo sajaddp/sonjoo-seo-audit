@@ -5,7 +5,7 @@ description: Install the Sonjoo dashboard on macOS, Windows, or Linux, or build 
 
 The Sonjoo dashboard runs locally in your browser. Download the package for your platform from the [latest stable release](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest). Desktop installers include the Sonjoo CLI and the local MCP server.
 
-Run `sonjoo --version` to check your build. For an older version, read its [release notes](https://github.com/sajaddp/sonjoo-seo-audit/releases). Building from `main` may include features that have not shipped yet.
+Run `sonjoo --version` to check your build. Building from `main` may include features that have not shipped yet.
 
 ## Build and verify the CLI
 

@@ -11,13 +11,10 @@ const labels: Record<string, string> = {
   'links-localhost': 'Development URLs',
   'core-description-present': 'Missing meta description',
   'core-viewport-present': 'Missing viewport tag',
-  'links-orphan-pages': 'Potential orphan pages',
   'links-weak-inbound': 'Weak inbound links',
   'core-title-unique': 'Duplicate page titles',
   'links-dead-end-pages': 'Dead-end pages',
   'links-internal-present': 'Missing internal links',
-  'core-robots-meta': 'Restrictive robots directives',
-  'links-anchor-text': 'Non-descriptive anchor text',
   'links-invalid': 'Invalid link',
 };
 const example = queue.find(({ ruleId }) => ruleId === exampleRule);
