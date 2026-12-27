@@ -804,6 +804,49 @@ used automatic budgets and shared the process ledger.
 These are throughput measurements of bookkeeping alone. They do not
 predict the duration of a crawl or include allocation of page bodies.
 
+## Step 19 · Adaptive memory and recovery
+
+The automatic policy still follows available memory. On the 16 GiB Linux
+runner, two automatic readers shared the process ledger. In 100 cycles a
+reader reserved 3 GiB, the other could not exceed the remaining process
+allowance by a byte, and dropping the lease restored the original capacity.
+This exercised accounting without allocating a 3 GiB buffer.
+
+In a separate harness, replace only the Linux available-memory reading.
+Hold each input for 270 ms to cross the 250 ms sample interval. Repeat
+the following sequence four times with both readers.
+
+| Available MiB | Process target MiB | Observed behavior |
+| ---: | ---: | --- |
+| 8,192 | 7,168 | A 3 GiB reservation succeeds |
+| 1,024 | 896 | Growth and new work stop until the reservation drains |
+| 400 | 0 | New work remains blocked even after releasing a worker |
+| 8,192 | 7,168 | Both readers regain the original headroom |
+
+The separate `memory_pressure` integration test passed with its existing
+test-only process limit. It verified journal recovery without refetching
+the entry page, concurrent saves and report reads. The limit applies only
+to the child process used to reproduce that test.
+
+For actual resident memory, run the debug CLI on the healthy loopback
+fixture once per row. Use eight workers, five per host, zero delays,
+no rendering, external checks or sitemap discovery, and enable only
+`core-title-present` and `core-h1-present`. Save to a fresh database and
+export JSON.gz. Linux `ru_maxrss` covers the CLI child only.
+
+| Pages | Run budget | Peak RSS MiB | Findings matched |
+| ---: | --- | ---: | ---: |
+| 10 | Automatic | 54.90 | 20 |
+| 100 | Automatic | 56.82 | 200 |
+| 1,000 | Automatic | 71.30 | 2,000 |
+| 1,000 | 640 MiB fixture | 71.30 | 2,000 |
+
+All four runs matched the fixture's missing title and expected H1 results.
+SQLite and the export agreed on URL, rule, status, score, weight, scoring
+role, message and details for every finding. SQLite quick and foreign key
+checks passed. The measurements cover these two rules only and do not
+establish a memory bound for full audits.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
