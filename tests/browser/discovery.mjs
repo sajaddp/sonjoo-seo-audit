@@ -133,6 +133,7 @@ try {
   await pages.setInputFiles({ name: 'Pages.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + jsUrl + ',2,8,25%,4\n' + googleOnly + ',1,10,10%,3') });
   assert(await main.locator('#audit-input-error').isHidden());
+  await main.locator('#audit-text').check();
   const full = await submit({ enabled: true, pageLimit: 5000000 });
   assert.deepEqual(full.result.coverage.pages.sort(), [target, staticUrl, sitemapUrl, jsUrl, sharedUrl].sort());
   assert.deepEqual(full.result.coverage.discovery.bySource.sitemap, counts(3, 3, 0));
@@ -387,6 +388,78 @@ try {
   assert.equal(await overlap.getByRole('button').count(), 1);
   await metrics.getByRole('cell', { name: '25%' }).waitFor();
 
+  // Combine real crawl evidence with a local, deterministic Search Analytics response.
+  const current = { clicks: 4, impressions: 120, ctr: 4 / 120, position: 4 };
+  const earlier = { clicks: 6, impressions: 150, ctr: 0.04, position: 5 };
+  const queries = {
+    titles: { [jsUrl]: 'Widget guide', [target]: 'Home' },
+    byQuery: { 'widget prices': { [jsUrl]: current }, 'home': { [target]: earlier } },
+    devices: { MOBILE: { 'widget prices': { [jsUrl]: current } } },
+    comparison: { period: { start: '2025-12-01', end: '2025-12-31' }, totals: { 'widget prices': current },
+      previousTotals: { 'widget prices': earlier }, previousRows: { 'widget prices': { [jsUrl]: earlier } } },
+  };
+  const attachQueries = async route => {
+    const data = await (await route.fetch()).json();
+    data.performance.queries = queries;
+    await route.fulfill({ json: data });
+  };
+  await page.route(base + '/api' + full.path + '/search-console', attachQueries, { times: 1 });
+  await page.goto(base + full.path + '#search-console');
+  const analysis = main.locator('.google-insights');
+  await analysis.locator('summary').click();
+  const view = analysis.getByRole('combobox', { name: 'Analysis', exact: true });
+  await analysis.locator('tbody tr').first().waitFor();
+  assert.equal(await analysis.locator('tbody tr').count(), 2);
+  assert.equal(await analysis.locator('tbody tr').first().locator('td').first().innerText(), 'home');
+  await analysis.getByLabel('Sort by').selectOption('asc');
+  assert.equal(await analysis.locator('tbody tr').first().locator('td').first().innerText(), 'widget prices');
+  await analysis.getByLabel('Position to').fill('4');
+  assert.equal(await analysis.locator('tbody tr').count(), 1);
+  assert.equal(await analysis.getByRole('link', { name: jsUrl }).getAttribute('href'),
+    '#crawl-url=' + encodeURIComponent(jsUrl) + '&from=search-console');
+  await view.selectOption({ label: 'Title review' });
+  await analysis.getByRole('button', { name: jsUrl }).click();
+  await analysis.getByText('prices', { exact: true }).waitFor();
+  await view.selectOption({ label: 'CTR by position' });
+  await analysis.getByLabel('Device').selectOption('MOBILE');
+  await analysis.getByLabel('Brand terms').fill('WIDGET, sample');
+  await analysis.getByLabel('Segment').selectOption('brand');
+  await analysis.getByRole('button', { name: '4–<11' }).click();
+  const exported = page.waitForEvent('download');
+  await analysis.getByRole('button', { name: 'Export selection' }).click();
+  const selected = JSON.parse(await readFile(await (await exported).path(), 'utf8'));
+  assert.equal(selected.rows.length, 1);
+  assert.equal(selected.rows[0].baseline, null);
+  assert.equal(selected.device, 'MOBILE');
+  assert.equal(selected.segment, 'brand');
+  assert.equal(selected.band, '4–<11');
+  await view.selectOption({ label: 'Query changes' });
+  await analysis.getByText('Site decline').waitFor();
+  await analysis.getByRole('button', { name: 'widget prices' }).click();
+  await analysis.getByRole('link', { name: jsUrl }).waitFor();
+  await view.selectOption({ label: 'Content gaps' });
+  await analysis.getByRole('button', { name: jsUrl }).click();
+  await analysis.getByText('Missing words', { exact: false }).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await view.selectOption({ label: 'CTR by position' });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  const repairsPath = base + '/api' + full.path + '/crawl?view=search-repairs';
+  const exposure = await (await page.request.get(repairsPath)).json();
+  assert(Object.values(exposure.performance.repairs).some(indices =>
+    indices.some(i => exposure.performance.rows[i][1] === jsUrl)));
+  await page.route(repairsPath, attachQueries, { times: 1 });
+  await page.goto(base + full.path + '#fix-queue');
+  await main.getByLabel('Sort repairs by').selectOption('clicks');
+  await main.getByText(/Critical issues stay first/).waitFor();
+  await main.locator('.report-issue-row').filter({ hasText: /Matched pages · 1/ }).first().click();
+  await main.locator('.report-issue-details summary').filter({ hasText: 'Matched pages' }).click();
+  await main.getByRole('button', { name: 'Queries', exact: true }).click();
+  await main.getByLabel('Queries', { exact: true }).getByText('widget prices', { exact: true }).waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
   // Start a real local PKCE flow, then simulate Google denying the grant.
   await page.goto(base + '/settings');
   await main.getByText('Status: Not connected').waitFor();
@@ -439,7 +512,7 @@ try {
   });
   await submitPages.click();
   await main.getByText('Search Console quota reached.').waitFor();
-  const includeQueries = main.getByRole('checkbox', { name: 'Find competing pages' });
+  const includeQueries = main.getByRole('checkbox', { name: 'Analyze queries and find competing pages' });
   assert(!await includeQueries.isChecked());
   await includeQueries.check();
   await page.route(base + '/api/runs', async route => {
@@ -449,6 +522,21 @@ try {
   }, { times: 1 });
   await submitPages.click();
   await main.getByText('Query selection checked.').waitFor();
+  await main.getByLabel('Include CTR by device').check();
+  await main.getByLabel('Compare with an earlier period').check();
+  await main.getByLabel('Earlier start').fill('2025-12-01');
+  await main.getByLabel('Earlier end').fill('2026-01-02');
+  await submitPages.click();
+  await main.getByText('Choose an earlier, non-overlapping comparison period.').waitFor();
+  await main.getByLabel('Earlier end').fill('2025-12-31');
+  await page.route(base + '/api/runs', async route => {
+    const input = route.request().postDataJSON().searchConsole;
+    assert.equal(input.includeDevices, true);
+    assert.deepEqual(input.compare, queries.comparison.period);
+    await route.fulfill({ status: 400, json: { error: { message: 'Comparison checked.' } } });
+  }, { times: 1 });
+  await submitPages.click();
+  await main.getByText('Comparison checked.').waitFor();
   await main.getByRole('radio', { name: 'Without Search Console' }).check();
   assert(await main.getByLabel('Start date').isHidden());
   assert(await main.locator('#audit-input-error').isHidden());

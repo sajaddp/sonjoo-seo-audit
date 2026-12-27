@@ -1,6 +1,7 @@
 import { isolateLtr, translated, t } from './locale.js';
 import { repairMatrix, citations, narrativeEditor } from './planning.js';
 import { sheetDialog } from './sheets.js';
+import { repairExposure } from './search-insights.js';
 import { renderSearchConsole } from './search-console.js';
 import { looker, rankHistory } from './enrichment.js';
 import { historyPanel } from './history-metrics.js';
@@ -1537,6 +1538,33 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     name: t(repairName(fix)), categoryName: t(fix.categoryName),
     haystack: (fix.affectedRuleIds ?? [fix.ruleId]).map(id => byRule.get(id)?.haystack).join(' '),
   })) : entries;
+  const sort = el('select', {}, new Option(t('Priority'), ''), new Option(t('Clicks'), 'clicks'), new Option(t('Impressions'), 'impressions'));
+  const searchNote = el('p', { class: 'muted', role: 'status', hidden: true });
+  let exposure;
+  let performance;
+  async function sortRepairs() {
+    sort.disabled = true;
+    searchNote.hidden = !sort.value;
+    if (sort.value) {
+      searchNote.textContent = t('Opening Search Console data…');
+      try {
+        performance ??= (await api(context.base + '/crawl?view=search-repairs')).performance;
+        if (!performance?.repairs) {
+          sort.value = '';
+          searchNote.textContent = t('Search Console and full page evidence are required.');
+        } else {
+          exposure ??= repairExposure(performance, fixes);
+          searchNote.textContent = [performance.source, t('Critical issues stay first. Unmatched pages have unknown traffic.'), performance.note].join(' ');
+        }
+      } catch (error) {
+        sort.value = '';
+        searchNote.textContent = error.message;
+      }
+    }
+    sort.disabled = false;
+    selectedHeading = null;
+    applyFilters();
+  }
   const matrix = fixQueue && fixes.length ? repairMatrix(fixes, context.estimates, fixHash, findingHash) : null;
   const workbench = el('div', { class: 'report-workbench' });
   const index = el('section', { class: 'report-issue-index', 'aria-label': fixQueue ? t('Priority fixes') : t('Rules') });
@@ -1586,6 +1614,9 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     search.value = '';
     category.value = classification.value = '';
     status.value = defaultStatus;
+    sort.value = '';
+    searchNote.hidden = true;
+    selectedHeading = null;
     applyFilters();
     search.focus();
   }, 'inline-action');
@@ -1625,8 +1656,16 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     }
     // A common sample URL (for example /broken) should not drown out an exact issue match.
     if (!matching.length) matching = pageMatches;
+    if (sort.value && exposure) {
+      const traffic = entry => {
+        const score = exposure.scores.get(entry.id);
+        return score?.pages.length ? score[sort.value] : -1;
+      };
+      const critical = entry => Number(Boolean(fixesByRule.get(entry.id)?.priorityReason));
+      matching.sort((a, b) => critical(b) - critical(a) || traffic(b) - traffic(a));
+    }
     matrix?.update(matching.map(entry => fixesByRule.get(entry.id)));
-    clear.disabled = !query && !category.value && !classification.value && status.value === defaultStatus;
+    clear.disabled = !sort.value && !query && !category.value && !classification.value && status.value === defaultStatus;
   }
 
   function renderList() {
@@ -1654,7 +1693,13 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
       if (!needsReview(fix)) anchor.append(distribution
         ? el('small', { class: 'report-issue-distribution' }, distribution) : statusChip(entry.status));
       if (fixQueue && fix) {
-        const rank = el('span', { class: 'report-issue-rank', 'aria-label': t('Priority ') + entry.rank }, entry.rank);
+        const position = sort.value ? offset + items.children.length + 1 : entry.rank;
+        const rank = el('span', { class: 'report-issue-rank', 'aria-label': t('Priority ') + position }, position);
+        if (sort.value && exposure) {
+          const score = exposure.scores.get(entry.id);
+          if (score) details.append(el('small', {}, t('Matched pages'), ' · ', score.pages.length, ' / ', fix.affectedUrls ?? '—',
+            score.pages.length ? ' · ' + score[sort.value] + ' ' + t(sort.value === 'clicks' ? 'Clicks' : 'Impressions') : ''));
+        }
         anchor.prepend(rank);
         anchor.append(el('small', { class: 'report-issue-points' },
           affectedReach(fix)));
@@ -1679,6 +1724,10 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     const current = showing.find((entry) => entry.id === selected);
     const fix = fixesByRule.get(current.id);
     const { panel, heading: detailHeading } = issueDetails(context, current, fixQueue || needsReview(fix) ? fix : null, fixQueue);
+    if (sort.value && exposure && fix) {
+      const detail = exposure.detail(fix, sort.value);
+      if (detail) detailHeading.after(detail);
+    }
     selectedHeading = detailHeading;
     inspector.replaceChildren(back, panel);
   }
@@ -1694,6 +1743,10 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   category.addEventListener('change', applyFilters);
   classification.addEventListener('change', applyFilters);
   status.addEventListener('change', applyFilters);
+  if (fixQueue && fixes.length) {
+    sort.onchange = sortRepairs;
+    filter.append(field(t('Sort repairs by'), sort), searchNote);
+  }
   index.append(count, items, pages);
   if (matrix) filter.append(matrix.panel);
   workbench.append(filter, index, inspector);

@@ -1,3 +1,4 @@
+import { searchInsights } from './search-insights.js';
 import { t } from './locale.js';
 import { api, el, formatDate, reportHref, safeAddress, startAudit, table, urlDetailHref } from './core.js';
 
@@ -77,13 +78,25 @@ function connection(settings) {
   const start = el('input', { id: 'google-start', type: 'date', required: true });
   const end = el('input', { id: 'google-end', type: 'date', required: true });
   const includeQueries = el('input', { type: 'checkbox', 'aria-describedby': 'google-query-note' });
+  const devices = el('input', { type: 'checkbox' });
+  const compare = el('input', { type: 'checkbox' });
+  const earlier = el('input', { id: 'google-earlier-start', type: 'date' });
+  const until = el('input', { id: 'google-earlier-end', type: 'date' });
+  const period = el('div', { class: 'row', hidden: true },
+    field(t('Earlier start'), earlier), field(t('Earlier end'), until));
+  compare.onchange = () => { period.hidden = !compare.checked; };
+  const options = el('div', { class: 'stack', hidden: true },
+    el('label', { class: 'row' }, devices, t('Include CTR by device')),
+    el('label', { class: 'row' }, compare, t('Compare with an earlier period')), period,
+    el('small', { class: 'muted' }, t('Each extra breakdown uses additional Google quota.')));
+  includeQueries.onchange = () => { options.hidden = !includeQueries.checked; };
   const day = daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10);
   start.value = day(30);
   end.value = day(1);
   const tools = el('div', { class: 'stack', hidden: true }, settings ? inspection(property) : [
     field(t('Search Console property'), property),
     el('div', { class: 'row' }, field(t('Start date'), start), field(t('End date'), end)),
-    el('label', { class: 'row' }, includeQueries, t('Find competing pages')),
+    el('label', { class: 'row' }, includeQueries, t('Analyze queries and find competing pages')), options,
     el('small', { class: 'muted', id: 'google-query-note' }, t('Request up to 10,000 query and page pairs from Google. Search terms stay with this audit, including when saved locally.')),
     el('p', { class: 'muted' }, t('Google receives the property and dates in Pacific time. Sonjoo matches up to 10,000 top pages locally.')),
   ]);
@@ -158,8 +171,18 @@ function connection(settings) {
       if (![property, start, end].every(input => input.reportValidity()) || start.value > end.value) {
         throw new Error(t('Select a property and a valid date range.'));
       }
-      return { method: 'google', property: property.value, start: start.value, end: end.value,
-        ...(includeQueries.checked && { includeQueries: true }) };
+      const request = { method: 'google', property: property.value, start: start.value, end: end.value };
+      if (includeQueries.checked) {
+        request.includeQueries = true;
+        if (devices.checked) request.includeDevices = true;
+        if (compare.checked) {
+          if (!earlier.value || !until.value || earlier.value > until.value || until.value >= start.value) {
+            throw new Error(t('Choose an earlier, non-overlapping comparison period.'));
+          }
+          request.compare = { start: earlier.value, end: until.value };
+        }
+      }
+      return request;
     },
   };
 }
@@ -286,7 +309,8 @@ function queryOverlap({ byQuery, titles, truncated }, count, percent) {
   return { panel, forPage };
 }
 
-export function renderSearchConsole(host, { performance, inspection, error }, { result, retained }) {
+export function renderSearchConsole(host, { performance, inspection, error }, context) {
+  const { result, retained } = context;
   host.append(el('h2', {}, 'Google Search Console'));
   if (error) host.append(el('p', { role: 'alert' }, error));
   if (performance) {
@@ -404,6 +428,7 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
       note && el('p', { class: 'muted' }, note),
       retained && rows.length > 0 && el('strong', {}, 'A new audit replaces this temporary report. Save it first to keep it.'),
       overlap?.panel,
+      performance.queries && searchInsights(performance, context),
       rows.length > 1 && el('div', { class: 'row google-filters' }, search, match, order),
       rows.length > 1 && el('small', { class: 'muted' }, 'Filters apply to the table. Bars compare impressions with the highest value in the selection.'),
       list));

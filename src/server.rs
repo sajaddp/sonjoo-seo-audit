@@ -351,6 +351,56 @@ impl RetainedReport {
         }
     }
 
+    fn search_results(&self, store: &Store) -> Result<Value> {
+        match self {
+            Self::Saved(id) => search_console::saved_results(store, id),
+            Self::Spooled(report) => Ok(report
+                .search_console
+                .as_ref()
+                .map_or_else(|| json!({}), |snapshot| snapshot.results())),
+            _ => Ok(json!({})),
+        }
+    }
+
+    fn search_repairs(&self, store: &Store, cancelled: &dyn Fn() -> bool) -> Result<Value> {
+        use std::collections::{BTreeMap, HashMap};
+        let mut data = self.search_results(store)?;
+        if let Some(queries) = data
+            .get_mut("performance")
+            .and_then(|p| p.get_mut("queries"))
+            .and_then(Value::as_object_mut)
+        {
+            queries.retain(|key, _| matches!(key.as_str(), "byQuery" | "truncated"));
+        }
+        let Some(rows) = data["performance"]["rows"].as_array() else {
+            return Ok(data);
+        };
+        let matched: HashMap<_, _> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row[0] == "matched")
+            .filter_map(|(i, row)| Some((row[1].as_str()?, i)))
+            .collect();
+        // Keep only indices into this exact batch. Never estimate from sample pages.
+        let mut rules = BTreeMap::<String, Vec<usize>>::new();
+        let complete = self.visit_findings(store, &mut |row| {
+            anyhow::ensure!(!cancelled(), "Search analysis cancelled.");
+            if reports::summary::repair_roles(row).1
+                && reports::summary::target_scope(row).is_none()
+                && let Some(url) = row["details"]["pageUrl"].as_str()
+                && let Some(&index) = matched.get(url)
+                && let Some(rule) = row["ruleId"].as_str()
+            {
+                rules.entry(rule.into()).or_default().push(index);
+            }
+            Ok(())
+        })?;
+        if complete {
+            data["performance"]["repairs"] = json!(rules);
+        }
+        Ok(data)
+    }
+
     fn visit_findings(
         &self,
         store: &Store,
@@ -1670,6 +1720,12 @@ async fn crawl_projection(
             let _permit = permit;
             let start = std::time::Instant::now();
             let expired = || start.elapsed() >= std::time::Duration::from_secs(180);
+            if field(&query, "view") == Some("search-repairs") {
+                return source
+                    .search_repairs(&app.store, &|| active.is_closed() || expired())
+                    .map(good)
+                    .unwrap_or_else(option_error);
+            }
             let result = crawl_inventory(
                 &source,
                 &app.store,
@@ -1893,7 +1949,8 @@ fn crawl_inventory(
     let view = field(query, "view").filter(|v| {
         matches!(
             *v,
-            "anchors"
+            "search-content"
+                | "anchors"
                 | "links"
                 | "redirects"
                 | "findings"
@@ -1905,7 +1962,7 @@ fn crawl_inventory(
     });
     let source = match report.inventory_source(
         store,
-        url.is_some()
+        (url.is_some() && view != Some("search-content"))
             || kind == Some("broken-inlinks")
             || matches!(view, Some("anchors" | "links" | "redirects"))
             || (view == Some("phrases") && field(query, "textSource") == Some("anchors")),
@@ -1915,6 +1972,30 @@ fn crawl_inventory(
         Ok(None) => return crawl_unavailable(),
         Err(e) => return error(e),
     };
+    if view == Some("search-content") {
+        let Some(url) = url else {
+            return option_error("Select a landing page.");
+        };
+        let mut sample = json!({});
+        if let Err(e) = source.related("url", url, |row| {
+            let text = &row["analysisText"];
+            if text["bodyMethod"] == "visible-blocks" {
+                for key in [
+                    "body",
+                    "headings",
+                    "bodyMethod",
+                    "bodyLimited",
+                    "headingsLimited",
+                ] {
+                    sample[key] = text[key].clone();
+                }
+            }
+            Ok(())
+        }) {
+            return error(e);
+        }
+        return good(sample);
+    }
     if let Some(view) = view {
         use crate::explorer::insights::{Filters, Insights};
         if url.is_some() || kind.is_some_and(|k| k != "csv") {
@@ -2918,6 +2999,9 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         }
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/search-console.js" => (include_bytes!("../ui/workbench/search-console.js"), JS),
+        "/workbench/search-insights.js" => {
+            (include_bytes!("../ui/workbench/search-insights.js"), JS)
+        }
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/social.js" => (include_bytes!("../ui/workbench/social.js"), JS),
         "/workbench/planning.js" => (include_bytes!("../ui/workbench/planning.js"), JS),
@@ -3220,8 +3304,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if audit.is_none()
                 && matches!(
                     action,
-                    search_console::Action::Analytics { .. }
-                        | search_console::Action::Inspect { .. }
+                    search_console::Action::Analytics(_) | search_console::Action::Inspect { .. }
                 )
             {
                 return option_error("Select a saved audit for this action.");
@@ -3384,7 +3467,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 && method == "GET"
                 && matches!(
                     field(&query, "view"),
-                    Some("architecture" | "semantic" | "editorial")
+                    Some(
+                        "architecture"
+                            | "semantic"
+                            | "editorial"
+                            | "search-repairs"
+                            | "search-content"
+                    )
                 )
                 && field(&query, "against").is_none()
             {
@@ -3653,22 +3742,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                             );
                         }
                     },
-                    Input::Google {
-                        property,
-                        start,
-                        end,
-                        include_queries,
-                    } => {
+                    Input::Google(request) => {
                         let url = job.options.url.clone();
                         match search_console_request(&app, move |session, cancelled| {
-                            session.performance(
-                                &url,
-                                &property,
-                                &start,
-                                &end,
-                                include_queries,
-                                cancelled,
-                            )
+                            session.performance(&url, request, cancelled)
                         })
                         .await
                         {
@@ -3788,18 +3865,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if seg.get(3) == Some(&"search-console") {
                 let report = report.clone();
                 drop(s);
-                return match &report {
-                    RetainedReport::Saved(id) => search_console::saved_results(&app.store, id)
-                        .map(good)
-                        .unwrap_or_else(option_error),
-                    RetainedReport::Spooled(report) => good(
-                        report
-                            .search_console
-                            .as_ref()
-                            .map_or_else(|| json!({}), |snapshot| snapshot.results()),
-                    ),
-                    _ => good(json!({})),
-                };
+                return report
+                    .search_results(&app.store)
+                    .map(good)
+                    .unwrap_or_else(option_error);
             }
             if seg.get(3) == Some(&"crawl")
                 && method == "GET"

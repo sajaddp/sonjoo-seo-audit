@@ -625,6 +625,7 @@
   border-block-end: 1px solid var(--line);
 }
 .report-issue-filter .field { gap: 3px; }
+.report-issue-filter > p { grid-column: 1 / -1; }
 .report-issue-filter .field > span { color: var(--muted); font-size: .79rem; font-weight: 620; }
 .report-issue-filter :is(input, select) { width: 100%; }
 .report-issue-index {

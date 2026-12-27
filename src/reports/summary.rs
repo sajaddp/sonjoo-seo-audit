@@ -451,6 +451,29 @@ fn verification_step(rule: &str) -> Option<&'static str> {
     }
 }
 
+// Use the same evidence rules for the summary and optional search exposure.
+pub(crate) fn repair_roles(row: &Value) -> (bool, bool) {
+    let status = s(row, "status");
+    let rule = s(row, "ruleId");
+    if row["advisory"] == true
+        || !matches!(status, "fail" | "warn")
+        || row["overridden"]["priority"] == "ignore"
+    {
+        return (false, false);
+    }
+    let scored_fix = row["weight"] != 0
+        && row["scoringRole"]
+            .as_str()
+            .is_none_or(|role| role == "measured");
+    let repair = match row["scoringRole"].as_str() {
+        Some("measured") => true,
+        Some("diagnostic") => actionable_diagnostic(row, rule),
+        None => scored_fix,
+        _ => false,
+    };
+    (scored_fix, repair)
+}
+
 fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
     let details = &row["details"];
     if row["accessBlocker"].is_string() {
@@ -831,22 +854,7 @@ impl ReportSummary {
         {
             category.inconsistent_headers.insert(rule.to_owned());
         }
-        if advisory
-            || !matches!(status, "fail" | "warn")
-            || row["overridden"]["priority"] == "ignore"
-        {
-            return;
-        }
-        let scored_fix = row["weight"] != 0
-            && row["scoringRole"]
-                .as_str()
-                .is_none_or(|role| role == "measured");
-        let repair = match row["scoringRole"].as_str() {
-            Some("measured") => true,
-            Some("diagnostic") => actionable_diagnostic(row, rule),
-            None => scored_fix,
-            _ => false,
-        };
+        let (scored_fix, repair) = repair_roles(row);
         if !scored_fix && !repair {
             return;
         }
