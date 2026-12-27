@@ -1,14 +1,14 @@
 # Sonjoo SEO Audit Roadmap
 
-The roadmap lists **19 issues in 7 execution groups**. Level 4 is complete. Of the 13 issues listed in Level 5, **12 remain open**. Group 60 is complete.
+The roadmap lists **16 issues in 6 execution groups**. Level 4 is complete. Of the 10 issues listed in Level 5, **9 remain open**. Group 60 is complete.
 
 ## Roadmap overview
 
 | Level | Complexity | Groups | Issues | Points | Share of points | pain score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| [4](#level-4) | Complex | 3 | 6 | 42 | 34.71% | 6.7/10 |
-| [5](#level-5) | Very complex | 4 | 13 | 79 | 65.29% | 7.2/10 |
-| **Total** | | **7** | **19** | **121** | **100%** | **7.1/10** |
+| [4](#level-4) | Complex | 3 | 6 | 42 | 39.62% | 6.7/10 |
+| [5](#level-5) | Very complex | 3 | 10 | 64 | 60.38% | 7.8/10 |
+| **Total** | | **6** | **16** | **106** | **100%** | **7.4/10** |
 
 ## How to use this roadmap
 
@@ -52,7 +52,7 @@ Agree on stable repair references and effort bands. Checks for counts and refere
 
 ## Level 5
 
-**Very complex · 4 groups · 13 issues · 79 points**
+**Very complex · 3 groups · 10 issues · 64 points**
 
 Group 33 carries a compatibility risk across direct JSON exports and downloads of saved audits. Measure duplication on a reproducible crawl first. If the export changes, compare size and evidence coverage on the same crawl, verify that each finding still maps to its URLs and check that large reports still stream within the memory budget.
 
@@ -62,16 +62,6 @@ For Group 60 performance comparisons, establish a reproducible baseline, keep Ja
 | ---: | --- | --- | ---: | ---: |
 | 33 | [#191](https://github.com/sajaddp/sonjoo-seo-audit/issues/191) | Measure redundant data in full JSON exports and reduce confirmed duplication while preserving detailed evidence. | 5 | 6/10 |
 | 60 | [#152](https://github.com/sajaddp/sonjoo-seo-audit/issues/152) | Improve audit throughput through hardware-aware processing and pipeline optimization while preserving coverage and bounded memory. | 21 | 9/10 |
-
-### Group 61 — Verified CLI updates (15 points)
-
-This group is on hold until the CLI can verify release metadata. Once verification is available, the update command and notifier can proceed in parallel. The doctor command also needs the explicit refresh path from the update command.
-
-| Step | Issue | Scope | Points | pain score |
-| ---: | --- | --- | ---: | ---: |
-| 1 | [#218](https://github.com/sajaddp/sonjoo-seo-audit/issues/218) | Implement `sonjoo self update` and `--check` with verified downloads and safe replacement for supported installations. | 8 | 7/10 |
-| 1 | [#219](https://github.com/sajaddp/sonjoo-seo-audit/issues/219) | Notify interactive CLI users of available updates at most once a day using a verified cache. | 5 | 5/10 |
-| 2 | [#221](https://github.com/sajaddp/sonjoo-seo-audit/issues/221) | Show the installed version and latest verified release in `sonjoo self doctor`. Keep it read-only and direct users to `self update --check` for a fresh check. | 2 | 4/10 |
 
 ### Group 62 — Search Console query and landing-page analysis (38 points)
 
