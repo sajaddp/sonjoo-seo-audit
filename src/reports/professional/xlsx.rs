@@ -772,6 +772,7 @@ fn page_column(key: &str) -> (&str, u16) {
         "depth" => ("Crawl depth", 15),
         "inlinkCount" => ("Inlinks", 14),
         "orphanCandidate" => ("Orphan candidate", 20),
+        "linkCoverage" => ("Link coverage", 20),
         "measurement" => ("Measurement", 22),
         "title" => ("Title", 37),
         "metaDescription" => ("Meta description", 52),

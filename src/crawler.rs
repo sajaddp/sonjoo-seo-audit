@@ -56,6 +56,7 @@ pub struct CrawlOptions {
     pub sitemap_only: bool,
     pub resume: Option<Value>,
     pub seed_urls: Vec<String>,
+    pub landing_pages: std::collections::BTreeMap<String, Vec<String>>,
 }
 impl Default for CrawlOptions {
     fn default() -> Self {
@@ -79,6 +80,7 @@ impl Default for CrawlOptions {
             sitemap_only: false,
             resume: None,
             seed_urls: vec![],
+            landing_pages: Default::default(),
         }
     }
 }
@@ -789,7 +791,7 @@ fn stopped(cancel: &AtomicBool) -> Result<()> {
     }
     Ok(())
 }
-fn eligible_resource(input: &str, hostname: &str) -> bool {
+pub(crate) fn eligible_resource(input: &str, hostname: &str) -> bool {
     Url::parse(input).is_ok_and(|url| {
         matches!(url.scheme(), "http" | "https")
             && url.username().is_empty()
@@ -939,6 +941,18 @@ impl Discovery<'_, '_> {
             self.index.source_from(&normalized, "link", Some(from))?;
             if !nofollow && self.filter.should_crawl(&normalized) && self.permitted(&normalized) {
                 self.enqueue(normalized, depth)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn landing_pages(&mut self, options: &CrawlOptions) -> Result<()> {
+        for (url, sources) in &options.landing_pages {
+            if let Some(source) = sources.first()
+                && !self.discover_extra(url, source, None, 0, false)?
+            {
+                self.index
+                    .extra(&self.filter.normalize_url(url), Some("filtered"))?;
             }
         }
         Ok(())
@@ -1518,6 +1532,11 @@ fn crawl_internal(
         "Invalid sitemap scope"
     );
     let linked = !list && !sitemap_only;
+    anyhow::ensure!(
+        options.landing_pages.is_empty()
+            || (linked && options.respect_robots && fetcher.simulated_robots.is_none()),
+        "Landing pages require a linked crawl with live robots checks"
+    );
     let max_depth = match options.resume.as_ref().filter(|_| !list) {
         Some(snapshot) => {
             let saved = snapshot["maxDepth"].as_u64().map(|n| n as usize);
@@ -1669,8 +1688,11 @@ fn crawl_internal(
         index.restore_discovery(snapshot)?;
     }
     let mut pages = vec![];
-    let mut measured_discovery = (discover_sitemaps || discover_javascript || max_depth.is_some())
-        .then(MeasuredDiscovery::default);
+    let mut measured_discovery = (discover_sitemaps
+        || discover_javascript
+        || !options.landing_pages.is_empty()
+        || max_depth.is_some())
+    .then(MeasuredDiscovery::default);
     let mut hosts = HashMap::new();
     let mut host_order = vec![];
     let mut restore_record = |record: Value| {
@@ -1797,6 +1819,12 @@ fn crawl_internal(
 
         index.source(&entry, "entry")?;
     }
+    for (url, sources) in &options.landing_pages {
+        let key = filter.normalize_url(url);
+        for source in sources {
+            index.source(&key, source)?;
+        }
+    }
     let previous_sitemap_urls = sitemap::Rows::new()?;
     let mut retained = crate::resource::OwnedDocument::new(admission.clone());
     let mut early_sitemap = if discover_sitemaps {
@@ -1829,6 +1857,9 @@ fn crawl_internal(
             use_html_base: discover_javascript,
             blocked_sample: &blocked_sample,
         };
+        if context.url.as_str() == entry && (200..300).contains(&context.status) {
+            discovery.landing_pages(options)?;
+        }
         discovery.discover(context)?;
         // Recreate the same source order as the initial crawl, before later pages add links.
         if context.url.as_str() == entry && (200..300).contains(&context.status) {
@@ -2670,6 +2701,9 @@ fn crawl_internal(
                                     use_html_base: discover_javascript,
                                     blocked_sample: &blocked_sample,
                                 };
+                                if url == entry && (200..300).contains(&context.status) {
+                                    discovery.landing_pages(options)?;
+                                }
                                 discovery.discover(&context)?;
                                 if discover_sitemaps
                                     && url == entry
@@ -2953,6 +2987,8 @@ fn crawl_internal(
         let mut totals = DiscoveryCoverage::default();
         let mut from_sitemap = DiscoveryCoverage::default();
         let mut from_javascript = DiscoveryCoverage::default();
+        let mut from_gsc = DiscoveryCoverage::default();
+        let mut from_ga4 = DiscoveryCoverage::default();
         let mut depth_limited = 0usize;
         index.visit_extra(|url, skip, was_measured| {
             let skip = if skip == Some("nofollow") && queue.was_visited(url)? {
@@ -2986,6 +3022,8 @@ fn crawl_internal(
                     match kind {
                         "sitemap" => from_sitemap.record(was_measured),
                         "javascript" => from_javascript.record(was_measured),
+                        "gsc" => from_gsc.record(was_measured),
+                        "ga4" => from_ga4.record(was_measured),
                         _ => {}
                     }
                 }
@@ -2997,6 +3035,10 @@ fn crawl_internal(
             coverage["depthLimited"] = json!(depth_limited);
         }
         coverage["bySource"] = json!({"sitemap":from_sitemap,"javascript":from_javascript});
+        if !options.landing_pages.is_empty() {
+            coverage["bySource"]["gsc"] = json!(from_gsc);
+            coverage["bySource"]["ga4"] = json!(from_ga4);
+        }
         coverage["sitemap"] = json!({"enabled":discover_sitemaps,
             "complete":discover_sitemaps && inventory.complete,
             "documentsAttempted":inventory.documents_attempted.unwrap_or(0),

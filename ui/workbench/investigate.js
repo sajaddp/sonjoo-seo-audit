@@ -2,7 +2,7 @@ import { promptReview } from './prompts.js';
 import { isolateLtr, t } from './locale.js';
 import { performancePanel } from './performance.js';
 import { redirectPanel } from './redirects.js';
-import { analyticsPanel, backlinkLookup, disavowEditor } from './enrichment.js';
+import { analyticsPanel, backlinkLookup, disavowEditor, landingPageCrawl } from './enrichment.js';
 import { compareSites } from './history-metrics.js';
 import { distributions } from './distributions.js';
 import { api, statusClasses, indexabilityNames, savedSegments, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
@@ -10,6 +10,8 @@ import { createInventoryTable, inventoryKeys } from './inventory.js';
 
 const discoveryNames = {
   entry: 'Starting URL',
+  gsc: 'Search Console',
+  ga4: 'GA4',
   link: 'Internal link',
   sitemap: t('Sitemap'),
   javascript: 'JavaScript link',
@@ -738,6 +740,7 @@ export function renderInventory(host, context) {
     utilities.append(disclosure(t('Performance, GA4 and local files'), [
       performancePanel(context, () => applied, inventoryUrl),
       analyticsPanel(endpoint, () => applied, inventoryUrl),
+      disclosure(t('Find orphan pages'), () => landingPageCrawl(context), { id: 'landing-pages' }),
       disclosure(t('URL evidence · Local files'), () => localEvidence(context.base, () => applied), { id: 'crawl-evidence' }),
     ]));
   }
@@ -1070,6 +1073,7 @@ export function renderInventory(host, context) {
         dimensions.hidden = false;
         const discovery = coverage?.discovery;
         const enabledSources = ['sitemap', 'javascript'].filter((value) => discovery?.[value]?.enabled === true);
+        enabledSources.push(...['gsc', 'ga4'].filter(source => discovery?.bySource?.[source]?.eligible > 0));
         if (enabledSources.length) {
           const rows = [[t('Unique URLs'), discovery], ...enabledSources.map((value) => [discoveryNames[value], discovery.bySource?.[value]])];
           const notes = [];

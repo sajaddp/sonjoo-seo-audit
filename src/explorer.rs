@@ -780,12 +780,18 @@ pub(crate) fn capture_from_source(
             membership[state] = json!(membership[state].as_u64().unwrap() + 1);
             row["sitemapStatus"] = json!(state);
         }
-        let orphan = !opts.sitemap_only
+        let landing = rows(&row["sources"])
+            .iter()
+            .any(|source| matches!(source.as_str(), Some("gsc" | "ga4")));
+        let isolated = !opts.sitemap_only
+            && !excluded
             && row["indexability"] == "indexable"
-            && has_seed
+            && (has_seed || landing)
             && (url != entry || !opts.seed_urls.is_empty())
             && link_distance.is_none()
             && parents == 0;
+        let incomplete = isolated && opts.seed_urls.is_empty() && !complete_links;
+        let orphan = isolated && !incomplete;
         let relationship = if excluded {
             "excluded"
         } else if link_distance.is_some() {
@@ -797,7 +803,14 @@ pub(crate) fn capture_from_source(
         } else {
             "unknown"
         };
-        row["orphanCandidate"] = json!(orphan);
+        if landing || (has_seed && opts.seed_urls.is_empty() && !opts.sitemap_only) {
+            row["linkCoverage"] = json!(if complete_links { "complete" } else { "incomplete" });
+        }
+        row["orphanCandidate"] = if incomplete {
+            Value::Null
+        } else {
+            json!(orphan)
+        };
         row["crawlDepth"] = row["depth"].clone();
         row["linkDistance"] = json!(link_distance);
         row["reachability"] = json!(relationship);
@@ -1799,7 +1812,7 @@ const COLUMNS: [&str; 10] = [
     "orphanCandidate",
 ];
 
-const SEO_COLUMNS: [&str; 18] = [
+const SEO_COLUMNS: [&str; 19] = [
     "measurement",
     "title",
     "metaDescription",
@@ -1818,6 +1831,7 @@ const SEO_COLUMNS: [&str; 18] = [
     "cls",
     "inpMs",
     "error",
+    "linkCoverage",
 ];
 
 pub(crate) fn columns(comprehensive: bool) -> impl Iterator<Item = &'static str> {

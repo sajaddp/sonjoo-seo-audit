@@ -414,6 +414,39 @@ try {
   assert.equal(await organic.locator('tbody tr').count(), 50);
   await page.unroute('**/api/measurements');
   await analytics.click();
+  const landing = main.locator('#landing-pages');
+  await landing.locator('summary').click();
+  await page.route('**/api/audits/*/search-console', route => route.fulfill({ json: {
+    performance: { source: 'Search Console', rows: [
+      ['unmatched', '', '', '', '', alpha + '?utm_source=test#section'],
+      ['unmatched', '', '', '', '', 'https://other.example/'],
+    ] },
+  } }));
+  await page.evaluate(({ auditId, alpha }) => {
+    const { host, pathname } = new URL(alpha);
+    localStorage.setItem('sonjoo.ga4./api/audits/' + auditId + '/crawl', JSON.stringify({
+      property: '123', start: '2026-01-01', end: '2026-01-31',
+      data: { rows: [{ dimensionValues: [{ value: host }, { value: pathname }] }] },
+    }));
+  }, { auditId, alpha });
+  await landing.getByText('Preview landing pages').click();
+  await landing.getByText('Unique URLs: 1 · Excluded: 1').waitFor();
+  await landing.getByText('Search Console, GA4').waitFor();
+  const launch = landing.getByRole('button', { name: 'Start linked crawl' });
+  assert(await launch.isDisabled());
+  await landing.getByRole('checkbox', { name: alpha }).check();
+  assert(await launch.isEnabled());
+  await checkAccessibility('landing page preview');
+  await page.route('**/api/runs', route => route.fulfill({ status: 204 }));
+  const posted = page.waitForRequest(request => request.url() === base + '/api/runs' && request.method() === 'POST');
+  await launch.click();
+  const body = (await posted).postDataJSON();
+  assert.equal(body.sourceAuditId, auditId);
+  assert.deepEqual(body.landingPages, { [alpha]: ['gsc', 'ga4'] });
+  await page.unroute('**/api/runs');
+  await page.unroute('**/api/audits/*/search-console');
+  await page.evaluate(id => localStorage.removeItem('sonjoo.ga4./api/audits/' + id + '/crawl'), auditId);
+  await landing.locator('summary').click();
   const lab = main.locator('details').filter({ has: page.locator('summary').filter({hasText:'Performance lab and field data'}) }).last();
   await lab.locator('summary').first().click();
   await lab.getByText('Load filtered URLs').click();
@@ -653,6 +686,7 @@ try {
   }
   const comprehensive = await csv('Page inventory CSV');
   assert.match(comprehensive, /metaDescription/);
+  assert.match(comprehensive, /linkCoverage/);
   assert.match(comprehensive, /SKU-482 summer essentials/);
   assert(!comprehensive.includes(fixture('/noindex')));
   const legacy = await csv('URL rows CSV');

@@ -1,5 +1,5 @@
 import { t } from './locale.js';
-import { api, counted, el, table } from './core.js';
+import { api, counted, el, startAudit, table } from './core.js';
 import { download } from './tools.js';
 
 export const post = (body, signal) =>
@@ -49,6 +49,120 @@ export function matchLanding(urls, data) {
     };
   });
   return matches.concat(urls.filter((u) => !seen.has(key(u))).map((url) => ({ url, state: 'Missing' })));
+}
+
+async function landingCandidates(run, search, analytics) {
+  const { origin, host } = new URL(run.url);
+  const candidates = new Map();
+  let excluded = 0;
+  const inputs = [];
+  for (const [status, , , , , page] of search ?? []) {
+    if (status === 'matched' || status === 'unmatched') inputs.push([page, 'gsc']);
+  }
+  for (const row of analytics ?? []) {
+    const hostname = String(row?.dimensionValues?.[0]?.value ?? '');
+    const path = String(row?.dimensionValues?.[1]?.value ?? '');
+    if (hostname.toLowerCase() === host && path.startsWith('/')) inputs.push([origin + path, 'ga4']);
+    else excluded++;
+  }
+  for (let i = 0; i < inputs.length; i += 500) {
+    const batch = inputs.slice(i, i + 500);
+    const normalized = await api('/api/landing-pages/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...run, urls: batch.map(([url]) => url) }),
+    });
+    normalized.forEach((url, index) => {
+      if (!url) { excluded++; return; }
+      if (!candidates.has(url)) candidates.set(url, new Set());
+      candidates.get(url).add(batch[index][1]);
+    });
+  }
+  return { candidates, excluded };
+}
+
+export function landingPageCrawl({ base, result, audit, id }) {
+  const url = result.url ?? audit?.startUrl;
+  const scope = { url, sourceAuditId: id, crawl: true, staging: false };
+  const status = el('p', { role: 'status' });
+  const preview = el('div', { class: 'stack' });
+  const load = action(t('Preview landing pages'), async () => {
+    load.disabled = true;
+    preview.replaceChildren();
+    status.textContent = t('Loading…');
+    try {
+      const warnings = [];
+      let performance, ga;
+      try {
+        performance = (await api(base + '/search-console'))?.performance;
+      } catch (error) { warnings.push('Search Console: ' + error.message); }
+      try {
+        ga = JSON.parse(localStorage.getItem('sonjoo.ga4.' + base + '/crawl'));
+        if (ga && !Array.isArray(ga.data?.rows)) throw Error(t('No snapshot saved.'));
+      } catch (error) { ga = null; warnings.push('GA4: ' + error.message); }
+      for (const warning of warnings) preview.append(el('p', {}, warning));
+      const { candidates, excluded } = await landingCandidates(scope, performance?.rows, ga?.data?.rows);
+      const rows = [...candidates];
+      status.textContent = t('Unique URLs: {count} · Excluded: {excluded}', { count: rows.length, excluded });
+      if (!rows.length) return;
+      const selected = new Map();
+      let starting = false;
+      const list = el('div', { class: 'stack' });
+      const budget = el('input', { type: 'number', min: 1, required: true,
+        value: result.run?.maxPages ?? 50 });
+      const submit = el('button', { type: 'submit', class: 'primary', disabled: true }, t('Start linked crawl'));
+      const count = el('span', { role: 'status' });
+      const refresh = () => {
+        count.textContent = t('{count} selected', { count: selected.size });
+        submit.disabled = starting || selected.size === 0 || selected.size > 1000;
+      };
+      function draw(offset) {
+        const batch = rows.slice(offset, offset + 25);
+        const checks = batch.map(([address, sources]) => {
+          const check = el('input', { type: 'checkbox', checked: selected.has(address), 'aria-label': address });
+          check.onchange = () => {
+            if (check.checked) selected.set(address, [...sources]);
+            else selected.delete(address);
+            refresh();
+          };
+          return [check, el('bdi', {}, address), [...sources].map(s => s === 'gsc' ? 'Search Console' : 'GA4').join(', ')];
+        });
+        const grid = table([t('Select'), t('URL'), t('Source')], checks, { label: t('Landing pages') });
+        list.replaceChildren(grid, el('div', { class: 'row' },
+          action(t('Select this page'), () => {
+            for (const [check] of checks) { check.checked = true; check.onchange(); }
+          }),
+          offset > 0 && action(t('Previous'), () => draw(offset - 25)),
+          offset + batch.length < rows.length && action(t('Next'), () => draw(offset + 25))));
+        if (list.isConnected) grid.focus();
+      }
+      draw(0);
+      refresh();
+      const form = el('form', { class: 'stack' }, list, el('div', { class: 'row' },
+        field(t('Page budget'), budget), count, submit));
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        starting = load.disabled = submit.disabled = true;
+        try {
+          const run = await startAudit(JSON.stringify({ ...scope, save: true,
+            maxPages: budget.valueAsNumber, landingPages: Object.fromEntries(selected) }));
+          if (run) location.assign('/activity?' + new URLSearchParams({ run: run.runId, open: 'report' }));
+        } catch (error) {
+          status.textContent = error.message;
+        } finally { starting = load.disabled = false; refresh(); }
+      };
+      preview.append(performance && el('p', {}, performance.source),
+        ga && el('p', {}, 'GA4 · ' + ga.property + ' · ' + ga.start + ' – ' + ga.end),
+        el('p', {}, t('Choose up to 1,000 URLs. The new saved crawl shares one page budget across links, sitemaps and selected URLs.')), form);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally { load.disabled = false; }
+  });
+  return el('div', { class: 'stack' },
+    el('p', {}, t('Use Search Console data from this audit or save a GA4 snapshot above. Preview only reads local data.')),
+    el('bdi', {}, url),
+    el('p', {}, t('Uses this audit’s filters. For a different origin, audit its final URL first. Robots rules are checked during the crawl.')),
+    el('div', { class: 'row' }, load, status), preview);
 }
 
 function analytics(endpoint, selection, urlLink) {

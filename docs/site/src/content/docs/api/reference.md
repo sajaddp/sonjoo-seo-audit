@@ -56,6 +56,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/robots/compare` | [Compare two local robots.txt policies](#local-robotstxt-comparison) for a URL without fetching it. |
 | `POST` | `/api/project-notes` | Read a checklist with `domain` and an empty `url`, or a target with the page URL. To save, include the returned `revision` and `data` (up to 500 tasks or a 180-character phrase). A stale revision cannot overwrite a newer edit. |
 | `POST` | `/api/measurements` | Request optional measurements. Explicit actions only. See [measurement options](../evidence-and-exports/#optional-measurements). |
+| `POST` | `/api/landing-pages/preview` | Provide `url`, `sourceAuditId` and up to 500 `urls`. Returns normalized addresses in order, or `null` for excluded entries. No network requests. Robots checks run during the crawl. |
 | `POST` | `/api/markup` | Check required and recommended fields on one proposed Schema.org JSON-LD entity locally. |
 | `POST` | `/api/draft` | Analyze unsaved `text` locally with `language` set to `en`, `fa` or `und`. Returns word counts, phrase groups and applicable checks. |
 | `POST` | `/api/crux` | Send a public page `url` without its query or fragment and a `device` (`PHONE`, `DESKTOP` or `TABLET`) to Google using `SONJOO_CRUX_API_KEY`. Returns field data at p75 or `scope: no-data`. Only `fallback: true` permits a second lookup for the origin when page data is absent. |
@@ -93,6 +94,7 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | JSON field | Meaning and default |
 | --- | --- |
 | `url` | Absolute HTTP(S) URL without credentials, up to 2,048 bytes. Required unless using `urlList`. |
+| `landingPages` | Optional map of up to 1,000 same-origin URLs to source arrays, e.g. `{"https://example.org/page":["gsc","ga4"]}`. Linked crawls only. These URLs share the page budget and require robots checks. |
 | `urlList`, `listFormat` | Up to 1,000 input rows of URL list text with `listFormat: "text"` by default or `"csv"`. Each seed must be an absolute HTTP(S) URL without credentials and at most 2,048 bytes. List mode enables crawl and uses the valid, distinct seeds as its page budget. |
 | `crawl` | Browse linked pages. Defaults to `false`. |
 | `sitemapOnly` | With `crawl: true`, use `url` as a sitemap or sitemap index. Omit `urlList`, `maxDepth` and `discoverSitemaps`. |

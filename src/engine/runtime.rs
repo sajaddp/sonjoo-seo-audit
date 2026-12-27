@@ -395,10 +395,12 @@ fn collect_pages_impl(
             concurrency: opts.concurrency,
             timeout_ms: opts.timeout,
             filter,
-            respect_robots: !opts.staging
-                && config["crawler"]["respect_robots"]
-                    .as_bool()
-                    .unwrap_or(true),
+            landing_pages: opts.landing_pages.clone(),
+            respect_robots: !opts.landing_pages.is_empty()
+                || !opts.staging
+                    && config["crawler"]["respect_robots"]
+                        .as_bool()
+                        .unwrap_or(true),
             delay_ms: number(config, "crawler", "delay_ms", 100.) as u64,
             per_host_delay_ms: number(config, "crawler", "per_host_delay_ms", 200.) as u64,
             per_host_concurrency: config["crawler"]["per_host_concurrency"]
@@ -1109,6 +1111,7 @@ fn analyze_contexts_with_rows(
     if opts.crawl && !stored_analysis {
         let mut last_inventory = crate::sitemap::LastInventory::default();
         let mut missing_url = false;
+        let mut server_error = false;
         let mut site = crate::peers::Peers::new()?;
         let filters = crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
         let rendered_discovery = crawl_report["discovery"]["javascript"]["enabled"] == true;
@@ -1148,6 +1151,7 @@ fn analyze_contexts_with_rows(
                 }
                 Ok(row)
             })??;
+            server_error |= row["statusCode"].as_u64().is_some_and(|s| s >= 500);
             site.append(&row, &filters)?;
         }
         for index in 0..pages.len() {
@@ -1192,6 +1196,7 @@ fn analyze_contexts_with_rows(
             let mut first = site.get(0)?;
             first["linkedGraphIncomplete"] = json!(
                 list_mode
+                    || server_error
                     || !filters.include.is_empty()
                     || !filters.exclude.is_empty()
                     || failures > 0

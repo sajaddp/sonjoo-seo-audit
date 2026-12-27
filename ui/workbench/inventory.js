@@ -264,6 +264,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
     }
     if (key === 'status') return renderStatus(row);
     if (key === 'indexability') return el('div', {}, renderIndexability(row),
+      row.orphanCandidate === null && el('small', {}, t('Incomplete link coverage')),
       row.orphanCandidate && el('small', { class: 'investigation-orphan' }, t('Orphan candidate')));
     if (key === 'sources') return preview(sourceLabel(row) || null);
     if (key === 'measurement') return preview(measurementLabel?.(value) || value);

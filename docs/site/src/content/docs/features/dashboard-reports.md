@@ -183,6 +183,12 @@ Sonjoo compares up to 1,000 landing rows ordered by sessions with up to 1,000 fi
 
 **Save snapshot in this browser** keeps the response locally. **Read saved snapshot** matches it against the current selection. **Forget snapshot** removes it. These observations do not change the audit score.
 
+### Find orphan pages
+
+Open **Pages → Performance, GA4 and local files → Find orphan pages**. Preview the saved Search Console results and GA4 snapshot, select same-origin URLs and set a page budget. Preview does not contact Google. **Start linked crawl** starts a new saved audit and applies robots rules and crawl exclusions.
+
+Filter the new inventory by discovery source. A landing URL can have both sources. Neither source counts as an incoming link. Check fetch status and inlinks in the inventory or export. An indexable landing page with no observed links is only an orphan candidate when link coverage is complete.
+
 ### Compare social meta tags
 
 Open **Pages → Social meta tags** on a crawl. Filter by platform or tag status. Select a URL to inspect its evidence, or choose **Download all matching tags CSV** for the full filtered selection across pages.

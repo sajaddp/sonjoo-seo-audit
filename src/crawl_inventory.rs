@@ -252,6 +252,8 @@ impl Inventory {
                 Some(
                     "entry"
                         | "import"
+                        | "gsc"
+                        | "ga4"
                         | "link"
                         | "javascript"
                         | "canonical"

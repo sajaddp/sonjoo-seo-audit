@@ -3166,6 +3166,83 @@ fn high_page_budget_is_exact_and_variants_need_corroboration() {
 }
 
 #[test]
+fn landing_pages_are_seeds_without_inventing_links() {
+    use sonjoo::{config, engine};
+    let fail = Arc::new(AtomicBool::new(false));
+    let unavailable = fail.clone();
+    let site = Server::new(move |r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked"),
+        "/" => Response::html("<title>Start</title><a href='/parent'>Parent</a>"),
+        "/parent" if unavailable.load(Ordering::Relaxed) => Response::new(500, "unavailable"),
+        "/parent" => Response::html("<title>Parent</title><a href='/later'>Later</a>"),
+        "/alone" | "/later" => Response::html("<title>Landing</title>"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"delay_ms":0,"per_host_delay_ms":0},
+            "rules":{"enable":["core-title-present"]}}),
+    );
+    let audit = |max_pages| {
+        engine::audit_configured(
+            &engine::AuditOptions {
+                url: site.url("/"),
+                crawl: true,
+                measure_cwv: false,
+                discover_sitemaps: Some(false),
+                concurrency: 1,
+                max_pages,
+                landing_pages: [
+                    (site.url("/alone"), vec!["ga4".into(), "gsc".into()]),
+                    (site.url("/later"), vec!["gsc".into()]),
+                    (site.url("/blocked"), vec!["ga4".into()]),
+                ]
+                .into(),
+                ..Default::default()
+            },
+            &config,
+            Arc::default(),
+            |_| {},
+        )
+        .unwrap()
+    };
+    let report = audit(10);
+    let rows = report["extras"]["crawlIndex"]["rows"].as_array().unwrap();
+    let row = |path| rows.iter().find(|r| r["url"] == site.url(path)).unwrap();
+    let sources = &report["coverage"]["discovery"]["bySource"];
+    assert_eq!(sources["ga4"]["eligible"], 1);
+    assert_eq!(sources["gsc"]["measured"], 2);
+    assert_eq!(site.count("/alone"), 1);
+    assert_eq!(site.count("/blocked"), 0);
+    assert_eq!(row("/alone")["sources"], serde_json::json!(["ga4", "gsc"]));
+    assert_eq!(row("/alone")["inlinkCount"], 0);
+    assert_eq!(row("/alone")["orphanCandidate"], true);
+    assert_eq!(row("/later")["inlinkCount"], 1);
+    assert_eq!(row("/later")["orphanCandidate"], false);
+    assert_eq!(row("/blocked")["orphanCandidate"], false);
+    assert_eq!(row("/alone")["linkCoverage"], "complete");
+    for limit in [2, 10] {
+        fail.store(limit == 10, Ordering::Relaxed);
+        let limited = audit(limit);
+        let rows = limited["extras"]["crawlIndex"]["rows"].as_array().unwrap();
+        assert!(rows.iter().all(|r| r["orphanCandidate"] != true));
+        let alone = rows.iter().find(|r| r["url"] == site.url("/alone")).unwrap();
+        assert_eq!(alone["linkCoverage"], "incomplete");
+        assert!(alone["orphanCandidate"].is_null());
+    }
+    assert!(
+        engine::AuditOptions {
+            url: site.url("/"),
+            crawl: true,
+            landing_pages: [("https://other.example/".into(), vec!["ga4".into()])].into(),
+            ..Default::default()
+        }
+        .validate()
+        .is_err()
+    );
+}
+
+#[test]
 fn explicit_sitemap_limits_collection_and_keeps_unmeasured_members_unknown() {
     use sonjoo::{config, engine};
     let site = Server::new(|r| {

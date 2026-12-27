@@ -287,6 +287,7 @@ fn frozen_options(url: String, profile: &Value) -> Result<AuditOptions> {
     if profile["effectiveOptions"].is_object() {
         let mut saved: AuditOptions = serde_json::from_value(profile["effectiveOptions"].clone())?;
         if saved.crawl && saved.seed_urls.is_empty() {
+            saved.landing_pages.clear();
             saved.url = options.url;
             saved.save = true;
             saved

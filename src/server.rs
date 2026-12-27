@@ -548,6 +548,7 @@ fn routes() -> Value {
      {"method":"POST","path":"/api/crux","purpose":"Request optional field observations from Google CrUX"},
      {"method":"POST","path":"/api/draft","purpose":"Analyze unsaved draft text locally"},
      {"method":"POST","path":"/api/measurements","purpose":"Request optional external or local measurements"},
+     {"method":"POST","path":"/api/landing-pages/preview","purpose":"Normalize landing URLs with the saved crawl filters without fetching them"},
      {"method":"POST","path":"/api/markup","purpose":"Validate proposed JSON-LD"},
      {"method":"POST","path":"/api/logs","purpose":"Import access logs, manage log projects or inspect crawler activity"},
      {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
@@ -3388,6 +3389,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Err(_) => option_error("Could not access project notes."),
             };
         }
+        if path == "/api/landing-pages/preview" {
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Expected a JSON request.");
+            };
+            return landing_preview(&app.store, &input);
+        }
         if path == "/api/markup" {
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
                 return option_error("Invalid JSON-LD.");
@@ -3736,6 +3743,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
+            if !job.options.landing_pages.is_empty()
+                && job.config["crawler"]["robots_simulation"].is_object()
+            {
+                return option_error("Choose a saved audit without a robots.txt simulation.");
+            }
             if let Some(input) = search_console {
                 use search_console::{Input, Snapshot};
                 let Ok(input) = serde_json::from_value::<Input>(input) else {
