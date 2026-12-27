@@ -2,7 +2,11 @@
 use super::{group4::language_tag, not_measured, pass, warn};
 use crate::context::Context;
 use serde_json::{Value, json};
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 const ID: &str = "i18n-content-language";
@@ -37,6 +41,16 @@ pub(super) fn fold_arabic(word: &str) -> Cow<'_, str> {
 }
 
 fn detect(sample: &str) -> (usize, Option<&'static str>) {
+    // Keep each marker's original bit position for the distinct-word threshold.
+    static POSITIONS: LazyLock<[HashMap<&str, usize>; 3]> = LazyLock::new(|| {
+        MARKERS.map(|(_, words)| {
+            words
+                .split_ascii_whitespace()
+                .enumerate()
+                .map(|(i, w)| (w, i))
+                .collect()
+        })
+    });
     let mut hits = [0; 3];
     let mut distinct = [0u64; 3];
     let mut words = 0;
@@ -57,11 +71,13 @@ fn detect(sample: &str) -> (usize, Option<&'static str>) {
         words += 1;
         let word = word.to_ascii_lowercase();
         let folded = fold_arabic(&word);
-        for (i, (_, markers)) in MARKERS.iter().enumerate() {
-            if let Some(index) = markers
-                .split(' ')
-                .position(|m| m == if i == 1 { folded.as_ref() } else { &word })
-            {
+        for (i, markers) in POSITIONS.iter().enumerate() {
+            let key = if i == 1 {
+                folded.as_ref()
+            } else {
+                word.as_str()
+            };
+            if let Some(&index) = markers.get(key) {
                 hits[i] += 1;
                 distinct[i] |= 1 << index;
             }
@@ -164,7 +180,9 @@ pub(super) fn persian_page(ctx: &Context) -> bool {
 
 pub(super) fn persian_stop_word(word: &str) -> bool {
     const STOP: &str = "و یا به از برای در با تا بر را که این آن هم یک اگر اما نیز چون خود شما ما آنها است بود شد شده شود میشود هستند باشد دارد چه چگونه چرا درباره بین همه";
-    STOP.split_ascii_whitespace().any(|w| w == word)
+    static WORDS: LazyLock<HashSet<&str>> =
+        LazyLock::new(|| STOP.split_ascii_whitespace().collect());
+    WORDS.contains(word)
 }
 
 pub(super) fn persian_text(text: &str) -> bool {
@@ -172,4 +190,19 @@ pub(super) fn persian_text(text: &str) -> bool {
         && super::compiled_regex(r"\p{Arabic}").is_match(text)
         && !super::compiled_regex(r"[\p{L}&&\P{Arabic}]").is_match(text)
         && detect(text).1 != Some("ar")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_markers_require_distinct_words_and_keep_script_specific_forms() {
+        for (code, markers) in MARKERS {
+            assert_eq!(detect(&[markers; 3].join(" ")).1, Some(code));
+        }
+        assert_eq!(detect(&"برای برای برای ".repeat(20)).1, None);
+        assert!(persian_stop_word(&fold_arabic("يك")));
+        assert!(!persian_stop_word("کتاب"));
+    }
 }

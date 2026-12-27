@@ -626,6 +626,27 @@ JSON export. Check SQLite, re-export against direct output, page coverage,
 rule statuses by path, score, requests and unmeasured counts outside timing.
 Each export digest identifies one run, including its variable metadata.
 
+## Follow-up 2 · Persian content
+
+The language detector split three constant lists for every word, and
+keyword analysis split the stop-word list for each candidate. Index
+these fixed dictionaries once, preserving marker positions and spelling.
+This isolates repeated work without attributing the earlier noisy result
+to Arabic character folding.
+
+[Six pairs per input](evidence/issue-152-review-2-content.csv), using the
+follow-up 1 protocol, compare build 16 with build 17.
+
+| Repetitions | Before ms | After ms | Paired time change | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: |
+| 20 | 0.840 | 0.644 | −23.0% | 5/6 |
+| 200 | 5.132 | 4.298 | −15.9% | 6/6 |
+| 800 | 17.411 | 15.770 | −10.0% | 6/6 |
+
+Against [step 13 on the medium input](evidence/issue-152-review-2-baseline.csv),
+all eight pairs were faster (−13.6% paired, 4.960 vs 4.207 ms per call).
+Process CPU time rose 5.6% in that comparison. All 27 outputs matched.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
