@@ -41,14 +41,20 @@ const MAX_COMPRESSED_PAGE: usize = 64 * 1024 * 1024;
 
 /// Reserve before dispatch so interruption cannot renew a crawl's mobile allowance.
 pub(crate) struct MobileSlots {
-    remaining: std::sync::atomic::AtomicUsize,
+    used: std::sync::atomic::AtomicUsize,
+    limit: usize,
     journal: Option<std::sync::Mutex<Connection>>,
 }
 
 impl MobileSlots {
-    pub(crate) const LIMIT: usize = 25;
-
-    pub(crate) fn new(job: Option<&CrawlJournal>) -> Result<Self> {
+    pub(crate) fn new(
+        job: Option<&CrawlJournal>,
+        budget: crate::engine::MobileBudget,
+    ) -> Result<Self> {
+        let limit = match budget {
+            crate::engine::MobileBudget::Attempts(n) => n.get() as usize,
+            crate::engine::MobileBudget::All => usize::MAX,
+        };
         let (used, journal) = if let Some(job) = job {
             // The coordinator owns its connection. Workers share this writer only
             // for the short reservation statement, never for a browser request.
@@ -66,16 +72,23 @@ impl MobileSlots {
             (0, None)
         };
         Ok(Self {
-            remaining: std::sync::atomic::AtomicUsize::new(Self::LIMIT.saturating_sub(used)),
+            used: std::sync::atomic::AtomicUsize::new(used),
+            limit,
             journal,
         })
+    }
+
+    pub(crate) fn attempts(&self) -> usize {
+        self.used.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub(crate) fn reserve(&self) -> Result<bool> {
         use std::sync::atomic::Ordering::Relaxed;
         if self
-            .remaining
-            .try_update(Relaxed, Relaxed, |left| left.checked_sub(1))
+            .used
+            .try_update(Relaxed, Relaxed, |used| {
+                (used < self.limit).then(|| used + 1)
+            })
             .is_err()
         {
             return Ok(false);
@@ -1055,15 +1068,21 @@ mod tests {
     fn mobile_slots_survive_interruption_and_concurrent_reservations() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let root = Some(directory.path());
-        let job = CrawlJournal::create(root, &AuditOptions::default(), &json!({}))?;
+        let options = AuditOptions {
+            mobile: true,
+            mobile_budget: "30".parse().unwrap(),
+            ..Default::default()
+        };
+        let job = CrawlJournal::create(root, &options, &json!({}))?;
         let id = job.id().to_owned();
-        let slots = MobileSlots::new(Some(&job))?;
-        for _ in 0..MobileSlots::LIMIT - 2 {
+        let slots = MobileSlots::new(Some(&job), options.mobile_budget)?;
+        for _ in 0..28 {
             assert!(slots.reserve()?);
         }
         drop((slots, job));
         let job = CrawlJournal::resume(root, &id)?;
-        let slots = MobileSlots::new(Some(&job))?;
+        let budget = job.profile()?.0.mobile_budget;
+        let slots = MobileSlots::new(Some(&job), budget)?;
         let granted = std::thread::scope(|scope| {
             let workers: Vec<_> = (0..8)
                 .map(|_| scope.spawn(|| slots.reserve().unwrap()))
@@ -1076,7 +1095,7 @@ mod tests {
         assert_eq!(granted, 2);
         drop((slots, job));
         let job = CrawlJournal::resume(root, &id)?;
-        assert!(!MobileSlots::new(Some(&job))?.reserve()?);
+        assert!(!MobileSlots::new(Some(&job), budget)?.reserve()?);
         Ok(())
     }
 

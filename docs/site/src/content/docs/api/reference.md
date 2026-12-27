@@ -106,7 +106,8 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `categories` | Array of category IDs. Omitting it or supplying an empty array selects all categories. |
 | `question` | Optional question of 1–500 characters for matching a passage on the entry page. |
 | `measureCwv` | Enable supported browser rendering and lab measurements. A website crawl also follows eligible links found through rendering. Defaults to `true`. Explicit `false` disables browser capture. |
-| `mobile`, `simulateInteraction` | Mobile emulation covers up to 25 pages per rendered crawl. Interaction simulation is single-page only. Both default to `false`. |
+| `mobile`, `simulateInteraction` | Mobile parity compares desktop and mobile renders. Interaction simulation is single-page only. Both default to `false`. |
+| `mobileBudget` | A positive integer (default `25`, maximum `4294967295`) or `"all"`. Applies to mobile-enabled crawls. See `coverage.mobile` for attempts, usable captures, failures and skipped pages. |
 | `captureMiB`, `warc` | Set a per-run budget of 1–256 MiB for [private captures](../../features/dashboard-reports/#keep-private-captures). Optionally add `warc: true`. Both are off by default. |
 | `save` | Save the report in history. Defaults to `true`. |
 | `staging` | Mark the run as a staging audit. Defaults to `false`. |

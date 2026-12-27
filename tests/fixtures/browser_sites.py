@@ -1,5 +1,5 @@
 """Deterministic sites for real Chromium capture and browser network isolation."""
-import argparse, base64, http.server, json, random, struct, time, zlib
+import argparse, base64, html, http.server, json, random, re, struct, time, zlib
 IMAGE=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7c0AAAAASUVORK5CYII=')
 
 def cover_png():
@@ -30,6 +30,28 @@ class Site(http.server.BaseHTTPRequestHandler):
         if self.path=='/browser':
             mobile='Mobile' if 'Mobile' in self.headers.get('User-Agent','') else 'Desktop'
             body=f'''<!doctype html><html lang="en"><head><title>Native Chromium SEO audit fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body data-post="" data-worker=""><h1>{mobile} fixture</h1><main id="app"></main><img src="/pixel.png" width="100" height="80"><button onclick="const end=performance.now()+90;while(performance.now()<end){{}};this.textContent='Clicked'">Measure interaction</button><script src="/script.js"></script><script>console.warn('fixture warning');setTimeout(()=>{{document.querySelector('#app').textContent='Rendered JavaScript content';}},50);</script></body></html>'''.encode()
+        elif re.fullmatch(r'/parity/[0-9]+', self.path):
+            page = int(self.path.rsplit('/', 1)[1])
+            mobile = 'Mobile' in self.headers.get('User-Agent', '')
+            if page == 3 and mobile:
+                status = 404
+            canonical = '/wrong' if mobile and page == 28 else self.path
+            # A chain puts the mismatch after attempt 25. The final fan-out races for slots.
+            targets = range(30, 41) if page == 29 else ([page + 1] if page < 29 else [])
+            links = ''.join(f'<a href="/parity/{n}">{n}</a>' for n in targets)
+            body = (f'<!doctype html><title>Page {page}</title><link rel="canonical" href="{canonical}">'
+                    f'<h1>Page {page}</h1>{links}').encode()
+        elif self.path == '/version':
+            ua = self.headers.get('User-Agent', '')
+            match = re.search(r'Chrome/(\d+)\.', ua)
+            variant = 'mobile-' + match[1] if match else 'desktop'
+            body = (f'<body data-agent="{html.escape(ua)}"><h1>{variant}</h1>'
+                    '<script src="/version.js"></script></body>').encode()
+        elif self.path == '/version.js':
+            content_type = 'application/javascript'
+            ua = json.dumps(self.headers.get('User-Agent', ''))
+            body = (f'document.body.dataset.resource = {ua};'
+                    'document.body.dataset.script = navigator.userAgent;').encode()
         elif self.path=='/lcp-cover':
             body=b'<!doctype html><html lang="en"><head><title>Article with a cover</title></head><body><header><img src="/author-avatar.svg" width="42" height="42" loading="lazy" alt="Author"></header><main><h1>A headline</h1><img src="/article-cover.png" width="750" height="480" fetchpriority="high" alt="Article cover"></main></body></html>'
         elif self.path=='/author-avatar.svg':

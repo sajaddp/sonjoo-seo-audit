@@ -488,7 +488,7 @@ export function renderUrlDetail(host, payload, options = {}) {
       ['Robots directives', Array.isArray(row.robotsDirectives) ? row.robotsDirectives.join(', ') || 'None observed' : null],
       ...(coverage?.mobilePageLimit ? [[t('Mobile layout'), row.mobileLayout ?
         'Viewport ' + row.mobileLayout.viewportWidth + ' px · document ' + row.mobileLayout.documentWidth + ' px' :
-        'Unmeasured (up to ' + coverage.mobilePageLimit + ' pages)']] : []),
+        t('Not measured')]] : []),
       ['Rendered HTML', row.rendered ? 'Captured' : browserState === 'unmeasured' ? 'Unmeasured' : null],
     ], 'url-detail-facts-bordered')),
     disclosure(t('Headings'), () => headingEvidence(row, evidence?.headings ?? { state: markupState }), { size: evidence?.headings?.total }),

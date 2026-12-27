@@ -155,7 +155,13 @@ fn settings(profile: &Value, entry: String, source_mode: Option<&str>) -> Result
         concurrency: profile["concurrency"].as_f64().unwrap_or(3.).ceil() as usize,
         timeout: profile["timeout"].as_f64().unwrap_or(30_000.) as u64,
         measure_cwv: profile["measureCwv"] == true,
-        mobile: profile["mobile"] == true && !crawl,
+        mobile: profile["mobile"] == true,
+        mobile_budget: profile
+            .get("mobileBudget")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default(),
         simulate_interaction: profile["simulateInteraction"] == true && !crawl,
         refresh: true,
         staging: profile["staging"] == true,

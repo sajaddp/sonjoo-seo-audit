@@ -134,7 +134,7 @@ function rerunLink({ base, result, audit, retained }) {
   const run = { ...audit?.run, ...result.run };
   const query = new URLSearchParams({ url: result.url ?? audit?.startUrl ?? '', save: String(run.save ?? !retained) });
   if (!retained && audit?.auditId && audit.run?.effectiveOptions) query.set('fromAudit', audit.auditId);
-  for (const key of ['crawl', 'discoverSitemaps', 'maxPages', 'maxDepth', 'concurrency', 'timeout', 'maxDuration', 'mobile', 'simulateInteraction', 'question']) {
+  for (const key of ['crawl', 'discoverSitemaps', 'maxPages', 'maxDepth', 'concurrency', 'timeout', 'maxDuration', 'mobile', 'mobileBudget', 'simulateInteraction', 'question']) {
     if (run[key] != null) query.set(key, run[key]);
   }
   if (run.discoverJavascript === true || typeof run.measureCwv === 'boolean') {
@@ -775,6 +775,12 @@ function reportSummary(host, context, entries, fixes) {
     if (links.childElementCount) details.append(links);
     overview.append(details);
   }
+  const mobile = result.coverage?.mobile;
+  if (mobile?.enabled) {
+    overview.append(el('p', { class: 'report-snapshot-note' },
+      t('Mobile: {eligible} eligible pages · {attempted} attempts · {usable} usable · {failed} failed · {skipped} skipped', mobile),
+      mobile.skipped > 0 && ' ' + t('(limit: {budget}, deadline: {deadline}, unavailable: {unavailable})', mobile.skippedByReason)));
+  }
   const browser = result.coverage?.browser;
   if (browser?.notice) {
     overview.append(el('p', { class: 'report-snapshot-note' }, browser.notice,
@@ -887,6 +893,7 @@ function reportSummary(host, context, entries, fixes) {
     ['Blocked resource types', rendering?.blockedResourceTypes?.join(', ')],
     ['Sitemap discovery', run.discoverSitemaps ? t('Enabled') : null],
     ['JavaScript URL discovery', run.discoverJavascript ? t('Enabled') : null],
+    [t('Mobile attempts'), run.mobile && run.crawl ? (run.mobileBudget === 'all' ? t('All eligible pages') : run.mobileBudget ?? 25) : null],
     [t('Mobile parity'), run.mobile ? t('Enabled') : null], ['Interaction simulation', run.simulateInteraction ? t('Enabled') : null],
     ['Staging mode', run.staging ? t('Enabled') : null], ['Categories', categories],
   ], 'report-small-facts');

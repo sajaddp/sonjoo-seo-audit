@@ -479,8 +479,29 @@ fn severity(status: &str) -> u8 {
         _ => 3,
     }
 }
-fn browser_notice(result: &Value) -> Option<&str> {
-    result["coverage"]["browser"]["notice"].as_str()
+fn browser_notice(result: &Value) -> Option<String> {
+    let coverage = &result["coverage"];
+    let desktop = coverage["browser"]["notice"].as_str();
+    let mobile = &coverage["mobile"];
+    if mobile["enabled"] != true {
+        return desktop.map(str::to_owned);
+    }
+    let reasons = &mobile["skippedByReason"];
+    let message = format!(
+        "Mobile: {} eligible pages, {} attempts, {} usable, {} failed, {} skipped (budget: {}, deadline: {}, unavailable: {}).",
+        mobile["eligible"],
+        mobile["attempted"],
+        mobile["usable"],
+        mobile["failed"],
+        mobile["skipped"],
+        reasons["budget"],
+        reasons["deadline"],
+        reasons["unavailable"]
+    );
+    Some(match desktop {
+        Some(notice) => format!("{notice} {message}"),
+        None => message,
+    })
 }
 
 fn coverage(result: &Value) -> Option<String> {
@@ -824,7 +845,7 @@ fn write_markdown(
     lines.extend([String::new(), "## Overall Score".into(), String::new()]);
     if let Some(notice) = browser_notice(result) {
         lines.extend([
-            format!("**Browser coverage** — {}", markdown(notice)),
+            format!("**Browser coverage** — {}", markdown(&notice)),
             String::new(),
         ]);
     }

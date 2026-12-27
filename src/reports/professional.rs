@@ -382,6 +382,7 @@ fn coverage(source: &Value) -> Value {
             "rateLimited",
             "detail",
             "sitemapComplete",
+            "mobile",
         ],
     );
     if source["browser"].is_object() {

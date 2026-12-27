@@ -229,7 +229,7 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
         write!(
             out,
             "<p><strong>Browser coverage</strong> — {}</p>",
-            xml(notice)
+            xml(&notice)
         )?;
     }
     if let Some(version) = scoring_version(result) {

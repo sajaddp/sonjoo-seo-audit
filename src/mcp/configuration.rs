@@ -17,6 +17,7 @@ pub(super) fn schemas(tools: &mut [Value]) {
     let props = &mut run["properties"];
     let options = object(json!({
         "crawl":flag,"discoverSitemaps":flag,"measureCwv":flag,"mobile":flag,
+        "mobileBudget":{"oneOf":[range(1,u32::MAX.into()),{"const":"all"}],"description":"With mobile enabled, attempt up to N pages (default 25) or all eligible pages."},
         "simulateInteraction":flag,"refresh":flag,"save":flag,"ignoreCrawlDelay":flag,
         "concurrency":range(1,20),"timeout":range(1000,120000),"maxDuration":range(10,3600),
         "maxPages":props["maxPages"],"maxDepth":props["maxDepth"],"categories":strings,

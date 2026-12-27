@@ -24,10 +24,26 @@ use std::{
 };
 use tungstenite::{HandshakeError, WebSocket, protocol::Message};
 const DEFAULT_UA: &str = crate::AUDIT_USER_AGENT;
-const MOBILE_UA: &str = concat!(
-    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 Sonjoo/",
-    env!("CARGO_PKG_VERSION")
-);
+pub(crate) const MOBILE_VERSION_ERROR: &str =
+    "Mobile parity not measured - Browser.getVersion did not provide a valid Chromium version";
+
+fn chromium_major(product: &Value) -> Result<u32> {
+    let invalid = || anyhow!(MOBILE_VERSION_ERROR);
+    let (name, version) = product
+        .as_str()
+        .and_then(|s| s.split_once('/'))
+        .ok_or_else(invalid)?;
+    let mut parts = version.split('.');
+    let major = parts.next().unwrap_or_default();
+    if !matches!(name, "Chrome" | "HeadlessChrome")
+        || !major.bytes().all(|b| b.is_ascii_digit())
+        || parts.any(|part| part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(invalid());
+    }
+    major.parse().ok().filter(|n| *n > 0).ok_or_else(invalid)
+}
+
 #[derive(Clone, Debug)]
 pub struct BrowserOptions {
     pub timeout_ms: u64,
@@ -1703,6 +1719,7 @@ pub(crate) struct RenderContext<'a> {
     pub memory: &'a mut CaptureMemory,
     pub activity: &'a mut dyn FnMut(&str),
     pub on_settle: &'a dyn Fn(),
+    pub mobile_slots: Option<&'a crate::crawl_store::MobileSlots>,
 }
 
 /// A shared browser with independent disposable contexts and CDP connections.
@@ -1743,6 +1760,7 @@ impl BrowserSession {
                 memory: &mut CaptureMemory::standalone()?,
                 activity: &mut |_| {},
                 on_settle: &|| {},
+                mobile_slots: None,
             },
         )
     }
@@ -1766,7 +1784,21 @@ impl BrowserSession {
             cancel.clone(),
             false,
         )?;
-        if options.mobile {
+        if options.mobile && (200..300).contains(&result.status_code) && !result.html.is_empty() {
+            cancelled(&cancel)?;
+            if let Some(slots) = rendering.mobile_slots {
+                if rendering
+                    .crawl_deadline
+                    .is_some_and(|end| Instant::now() >= end)
+                {
+                    result.diagnostics["mobileCaptureState"] = json!("deadline");
+                    return Ok(result);
+                }
+                if !slots.reserve()? {
+                    result.diagnostics["mobileCaptureState"] = json!("budget");
+                    return Ok(result);
+                }
+            }
             match capture(
                 &self.endpoint,
                 url,
@@ -1776,7 +1808,14 @@ impl BrowserSession {
                 cancel.clone(),
                 true,
             ) {
+                Ok(m) if !(200..300).contains(&m.status_code) || m.html.is_empty() => {
+                    result.diagnostics["mobileCaptureState"] = json!("unusable");
+                    result.diagnostics["mobileRenderError"] =
+                        json!(format!("No usable mobile HTML (HTTP {})", m.status_code));
+                }
                 Ok(mut m) => {
+                    result.diagnostics["mobileCaptureState"] = json!("complete");
+                    result.diagnostics["mobileBrowserMajor"] = m.diagnostics["browserMajor"].take();
                     result.mobile_html = Some(m.html);
                     if let Some(count) = m.diagnostics.get_mut("blockedRequestCount") {
                         result.diagnostics["mobileBlockedRequestCount"] = count.take();
@@ -1929,6 +1968,7 @@ fn capture(
         memory,
         activity,
         on_settle,
+        ..
     } = rendering;
     let deadline =
         Instant::now() + Duration::from_millis(profile.capture_timeout(options.timeout_ms));
@@ -1952,7 +1992,15 @@ fn capture(
         false
     };
     c.user_agent = if mobile {
-        MOBILE_UA.into()
+        let version = c
+            .call("Browser.getVersion", json!({}), None)
+            .context(MOBILE_VERSION_ERROR)?;
+        let major = chromium_major(&version["product"])?;
+        c.diagnostics["browserMajor"] = json!(major);
+        format!(
+            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/{major}.0.0.0 Mobile Safari/537.36 Sonjoo/{}",
+            env!("CARGO_PKG_VERSION")
+        )
     } else {
         options
             .user_agent
@@ -2597,6 +2645,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mobile_major_comes_from_chromium_product() {
+        assert_eq!(chromium_major(&json!("Chrome/134.0.6998.35")).unwrap(), 134);
+        assert_eq!(
+            chromium_major(&json!("HeadlessChrome/156.0.8078.79")).unwrap(),
+            156
+        );
+        for product in [
+            json!(null),
+            json!(""),
+            json!("Other/123.0"),
+            json!("Chrome/0.0"),
+            json!("Chrome/"),
+            json!("Chrome/bad"),
+            json!("Chrome/132..0"),
+            json!("Chrome/134.bad"),
+        ] {
+            assert!(chromium_major(&product).is_err(), "{product}");
+        }
+    }
+
+    #[test]
     fn capture_reuses_only_transient_replies_and_keeps_rejection_sticky() -> Result<()> {
         let budget = crate::resource::MemoryBudget::new(true, crate::resource::MIN_BYTES)?;
         let before = budget.available();
@@ -2636,6 +2705,7 @@ mod tests {
                 memory: &mut CaptureMemory::standalone().unwrap(),
                 activity: &mut |_| {},
                 on_settle: &|| {},
+                mobile_slots: None,
             },
             cancel,
             false,

@@ -4761,8 +4761,27 @@ fn mobile_parity(c: &Context, out: &mut Vec<Value>) {
         } else {
             ""
         };
+        let diagnostics = c.render_diagnostics.as_ref().unwrap_or(&Value::Null);
+        let message = match diagnostics["mobileCaptureState"].as_str() {
+            Some("budget") => "Mobile parity not measured - mobile attempt budget reached",
+            Some("deadline") => "Mobile parity not measured - crawl deadline reached",
+            _ if diagnostics["mobileRenderError"] == crate::browser::MOBILE_VERSION_ERROR => {
+                crate::browser::MOBILE_VERSION_ERROR
+            }
+            _ if diagnostics["mobileRenderError"].is_string() => {
+                "Mobile parity not measured - mobile capture failed"
+            }
+            _ => {
+                "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them"
+            }
+        };
         for key in ["content", "title", "canonical", "structured-data", "links"] {
-            out.push(nm(&format!("mobile-parity-{key}"),"Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",Value::Null,reason));
+            out.push(nm(
+                &format!("mobile-parity-{key}"),
+                message,
+                Value::Null,
+                reason,
+            ));
         }
         return;
     };

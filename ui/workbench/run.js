@@ -2,7 +2,7 @@ import { t } from './locale.js';
 import { searchConsoleOptions } from './search-console.js';
 import { api, collectionDetails, el, emptyState, formatDate, getInfo, icon, siteMark, pageHeader, reportHref, startAudit, table } from './core.js';
 import { announceRun, subscribeRun } from './live.js';
-import { settingsSearch, auditConfigurationFields, loadCrawlProfiles, normalizeWebsiteAddress, profileHref, profileLabel, profileRendering, profileScope } from './profiles.js';
+import { mobileBudgetFields, settingsSearch, auditConfigurationFields, loadCrawlProfiles, normalizeWebsiteAddress, profileHref, profileLabel, profileRendering, profileScope } from './profiles.js';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const RETENTION_MS = 15 * 60 * 1000;
@@ -167,11 +167,12 @@ export function renderSetup(main, { url, welcome = false }) {
   const browserHelp = el('p', { class: 'run-hint', role: 'status' }, t('Checking Chromium availability…'));
   chromium.input.disabled = true;
   chromium.input.checked = wantsChromium;
-  const mobile = toggle(t('Mobile parity'), 'audit-mobile', t('Compare mobile with desktop on up to 25 rendered pages per run. Each viewport has a separate timeout.'));
+  const mobile = toggle(t('Mobile parity'), 'audit-mobile', t('Render pages again on mobile. This takes extra time. Failed attempts count toward the limit.'));
+  const budget = mobileBudgetFields(query.get('mobileBudget'));
   const interaction = toggle(t('Simulate interaction'), 'audit-interaction', t('Collect interaction measurements for this page.'));
   mobile.input.checked = query.get('mobile') === 'true';
   interaction.input.checked = query.get('simulateInteraction') === 'true';
-  const extras = el('div', { class: 'run-browser-options' }, mobile.label, interaction.label);
+  const extras = el('div', { class: 'run-browser-options' }, mobile.label, budget.panel, interaction.label);
   const capture = toggle(t('Keep private page evidence'), 'audit-capture',
     t('Only for authorized public URLs. HTML, rendered DOM and screenshots may contain secrets. Stored locally until deleted. Requires a saved crawl.'));
   const warc = toggle(t('Include HTTP responses for WARC export'), 'audit-warc',
@@ -275,12 +276,12 @@ export function renderSetup(main, { url, welcome = false }) {
   const controls = new Map([
     [maxPages, 'maxPages'], [concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration'], [maxDepth, 'maxDepth'],
     [textarea, 'urlList'], [file, 'urlList'], [question, 'question'], [save.input, 'save'], [chromium.input, 'measureCwv'],
-    [sitemaps.input, 'discoverSitemaps'], [mobile.input, 'mobile'], [interaction.input, 'simulateInteraction'],
+    [sitemaps.input, 'discoverSitemaps'], [mobile.input, 'mobile'], [budget.count, 'mobileBudget'], [budget.all, 'mobileBudget'], [interaction.input, 'simulateInteraction'],
   ]);
   const requestOverrides = new Map([
     ['maxPages', 'maxPages'], ['concurrency', 'concurrency'], ['timeout', 'timeout'], ['maxDuration', 'maxDuration'], ['maxDepth', 'maxDepth'],
     ['question', 'question'], ['save', 'save'], ['render', 'measureCwv'], ['discoverSitemaps', 'discoverSitemaps'],
-    ['mobile', 'mobile'], ['simulateInteraction', 'simulateInteraction'], ['mode', 'mode'], ['crawl', 'mode'],
+    ['mobile', 'mobile'], ['mobileBudget', 'mobileBudget'], ['simulateInteraction', 'simulateInteraction'], ['mode', 'mode'], ['crawl', 'mode'],
   ]);
   if (!restoreAudit) {
     for (const [parameter, key] of requestOverrides) if (query.has(parameter)) manual.add(key);
@@ -317,6 +318,7 @@ export function renderSetup(main, { url, welcome = false }) {
       [timeout, 'timeout', 30000], [maxDuration, 'maxDuration', ''], [question, 'question', ''], [textarea, 'urlList', '']]) {
       apply(key, (value) => { field.value = value ?? initial; });
     }
+    apply('mobileBudget', budget.restore);
     apply('maxDepth', (value) => {
       maxDepth.value = (Object.hasOwn(values, 'maxDepth') ? value : profile?.config?.crawler?.max_depth) ?? '';
     });
@@ -449,6 +451,7 @@ export function renderSetup(main, { url, welcome = false }) {
     depthField.hidden = !discoverLinks;
     maxDepth.disabled = !discoverLinks;
     mobile.label.hidden = capabilities?.mobileParity !== true;
+    budget.sync(crawling && rendering && !mobile.label.hidden && mobile.input.checked);
     interaction.label.hidden = crawling || capabilities?.simulateInteraction !== true;
     extras.hidden = !rendering || (mobile.label.hidden && interaction.label.hidden);
     chromiumHint.textContent = discoverLinks ? t('Follow JavaScript links and measure browser performance.')
@@ -568,6 +571,7 @@ export function renderSetup(main, { url, welcome = false }) {
       return;
     }
     const numericInputs = [[timeout, t('Request timeout'), false]];
+    if (!budget.count.disabled) numericInputs.push([budget.count, t('Mobile attempts'), true]);
     if (mode !== 'single' && capture.input.checked) {
       if (!save.input.checked) {
         showError(t('Save this report to keep private captures, or turn off Keep private page evidence in Checks and collection.'), save.input);
@@ -623,6 +627,7 @@ export function renderSetup(main, { url, welcome = false }) {
     }
     if (measureCwv) {
       if (!mobile.label.hidden) settings.mobile = mobile.input.checked;
+      if (!budget.panel.hidden) settings.mobileBudget = budget.value();
       if (!interaction.label.hidden) settings.simulateInteraction = interaction.input.checked;
     }
     const configPatch = configuration.changed();
@@ -703,6 +708,7 @@ export function renderSetup(main, { url, welcome = false }) {
     question.value = args.question ?? '';
     questionSection.open = Boolean(question.value);
     mobile.input.checked = args.mobile === true;
+    budget.restore(args.mobileBudget);
     interaction.input.checked = args.simulateInteraction === true;
     save.input.checked = args.save !== false;
     wantsChromium = args.measureCwv === true;

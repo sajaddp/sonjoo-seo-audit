@@ -95,6 +95,9 @@ fn options_patch(raw: &Value, entry: &str) -> Result<Value> {
                 value.is_boolean(),
                 "The profile setting {key} must be true or false."
             ),
+            "mobileBudget" => {
+                engine::MobileBudget::try_from(value.clone()).map_err(anyhow::Error::msg)?;
+            }
             "maxPages" => *value = json!(config::page_budget(value)?),
             "maxDepth" | "concurrency" | "timeout" | "maxDuration" => {
                 if matches!(key.as_str(), "maxDepth" | "maxDuration") && value.is_null() {

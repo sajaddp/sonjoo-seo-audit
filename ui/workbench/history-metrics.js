@@ -61,6 +61,7 @@ export function recorded({ result, audit = {}, id }) {
       run.categories,
       run.renderingProfile,
       run.mobile,
+      run.mobile && run.crawl ? run.mobileBudget ?? 25 : null,
       run.simulateInteraction,
       run.enableRules,
       run.disableRules,

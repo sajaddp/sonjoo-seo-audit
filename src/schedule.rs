@@ -317,6 +317,10 @@ fn frozen_options(url: String, profile: &Value) -> Result<AuditOptions> {
             .collect();
     }
     options.measure_cwv = profile["measureCwv"] == true || profile["discoverJavascript"] == true;
+    options.mobile = options.measure_cwv && profile["mobile"] == true;
+    if let Some(budget) = profile.get("mobileBudget") {
+        options.mobile_budget = serde_json::from_value(budget.clone())?;
+    }
     options.discover_sitemaps = profile["discoverSitemaps"].as_bool();
     options.staging = profile["staging"] == true;
     options.ignore_crawl_delay = profile["ignoreCrawlDelay"] == true;
