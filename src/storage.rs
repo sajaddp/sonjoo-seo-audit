@@ -4258,6 +4258,20 @@ mod tests {
             1
         );
         assert_eq!(store.raw(&saved)?, report);
+        let rule = "core-title-present";
+        for (status, offset) in [("fail", 1), ("warn", 0), ("pass", 0), ("issues", 1)] {
+            assert_eq!(
+                store.indexed_rule_pages(&saved, rule, Some(status), None, 1, offset)?,
+                Some(crate::reports::rule_pages_json(
+                    &report,
+                    rule,
+                    Some(status),
+                    None,
+                    offset,
+                    1
+                ))
+            );
+        }
         let (old, partial): (bool, bool) = db.query_row(
             "SELECT count(*) FILTER (WHERE name='idx_results_status'),
              count(*) FILTER (WHERE name='idx_results_fail' AND partial)

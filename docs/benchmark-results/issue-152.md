@@ -647,6 +647,32 @@ Against [step 13 on the medium input](evidence/issue-152-review-2-baseline.csv),
 all eight pairs were faster (−13.6% paired, 4.960 vs 4.207 ms per call).
 Process CPU time rose 5.6% in that comparison. All 27 outputs matched.
 
+## Follow-up 3 · SQLite with history
+
+[Ten alternating pairs](evidence/issue-152-review-3.csv) compare release
+builds 14 and 15, which differ only in the index. Use one fresh database
+per build and the same 100-page HTTP workload as step 15. Save the captured
+spool once to seed history, then append ten times to that same database.
+
+| Operation | Full status index (ms) | Failure index (ms) | Paired change | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Save with history | 597.325 | 461.071 | −22.5% | 8/10 |
+| Filtered SQL read | 1.032 | 0.020 | −98.2% | 10/10 |
+| Changed-rule count SQL | 13.477 | 0.467 | −96.5% | 10/10 |
+
+For reads use the release SQLite library and production cache settings.
+Time a prepared 20-row evidence query filtered by audit, rule and status
+for the most frequent rule per status (pass, warning, failure, unmeasured).
+Read the details column. Average 40 queries after a warm-up round. Time
+12 calls to the SQL in `changed_issue_count` between the first two audits,
+excluding focus categories. These are warm SQL timings, excluding dashboard
+rendering, JSON decoding and network overhead. Returned counts matched.
+
+Opening the old database with 442,200 rows via `Store::at` took 70.9 ms,
+then 0.75 ms on reopen (one trial). SQLite integrity and foreign key checks
+passed. Sorted per-audit finding identities, statuses and scoring fields
+matched across databases and after migration. Keep the partial index.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
