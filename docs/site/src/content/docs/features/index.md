@@ -18,11 +18,11 @@ If you have server logs, start with a [log import](log-import/) and [compare cra
 | Inspect trust signals and answer passages, or locate and extract values | [AI search signals and custom extraction](./ai-search-extraction/) |
 | Read scores, prioritize findings, and export audit evidence | [Dashboard, scoring and reports](./dashboard-reports/) |
 | Track changes through audit history, compare crawls or schedule another run | [History, comparison and scheduling](./history-scheduling/) |
-| Run commands, configure audits and interpret output | [CLI and configuration](./cli-configuration/) |
+| Run commands, configure audits and interpret output | [CLI commands](../cli/commands/) and [configuration](../cli/configuration/) |
 | Start and stop a local run or read its evidence from another process | [Local HTTP API](./http-api/) |
 | Give an agent access to audits or instructions for reviewing a report | [MCP and agent skills](./mcp-agent-skills/) |
 | Enforce launch checks in CI or embed Sonjoo in Rust | [Automation and Rust integration](./automation-extensibility/) |
-| Choose an installer or understand where Sonjoo sends and stores data | [Privacy and installation](./privacy-installation/) |
+| Understand where Sonjoo sends and stores data | [Privacy and local data](./privacy-installation/) |
 | Look up the scope and evidence of a particular rule | [Audit rule catalog](./rules/) |
 
 ## Check what applies to your run

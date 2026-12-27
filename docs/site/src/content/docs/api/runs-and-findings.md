@@ -105,7 +105,7 @@ An edge’s `broken` field uses a recorded page response or a recorded check of 
 
 Add `url=<encoded inventory URL>&view=detail` to a saved or retained crawl route to read the inventory row together with captured evidence, page findings, and internal link views. Findings are associated with the exact URL recorded in the audit. Evidence sections identify readings that were measured, unavailable, or left unmeasured. The explorer uses stored observations and never starts a crawl or browser capture.
 
-The response contains `row`, `evidence`, `findings`, `inlinks`, and `outlinks`. `evidence` can be `null` for older or unmeasured rows. When a redirect supplied the destination document, `evidence.documentSourceUrl` points to the request that captured it. Sections report their `state`, `total`, and page of `items`. Findings are ordered by failures, warnings, and advisories.
+The response contains `row`, `evidence`, `findings`, `inlinks`, and `outlinks`. `evidence` can be `null` when a row has no recorded measurement. When a redirect supplied the destination document, `evidence.documentSourceUrl` points to the request that captured it. Sections report their `state`, `total`, and page of `items`. Findings are ordered by failures, warnings, and advisories.
 
 Use `section=findings`, `section=inlinks`, or `section=outlinks` with `offset` and `limit` to page through one section. The default is 25 rows and the maximum is 100. Request `url` by itself for the original row and links response.
 

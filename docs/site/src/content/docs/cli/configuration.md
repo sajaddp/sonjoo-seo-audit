@@ -5,6 +5,8 @@ description: Create and validate sonjoo.toml, resolve configuration precedence, 
 
 Use `sonjoo.toml` for settings you want to share and review with the project. Run `sonjoo config show` from the same working directory as your audit to see the effective configuration.
 
+Start with the [audit flags](../commands/#audit) for a single run. For recurring checks, [create a project file](#create-and-validate-a-project-configuration) and review the [crawl limits](#look-up-crawler-link-and-output-settings). See [saved crawls](../commands/#crawl-and-analyze), [report comparisons](../commands/#report-and-compare) or [local server diagnostics](../commands/#serve-mcp-and-diagnostics) for the corresponding commands.
+
 ## How does Sonjoo choose a configuration?
 
 For CLI commands that load configuration, later sources override earlier ones.
@@ -51,7 +53,7 @@ sonjoo config validate --json --config ./sonjoo.toml
 sonjoo config show --json --config ./sonjoo.toml
 ~~~
 
-Change the include pattern to match the URL paths you want to inspect. `timeout_ms` is in milliseconds and `max_duration_s` is in seconds. The `ci` initialization preset disables robots compliance, so review the generated crawler settings before targeting a live site. The example above explicitly keeps robots compliance enabled.
+Change the include pattern to match the URL paths you want to inspect. `timeout_ms` is in milliseconds and `max_duration_s` is in seconds. The `ci` initialization preset disables robots compliance and external link checks, so review the generated crawler settings before targeting a live site. The example above explicitly keeps robots compliance enabled.
 
 ## Set user or project overrides
 
@@ -71,7 +73,7 @@ Run `sonjoo config show --json` from an empty project with an empty `SONJOO_HOME
 | Setting | Built-in value | What it controls |
 | --- | --- | --- |
 | `project.name`, `project.domains` | Empty | Optional project label and domain list. Use `crawler.include` and `crawler.exclude` to constrain discovery. |
-| `crawler.max_pages` | `50` | Positive linked-page budget. Use `--max-pages` to override it for an individual CLI run. |
+| `crawler.max_pages` | `50` | Positive linked-page budget. Use `--max-pages` to override it for an individual CLI run. Check `extras.crawl.diagnostics` for actual coverage and the stop reason. |
 | `crawler.memory_budget_bytes` | Automatic | Optional per-run maximum in whole bytes, at least 512 MiB and within the platform address range. Includes 256 MiB for infrastructure. Sonjoo adjusts admission to available memory across concurrent work. Set `SONJOO_PROCESS_MEMORY_BYTES` before launch to cap shared reservations in the process. Allow additional RAM for the browser and operating system. |
 | `crawler.max_depth` | Unset | Optional link-following limit, from 0 to 10,000. Applies to linked crawls. The page budget still applies. |
 | `crawler.concurrency`, `crawler.per_host_concurrency` | `3`, `2` | Global and per-host crawl concurrency limits. Accepted ranges are 1–20 and 1–5. |
@@ -80,7 +82,9 @@ Run `sonjoo config show --json` from an empty project with an empty `SONJOO_HOME
 | `crawler.max_duration_s` | `0` | Enables a collection time budget when positive for `audit --crawl` or `crawl`. Set whole seconds up to 86,400. `0` leaves the CLI crawl unbounded by time. MCP applies its own fallback. |
 | `crawler.discover_sitemaps` | `true` | Queue eligible XML sitemap URLs in linked crawls. Override with `--discover-sitemaps` or `--no-discover-sitemaps`. |
 | `crawler.render` | `true` | Request Chromium rendering and browser evidence. Override with `--render` or `--no-render`. |
-| `crawler.compare_crawler_responses` | `false` | Compare browser and crawler User-Agent responses on up to two eligible pages of one public origin. |
+| `crawler.exclude_link_selectors` | Empty list | [Skip specific link occurrences](../../features/crawling/#exclude-individual-links) by CSS selector. |
+| `crawler.check_slash_variants` | `false` | [Compare paths with and without a trailing slash](../../features/technical-seo/#compare-trailing-slash-variants). |
+| `crawler.compare_crawler_responses` | `false` | [Compare browser and crawler responses](#compare-crawler-responses) on up to two eligible pages of one public origin. |
 | `crawler.max_retry_after_ms` | `120000` | Maximum accepted `Retry-After` wait for the crawl, in milliseconds. Accepted range is 0–600,000. |
 | `crawler.include`, `crawler.exclude` | Empty lists | Match newly discovered paths. An exclusion wins when both match. |
 | `crawler.allow_query_params`, `crawler.drop_query_prefixes` | Empty allowlist, tracking prefixes `utm_`, `gclid`, `fbclid`, `mc_`, `_ga` | Choose which query parameters are retained during crawl URL normalization. An explicit allowlist takes precedence. |
@@ -96,9 +100,11 @@ See [crawl path and query rules](../../features/crawling/#control-link-discovery
 
 Enable the diagnostic for a project with `sonjoo config crawler.compare_crawler_responses true --local`, or set `compare_crawler_responses = true` under `[crawler]` in TOML. Run `sonjoo audit 'https://example.com/' --format json` on a site you are authorized to audit. Open **Crawler diagnostics** in the Dashboard report or read `extras.crawlerResponseComparison` in the full JSON report, including API downloads. MCP’s `get_audit` includes the diagnostic evidence in its text report.
 
+To limit the comparison to specific agents, set `comparison_agents = ["Googlebot", "Applebot"]` under `[crawler]`. An empty list selects all registered profiles. A simulated robots policy disables extra requests. A redirect with `Retry-After` stops further probes on that host. When the crawl exhausts retries or abandons a host, it also skips further slash checks.
+
 Sonjoo sends the same basic HTTP request using browser, Googlebot, Bingbot, OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, and Applebot User-Agent values. Bingbot and ClaudeBot are labeled product-token simulations. Bing publishes a header template with a changing browser version, and Anthropic publishes the crawler token. Sonjoo samples up to two successfully collected URLs on one public origin, follows at most two same-origin redirects per request, and stops probing an origin after a rate limit is observed. Requests are sequential, with an overall ceiling of 24 requests and 12 seconds, a per-request timeout of up to three seconds, and a 512 KiB body limit. Probes honor crawl scope and the remaining audit budget. They skip disallowed URLs, unavailable robots policies, and applicable crawl delays. Staging audits skip response comparison, and probes reject private destinations even when the audit allows them. [Bing User-Agent format](https://blogs.bing.com/webmaster/2022/4/Announcing-user-agent-change-for-Bing-crawler-bingbot/) · [Anthropic crawler tokens](https://privacy.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler)
 
-Observed statuses and selected headers remain available when a body could not be collected. The report distinguishes complete, partial, and unmeasured samples. Complete redirect paths are compared before credentials, queries, and fragments are removed from display evidence. Content evidence reports added and removed primary-text blocks with bounded examples when both HTML samples are complete, including when a complete sample is empty. Similarity remains unmeasured if there is too little text. Differences can arise from personalization, transient failures, or other delivery variations. These requests simulate a User-Agent and do not authenticate crawler identity or establish cloaking.
+Observed statuses and selected headers remain available when a body could not be collected. The report distinguishes complete, partial, and unmeasured samples. Complete redirect paths are compared before credentials, queries, and fragments are removed from display evidence. Challenge signals distinguish shared, browser-only, crawler-only and inconclusive observations. Sonjoo does not solve challenges. For complete HTML samples without redirect chains, including empty samples, it filters common timestamps and rotating banners and shows up to five added or removed primary-text blocks per direction. Similarity remains unmeasured if there is too little text. Differences can arise from personalization, transient failures, or other delivery variations. These requests simulate a User-Agent and do not authenticate crawler identity or establish cloaking.
 
 If a simulated crawler gets an unexpected error, challenge, or rate limit, review the server or CDN logs for the sampled URL before changing access rules. If the HTTP path or text differs, check whether User-Agent routing or content variation explains it. These observations are diagnostic and carry no scoring weight.
 
@@ -175,6 +181,8 @@ Disallow: /drafts/
 Use a linked crawl with staging mode off and robots enforcement on. The scope stays on the authorized origin. Each local policy allows 64 KiB within the parser budget. Empty text allows all paths. The starting URL must be permitted. Sonjoo still collects the live policy for SEO checks. The simulated directives govern crawl scheduling. Compare both in `extras.crawl.robotsSimulation`. Permission counts cover discovered same-origin URLs, with up to 20 examples. They do not predict URLs that another crawl might discover. The original text preview is limited to 64 KiB. When the original policy cannot be established, the difference is unknown.
 
 ## Select and configure audit rules
+
+If you exclude a rule required by `fail_ci`, validation fails.
 
 All rules are selected by default (`rules.enable = ["*"]`). [Scoring eligibility](../../guides/scoring-methodology/) depends on the rule and the available evidence. Narrow `rules.enable` or `rules.disable` using rule IDs or patterns such as `links-*`. Disable takes precedence. Under `[rules.override]`, set a rule's `priority` to `high`, `normal`, `low`, or `ignore` for reporting, or set `fail_ci = true` for a required result. Use `classification` to label findings as `issue`, `warning` or `opportunity`. Set it to `default` to restore outcome-based labels. Neither priority nor classification changes the measured outcome or score.
 

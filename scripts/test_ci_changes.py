@@ -15,6 +15,7 @@ class PathRoutingTests(unittest.TestCase):
     def test_readme_and_published_support_instructions(self):
         self.assertEqual(classify({"README.md"})[0], {"markdown"})
         self.assertEqual(classify({"SUPPORT.md"})[0], {"markdown", "docs"})
+        self.assertEqual(classify({"scripts/donation_assets.rs"})[0], {"docs", "rust", "browser"})
         self.assertEqual(classify({"docs/site/public/donations/solana.svg"})[0], {"docs", "rust", "browser"})
 
     def test_website_and_executable_examples_are_separate(self):

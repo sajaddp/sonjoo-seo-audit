@@ -119,11 +119,10 @@ export const sidebar = [
       { label: 'AI search and custom extraction', slug: 'features/ai-search-extraction' },
       { label: 'Dashboard, scoring and reports', slug: 'features/dashboard-reports' },
       { label: 'History, comparison and scheduling', slug: 'features/history-scheduling' },
-      { label: 'CLI and configuration', slug: 'features/cli-configuration' },
       { label: 'HTTP API features', slug: 'features/http-api' },
       { label: 'MCP and agent skills', slug: 'features/mcp-agent-skills' },
       { label: 'Automation and Rust integration', slug: 'features/automation-extensibility' },
-      { label: 'Privacy and installation', slug: 'features/privacy-installation' },
+      { label: 'Privacy and local data', slug: 'features/privacy-installation' },
       { label: 'Audit rule catalog', slug: 'features/rules' },
       {
         label: 'Rule categories',

@@ -25,7 +25,7 @@ Enable **Save text for content analysis** before crawling. In **Pages**, filter 
 - Reference cosine compares against a selected URL. Focus compares against the normalized mean of the selection. Topics use the nearest qualifying seed in URL order. Scores depend on the model, sample and threshold. A low focus score alone does not establish a defect. These diagnostics never affect audit scoring.
 - **Model and coverage** identifies the preprocessing version and file hashes. Each request uses a single vector space. Do not compare raw scores across models.
 
-## Reproduce the comparison
+## Compare the two methods locally
 
 From the repository root with the environment above, stop the dashboard and run the following commands. The harness uses temporary local storage, a loopback fixture and the real dashboard API.
 
@@ -35,15 +35,6 @@ cargo build --locked --bin sonjoo
 .venv/bin/python -B scripts/benchmark_embeddings.py
 ```
 
-The [fixture](../../scripts/benchmark_embeddings.py) has four anchor sentences, each paired with a paraphrase and an unrelated sentence. The word index uses the same encoder on isolated vocabulary words to exercise the default word-vector algorithm without introducing a second pretrained model. This small, controlled sample cannot predict results for other dictionaries or sites.
+The [fixture](../scripts/benchmark_embeddings.py) has four anchor sentences, each paired with a paraphrase and an unrelated sentence. The word index uses the same encoder on isolated vocabulary words to exercise the default word-vector algorithm without introducing a second pretrained model. This small, controlled sample cannot predict results for other dictionaries or sites.
 
-| Pair | Word paraphrase | Word unrelated | Word ms | Sentence paraphrase | Sentence unrelated | Sentence ms |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| English train | 0.84156 | 0.51339 | 64.8 | 0.64988 | 0.03458 | 2302.1 |
-| English reader | 0.90570 | 0.70027 | 67.1 | 0.63796 | -0.01125 | 2709.3 |
-| Persian housing | 0.73372 | 0.46869 | 40.2 | 0.91417 | 0.03580 | 2822.4 |
-| Persian weather | 0.92734 | 0.74455 | 33.6 | 0.66562 | 0.05739 | 1928.0 |
-
-Both methods ranked the paraphrase higher in 4 of 4 cases. At the default 0.7 threshold, sentence vectors missed three paraphrases and word vectors accepted two unrelated sentences. Check examples from your own site before choosing a threshold.
-
-Each timing covers one request over all 12 pages, including worker startup for the sentence method. It excludes crawling and index creation. Peak sampled total RSS of the server and its children was 60.7 MiB for words and 735.9 MiB for sentences. Sampling every 5 ms can miss short spikes and count shared memory more than once. One development build on Linux x86-64, AMD EPYC 9V74, 4 CPUs, 16 GiB RAM, Rust 1.100.1, Python 3.12.14. Timings vary with available resources.
+Check examples from your own site before choosing a similarity threshold.

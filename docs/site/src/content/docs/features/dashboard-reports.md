@@ -49,7 +49,7 @@ In a report, use **Export report → Repair tracker · Excel** for an offline co
 
 ## Customize the summary
 
-In **Summary → Customize summary**, choose which sections to show and move them up or down. The layout applies to reports in this browser. **Reset layout** restores the defaults. Hidden coverage remains available for review. A section without recorded data may be unavailable on older audits. These choices never change the score or exported report.
+In **Summary → Customize summary**, choose which sections to show and move them up or down. The layout applies to reports in this browser. **Reset layout** restores the defaults. Hidden coverage remains available for review. Sections require the corresponding recorded data. These choices never change the score or exported report.
 
 When you switch audits for the same site, compatible investigation filters follow you. If a section needs evidence that the selected audit lacks, the dashboard explains the change. Before replacing a temporary report, you can open it in another tab to review or export it, cancel, or continue. Export it before continuing. Opening another tab does not save it.
 
@@ -114,7 +114,7 @@ Select a URL for its captured evidence and internal links. On wide screens, you 
 
 When the audit collected [custom extraction](../ai-search-extraction/#save-extraction-rules-in-the-dashboard), enable its optional inventory column to inspect a preview or sort by the number of matched rules. Open a URL to see its recorded values and outcomes. Inventory CSV and Excel downloads include the recorded extraction evidence for the selected URLs.
 
-A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL, unavailable evidence, or an older report. **Page inventory CSV** exports all available inventory columns in the current filtered order. **HTTP error inlinks CSV** includes final status, classification and final URL when recorded. Only 404 and 410 confirm a missing destination. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
+A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL or missing evidence. **Page inventory CSV** exports all available inventory columns in the current filtered order. **HTTP error inlinks CSV** includes final status, classification and final URL when recorded. Only 404 and 410 confirm a missing destination. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
 
 In a sitemap-only crawl, open **Declared sitemap directories** to inspect and export a directory as JSON. Counts include all parsed declarations, even when a page was never fetched. Hosts stay separate. The 100 largest directories retain up to 1,000 sorted URLs each. Beyond three examples per directory they share a 256 KiB budget. Limited groups are labeled as samples. Check collection gaps for unreadable child sitemaps.
 
@@ -187,7 +187,7 @@ Sonjoo compares up to 1,000 landing rows ordered by sessions with up to 1,000 fi
 
 Open **Pages → Social meta tags** on a crawl. Filter by platform or tag status. Select a URL to inspect its evidence, or choose **Download all matching tags CSV** for the full filtered selection across pages.
 
-Each column identifies the tag and its source. An absent X title, description or image can fall back to Open Graph. Repeated Open Graph images may be alternatives. Relative URLs show the recorded value and its resolution. The table reads saved tags without loading images. Missing means no usable value was found in the captured head. Not measured means the capture is unavailable, for example on older reports or private responses.
+Each column identifies the tag and its source. An absent X title, description or image can fall back to Open Graph. Repeated Open Graph images may be alternatives. Relative URLs show the recorded value and its resolution. The table reads saved tags without loading images. Missing means no usable value was found in the captured head. Not measured means the capture is unavailable, for example on private responses.
 
 **Open Graph markup** checks the recorded title, type, image and URL together. A description is recommended. This summary adds no score penalty and does not test whether an image can be downloaded.
 
@@ -226,7 +226,7 @@ SONJOO_EMBEDDINGS="$PWD/model.db" sonjoo serve
 
 Declare only languages sharing the model’s vector space. Sonjoo matches the primary HTML language tag, sums matched word vectors and normalizes the result. A sample passage is chosen from the 40-word blocks closest to the page vector. The results show vocabulary coverage, language gaps, the model SHA-256 and the cosine threshold. A reference URL sorts results by similarity.
 
-**Sentence embeddings · MiniLM** is optional. [Set up the local model and Python environment](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/benchmark-results/sentence-embeddings.md) before starting Sonjoo. Select up to 250 English, Persian or Portuguese URLs. Sonjoo processes up to 1,008 subword tokens per page on the CPU. It never downloads a model or sends text to a service. Compare scores only within the same model and preprocessing settings.
+**Sentence embeddings · MiniLM** is optional. [Set up the local model and Python environment](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/sentence-embeddings.md) before starting Sonjoo. Select up to 250 English, Persian or Portuguese URLs. Sonjoo processes up to 1,008 subword tokens per page on the CPU. It never downloads a model or sends text to a service. Compare scores only within the same model and preprocessing settings.
 
 Topics use the nearest qualifying seed in URL order. A page below the threshold starts a new topic. Focus compares each page with the normalized mean of the selected page vectors. It needs at least two usable vectors and a nonzero mean. Narrow the selection when it exceeds 64 topics, two million input words for embeddings or two million phrase occurrences. Frequency, topic and focus results are diagnostics. They do not establish duplication or affect the score.
 
@@ -304,7 +304,7 @@ Open **Architecture** in a crawl report or choose **Open Site Architecture** in 
 
 Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in **Issues → Prioritized fixes** when one was recorded. **Orphan candidates** have no recorded incoming links from the pages checked. A group can have internal links while no path connects it to the entry in the recorded graph. Exclusions, limits, and gaps in measurements affect which relationships Sonjoo can verify. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
 
-Choose **Crawl tree** to see how the crawler first discovered each URL. Select a URL to follow its path to page details. Entry URLs, sitemaps and imported seeds can create separate roots. A parent outside the window or an older report without discovery records also leaves a separate root.
+Choose **Crawl tree** to see how the crawler first discovered each URL. Select a URL to follow its path to page details. Entry URLs, sitemaps and imported seeds can create separate roots. A parent outside the window or a missing discovery record also leaves a separate root.
 
 Choose **Start here** to trace followed links from a different URL in this window. This uses the visible graph locally and preserves the recorded depth. Missing paths do not prove a page is unreachable. Choose **Reset to recorded tree** to return.
 
@@ -312,7 +312,7 @@ Choose **Start here** to trace followed links from a different URL in this windo
 
 **Directory tree** groups URL path prefixes into virtual folders. **Force diagram** positions linked pages together. Use a saved segment alongside depth, indexability and issue filters. Missing edges can reflect filters, incomplete collection or pagination.
 
-Choose **Sunburst** to explore the current window of up to 36 filtered URLs. Each URL contributes the same angle. Select a folder in the chart or its list, then choose **Browse matching URLs**. Use the breadcrumb or **Reset** to move back. **Export SVG** and **Export HTML** preserve the displayed scope. The standalone HTML file includes zoom controls and a list of the URLs and links in that scope. Choose **Fit map** to restore the full width after zooming. Check for sensitive addresses and filter values before sharing.
+Choose **Sunburst** to explore the current window of up to 36 filtered URLs. Each URL contributes the same angle. Select a folder in the chart or its list, then choose **Browse matching URLs**. Use the breadcrumb or **Reset** to move back. **Export SVG** and **Export HTML** preserve the displayed scope. The standalone HTML file supports offline zoom and keyboard inspection. Expand the list to see the URLs and links in that scope. Choose **Fit map** to restore the full width after zooming. Check for sensitive addresses and filter values before sharing.
 
 Large audits show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
 
@@ -324,9 +324,9 @@ Open **Private captures** in the URL inspector to view inert text and PNGs or do
 
 **Include HTTP responses for WARC export** also records observed HTTP and Chromium GET responses within the same budget. **Export crawl WARC** writes a WARC 1.1 file. It includes decoded bodies, selected response headers, source and document provenance, and SHA-256 digests. Redirects followed without reading the body are marked truncated. Missing bodies have metadata records where space permits. WARC excludes DOM snapshots, credentials and request headers. Inspect untrusted archives offline with networking and active content disabled. Keep exported copies private and delete them separately.
 
-**Export crawl WACZ** packages the same HTTP captures with a page list, timestamps, integrity metadata and a byte-range index for compatible archive viewers. It requires HTTP responses to have been retained during the original crawl.
+**Export crawl WACZ** packages the same HTTP captures as individually compressed WARC records with a page list, timestamps, SHA-256 digests and a sorted CDX byte-range index for compatible archive viewers. It requires HTTP responses to have been retained during the original crawl.
 
-Choose **Replay crawl** in saved audit history or Private captures to open archived pages. Select a page or follow a recorded link, then use **Back** or **All pages**. The offline preview reconstructs text, links and supported raster images. When several versions were saved, use **Page source** to switch between desktop DOM, mobile DOM and original HTML. Open **Desktop screenshot** or **Mobile screenshot** to see the captured viewport. Site scripts, forms and styles are disabled. The preview uses the first 100 records per URL. Expand **Captured files and gaps** to browse the remaining records in batches of 100. The page list also includes URLs with only a saved DOM or screenshot. Missing captures never trigger a live fetch.
+Choose **Replay crawl** in saved audit history or Private captures to open archived pages. Select a page or follow a recorded link, then use **Back** or **All pages**. Replay prefers the desktop DOM and can find a redirect destination under its original address. The offline preview reconstructs text, links and supported raster images. When several versions were saved, use **Page source** to switch between desktop DOM, mobile DOM and original HTML. Open **Desktop screenshot** or **Mobile screenshot** to see the captured viewport. Site scripts, forms and styles are disabled. The preview uses the first 100 records per URL. Expand **Captured files and gaps** to browse the remaining records in batches of 100. The page list also includes URLs with only a saved DOM or screenshot. Missing captures never trigger a live fetch.
 
 ## Inspect a URL
 

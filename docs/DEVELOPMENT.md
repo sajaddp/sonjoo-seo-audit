@@ -16,9 +16,9 @@ without the application running.
 used by rendering and history. Readers borrow one row at a time. Missing, null
 or malformed text uses an empty label. An absent scoring role with zero weight
 marks an unmeasured result unless it is advisory. Missing or nonnumeric scores
-stay absent. A measured zero is valid. For stored models 8 and 9 only, a zero
-with all three measured outcome counts explicitly zero cannot establish a history
-point. A nested run version takes precedence over a top-level report version.
+stay absent. A measured zero is valid. A zero with no measured outcomes does not by itself
+establish a score. A nested run version takes precedence over a
+top-level report version.
 
 Evidence stays JSON because rules record different shapes, including individual
 URLs, redirect chains and page samples. Category extensions and imported dataset
@@ -133,5 +133,5 @@ diff -ru "$skill" .claude/skills/sonjoo-audit
 Remove any deleted package files from both copies. When releasing an updated
 plugin, bump the version in both manifests under `plugins/sonjoo/`.
 
-Run the [client verification steps](AGENT_SKILLS.md#verify-the-package-in-a-client)
+Run the [client verification steps](site/src/content/docs/ai/agent-skills.md#verify-the-package-in-a-client)
 after changing the package, installation steps, or audit workflow.

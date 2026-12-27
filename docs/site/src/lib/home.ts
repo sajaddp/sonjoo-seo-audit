@@ -1,6 +1,6 @@
 import { columns, highlights, pickColumns, picks, tableMarkdown } from './comparison';
 import { pageUrl, repo } from '../../site.config.mjs';
-import { frontmatter as benchmark } from '../../../benchmark-results/external.md';
+import { frontmatter as benchmark } from './crawlcheck.md';
 import release from './release.json';
 import sample from '../../../examples/crawl-report.json';
 

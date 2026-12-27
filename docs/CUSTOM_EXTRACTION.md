@@ -45,16 +45,6 @@ ordering, malformed and oversized inputs, cancellation and storage errors.
 The browser workflow in `tests/browser/extraction.mjs` also covers a live
 local site, robots exclusions, rendering and exports.
 
-In a local Linux x86-64 check with Rust 1.100.1 (unoptimized test profile),
-a saved 100-rule profile processed 1,000 loopback URLs in 35.49 seconds.
-Each served the reference test HTML with a URL-specific second SKU. Only
-`core-title-present` was enabled, with two fetch workers, no rendering,
-external checks or crawl delays. All 100,000 observations matched. The
-server's process high-water RSS through audit completion was 69,556 KiB
-before downloading the report. Sampling open unlinked files every 250 ms
-observed up to 39,626,304 bytes. That sample includes other server scratch
-files and can miss peaks. These results describe this fixture only.
-
 ## 100 reference recipes
 
 Adapt these examples to the site and preview the result before crawling.

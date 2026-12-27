@@ -1,36 +1,42 @@
 # Sonjoo SEO Audit Report
 
 **URL:** [http://127\.0\.0\.1:18765/crawl](http://127\.0\.0\.1:18765/crawl)
-**Date:** 12/4/2026, 10:55:50 PM
+**Date:** 12/27/2026, 6:16:20 PM
 **Scoring model:** 11
 **Pages Audited:** 4
 
 ## Overall Score
 
-Insufficient evidence
+Insufficient evidence for a final score. The lower bound is the lowest score consistent with the evidence. A provisional estimate covers only measured checks. See rule coverage for missing measurements. Pages of unknown applicability: 1.
+
+**Conservative lower bound:** 0.00 / 100
+
+**Provisional audit score:** 85/100 (measured-subset estimate)
 
 ## Category Breakdown
 
 | Category | Score | Passed | Warnings | Failed | Not measured |
 |----------|-------|--------|----------|--------|--------------|
 | Core | 96/100 (provisional) | 73 | 9 | 3 | 1 |
-| Links | 77/100 (provisional) | 80 | 12 | 4 | 4 |
+| Links | 77/100 (provisional) | 80 | 8 | 4 | 5 |
 | Mobile | 75/100 (provisional) | 0 | 0 | 0 | 0 |
 
 ## Recorded outcomes
 
-- Scored checks: 57 passed, 5 warnings, 6 failures
-- Diagnostic checks: 96 passed, 16 warnings, 1 failures
+- Scored checks: 59 passed, 2 warnings, 6 failures
+- Diagnostic checks: 94 passed, 15 warnings, 1 failures
 - Advisory observations: 8
-- Unavailable measurements: 5
-- Outside scoring scope: 22
+- Unavailable measurements: 6
+- Outside scoring scope: 25
 - Counts show recorded finding severity\. Scoring uses the evidence verified for each criterion\.
 
 ## Score reliability
 
-- The available evidence cannot support an overall headline score\.
-- Provisional measured subset: 85 / 100\.
-- Bounds from the available measurements: 0–100 / 100\.
+- Provisional\. Unresolved measurements may change the final result\.
+- Coverage is limited to the recorded crawl\.
+- Insufficient evidence\. The available evidence cannot support an overall headline score\.
+- Possible range: 0\.00–100\.00 / 100\.
+- Available measurements cannot establish a useful positive lower bound\.
 - Measured pages: 3
 - Pages with unknown applicability: 1
 - Measured category weight: 30
@@ -39,18 +45,22 @@ Insufficient evidence
 
 ## Score coverage by category
 
-- Core · category weight 14 · measured 24 of 24 applicable criterion weight \(24 nominal\) · bounds 0–100 / 100
-- Links · category weight 9 · measured 25 of 28 applicable criterion weight \(31 nominal\) · bounds 0–100 / 100
-- Mobile · category weight 7 · measured 3 of 3 applicable criterion weight \(26 nominal\) · bounds 0–100 / 100
+- Core · category weight 14 · measured 24 of 24 applicable criterion weight \(24 nominal\) · bounds 0\.00–100\.00 / 100
+- Links · category weight 9 · measured 25 of 28 applicable criterion weight \(31 nominal\) · bounds 0\.00–100\.00 / 100
+- Mobile · category weight 7 · measured 3 of 3 applicable criterion weight \(26 nominal\) · bounds 0\.00–100\.00 / 100
+
+## URL discovery coverage
+
+- XML sitemaps: 1 eligible, 1 measured, 0 unmeasured
 
 ## Rule coverage
 
-- 398 catalog rules · 54 selected · 68 measured results · 1 advisory results · 12 not measured
-- 113 diagnostic results
-- 22 not applicable
+- 402 catalog rules · 54 selected · 67 measured results · 1 advisory results · 6 not measured
+- 110 diagnostic results
+- 32 not applicable
 - 0 unknown applicability
+- could\-not\-verify: 1
 - disabled: 4
-- not\-applicable: 7
 - not\-compared: 1
 
 ## Audit focus
@@ -60,19 +70,16 @@ Insufficient evidence
 
 ## Fix queue
 
-- Ordered by repair priority, severity, evidence, and scope\. Estimated points refer to scored checks\.
-- 1\. Localhost · 3 failed · 3 affected URLs · Scored
-- 2\. Description Present · 1 failed · 1 affected URLs · Scored
-- 3\. Viewport Present · 1 failed · 1 affected URLs · Scored
-- 4\. Broken Internal · 1 failed · 1 affected URLs · Scored
-- 5\. Orphan Pages · 3 with warnings · 3 affected URLs · Scored
-- 6\. Weak Inbound · 3 with warnings · 3 affected URLs · Diagnostic
-- 7\. Title Unique · 2 with warnings · 2 affected URLs · Scored
-- 8\. Dead End Pages · 2 with warnings · 2 affected URLs · Diagnostic
-- 9\. Internal Present · 2 with warnings · 2 affected URLs · Diagnostic
-- 10\. Robots Meta · 1 with warnings · 1 affected URLs · Diagnostic
-- 11\. Anchor Text · 1 with warnings · 1 affected URLs · Diagnostic
-- 12\. Invalid · 1 with warnings · 1 affected URLs · Diagnostic
+- Your preferences come first, then verified access, delivery and safety issues\. Severity, evidence and affected URLs break ties\. Estimated points refer to scored checks\.
+- 1\. Broken Internal · 1 failed · 1 affected URLs · Scored
+- 2\. Localhost · 3 failed · 3 affected URLs · Scored
+- 3\. Description Present · 1 failed · 1 affected URLs · Scored
+- 4\. Viewport Present · 1 failed · 1 affected URLs · Scored
+- 5\. Weak Inbound · 3 with warnings · 3 affected URLs · Diagnostic
+- 6\. Title Unique · 2 with warnings · 2 affected URLs · Scored · Hypothesis · The repeated title may come from a shared template\. Check the title source on each page before changing it\.
+- 7\. Dead End Pages · 2 with warnings · 2 affected URLs · Diagnostic
+- 8\. Internal Present · 2 with warnings · 2 affected URLs · Diagnostic
+- 9\. Invalid · 1 with warnings · 1 affected URLs · Diagnostic
 
 ## Estimated points lost by category
 
@@ -148,13 +155,15 @@ Found 6 failing checks, most important first:
 - **Details:**
   - totalChecked: `1`
   - totalLinks: `1`
+  - destinationSamples: `\[\{"href":"http://127\.0\.0\.1:18765/gone","statusCode":404,"finalUrl":"http://127\.0\.0\.1:18765/gone",\.\.\.`
+  - sourceUrl: `http://127\.0\.0\.1:18765/broken`
   - brokenCount: `1`
-  - brokenLinks: `\[\{"href":"http://127\.0\.0\.1:18765/gone","statusCode":404\}\]`
+  - brokenLinks: `\[\{"href":"http://127\.0\.0\.1:18765/gone","statusCode":404,"finalUrl":"http://127\.0\.0\.1:18765/gone"\}\]`
   - pageUrl: `http://127\.0\.0\.1:18765/broken`
 
 ## :warning: Warnings
 
-Found 12 warnings, most important first:
+Found 10 warnings, most important first:
 
 ### core\-description\-length
 
@@ -169,20 +178,6 @@ Found 12 warnings, most important first:
   - maxLength: `160`
   - description: `Learn how to audit a website with practical technical checks, clear evidence, accessible content,\.\.\.`
   - pageUrl: `http://127\.0\.0\.1:18765/crawl`
-
-### links\-orphan\-pages
-
-- **Category:** Links
-- **Status:** :warning: Warning
-- **Message:** One inspected page links to this URL
-- **Scoring role:** Scored
-- **Affects:** 3 of 4 pages — http://127\.0\.0\.1:18765/healthy, http://127\.0\.0\.1:18765/broken, http://127\.0\.0\.1:18765/noindex
-- **Details:**
-  - inboundLinkCount: `1`
-  - outboundInternalLinkCount: `0`
-  - pagesCrawled: `4`
-  - linkedFrom: `\["http://127\.0\.0\.1:18765/crawl"\]`
-  - pageUrl: `http://127\.0\.0\.1:18765/healthy`
 
 ### links\-weak\-inbound
 
@@ -288,20 +283,6 @@ Found 12 warnings, most important first:
   - title: `x`
   - pageUrl: `http://127\.0\.0\.1:18765/broken`
 
-### links\-anchor\-text
-
-- **Category:** Links
-- **Status:** :warning: Warning
-- **Message:** Found 1 link\(s\) with non\-descriptive anchor text \(100\.0% of all links\)
-- **Scoring role:** Diagnostic
-- **Page:** http://127\.0\.0\.1:18765/broken
-- **Details:**
-  - issueCount: `1`
-  - totalLinks: `1`
-  - issues: `\[\{"href":"http://127\.0\.0\.1:18765/gone","text":"click here","issue":"Non\-descriptive anchor text"\}\]`
-  - suggestion: `Use descriptive anchor text that tells users and search engines what the linked page is about`
-  - pageUrl: `http://127\.0\.0\.1:18765/broken`
-
 ### links\-invalid
 
 - **Category:** Links
@@ -333,9 +314,9 @@ Internal link strength of the 4 crawled pages, 0 to 100. A metric: it changes no
 
 | Metric | Count |
 |--------|-------|
-| Measured checks | 181 |
+| Measured checks | 177 |
 | :white_check_mark: Passed | 153 |
-| :warning: Warnings | 21 |
+| :warning: Warnings | 17 |
 | :x: Failures | 7 |
 
 ---

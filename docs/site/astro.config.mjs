@@ -11,6 +11,7 @@ export default defineConfig({
   site,
   base,
   output: 'static',
+  redirects: { '/features/cli-configuration': pageUrl('cli/configuration').pathname },
   markdown: { processor: satteri({ hastPlugins: [tableAccessibility, qrImages] }) },
   trailingSlash: 'always',
   integrations: [

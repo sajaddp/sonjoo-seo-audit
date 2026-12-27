@@ -61,8 +61,7 @@ The latest [stable download](https://github.com/sajaddp/sonjoo-seo-audit/release
 
 | Tested build and date | Source and scope | Settings and evidence |
 | --- | --- | --- |
-| [v1.6.3](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.6.3) · December 20, 2026 | Project validation of 400 rules in 2,535 fixture cases. No independent detection grade or performance measurement is documented for this release. | [CI run](https://github.com/sajaddp/sonjoo-seo-audit/actions/runs/50674482457/job/156365882618) on Ubuntu 24.04 with Chromium and locked dependencies. Check out `v1.6.3` and repeat the [full validation](#reproducibility-and-regression-prevention) with the [tagged fixtures](https://github.com/sajaddp/sonjoo-seo-audit/tree/v1.6.3/tests/fixtures/rule_validation). |
-| v1.6.0 · evidence verified December 16, 2026 | Project performance trial. One 1,000-page loopback crawl in 26.031 seconds, including storage and export. | Linux x64, HTTP only, concurrency 20, five requests per host, no sitemap discovery or external link checks. [Hardware, commands and receipts](benchmark-results/current.md) |
+| 1.8.0 pre-release · December 27, 2026 | Project benchmark of HTTP crawls and audits up to 50,000 pages. It measures resource use and throughput only. | [Linux setup and results](#http-benchmark-on-linux) · [Raw measurements](crawl-benchmark.csv) · [Tested commit](https://github.com/sajaddp/sonjoo-seo-audit/commit/faff15f978fd115941e63c4129a59df7ef8cb862) |
 | v1.5.0 · December 6, 2026 | Independent CrawlCheck evaluation. 42.5 of 73 points on planted faults, with a clean comparison site. The study credited partial matches and recorded four wrong answers. | Hosted Linux, build `9db68fb1`, headless Chrome and direct access. The graded first run used `sonjoo audit <URL> --crawl --max-pages 200 --no-save --fail-under 0 --format json`. [Method](https://crawlcheck.io/research/best-ai-audit-tool#method) and [grade, raw file names and second command](https://crawlcheck.io/research/best-ai-audit-tool-round-2/evidence/grades/sonjoo.json) |
 
 The independent grade covers only the tested sites and build. A miss in that study needs a new measurement on a newer release before it can be called fixed or still present. Passing project fixtures alone cannot establish that.
@@ -126,7 +125,105 @@ The stock benchmark runs deterministic loopback workloads and verifies the expec
 | Network activity | Fixture request counts, including applicable retries, assets, and rule probes. Separate collection and analysis traffic when available. |
 | Throughput | The verified number of units, such as eligible HTML pages, divided by elapsed time for the named phase. State the denominator and time boundary. |
 
-Fixture capacity, local network conditions, and system caches matter. The stock workload calibrates the fixture and can mark a saturated or uncalibrated case inconclusive. The [benchmark guide](CRAWL_BENCHMARK.md) records each measured build and workload. Distinguish the configured reservation budget, process RSS and the isolated Sonjoo cgroup peak. The cgroup includes charged file cache and kernel memory. External browser processes run separately.
+Fixture capacity, local network conditions, and system caches matter. The stock workload calibrates the fixture and can mark a saturated or uncalibrated case inconclusive. The [benchmark guide](CRAWL_BENCHMARK.md) explains how to reproduce each workload. Distinguish the configured reservation budget, process RSS and the isolated Sonjoo cgroup peak. The cgroup includes charged file cache and kernel memory. External browser processes run separately.
+
+### HTTP benchmark on Linux
+
+On December 27, 2026, we benchmarked a pre-release build of Sonjoo 1.8.0
+([commit faff15f](https://github.com/sajaddp/sonjoo-seo-audit/commit/faff15f978fd115941e63c4129a59df7ef8cb862))
+against a local test site on a shared Linux machine.
+
+**Crawl** fetches pages and writes a resumable journal. **Audit** starts
+from scratch, crawls the site, runs all 402 selected rules, saves to SQLite
+and writes a compressed JSON report. Each row below summarizes three timed runs
+after one warm-up. Throughput uses the median elapsed time. The range and
+maximum exclude the warm-up.
+
+| CLI task | Pages | Median (s) | Range (s) | Pages/s | Median peak RSS (MiB) | Highest peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Crawl | 100 | 0.097 | 0.094–0.098 | 1,033.9 | 26.2 | 26.5 |
+| Crawl | 1,000 | 0.596 | 0.590–0.860 | 1,678.2 | 27.6 | 27.8 |
+| Audit | 100 | 1.638 | 1.633–1.737 | 61.1 | 59.1 | 59.2 |
+| Audit | 1,000 | 17.430 | 16.388–17.956 | 57.4 | 67.7 | 67.8 |
+
+#### Larger sites
+
+We ran each case once, without a separate warm-up. These individual times
+show the cost of processing a larger site. They do not measure run-to-run
+variation. Peak disk counts files visible in the run directory, sampled
+every 200 ms. Allow extra space for temporary files and verification.
+
+| CLI task | Pages | Elapsed (s) | Pages/s | Peak RSS (MiB) | Peak disk (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Crawl | 10,000 | 7.029 | 1,422.7 | 31.3 | 71.7 |
+| Audit | 10,000 | 181.301 | 55.2 | 82.1 | 3,387.7 |
+| Crawl | 50,000 | 35.593 | 1,404.8 | 32.3 | 350.6 |
+| Audit | 50,000 | 901.923 | 55.4 | 91.9 | 17,031.5 |
+
+[Inspect the raw measurements (CSV)](crawl-benchmark.csv) for all 20 runs, including
+warm-ups. The verifier checked the exact URL set and SQLite integrity
+after each timed command. Every audit found the seeded missing title on
+`/category/00001`. The direct and saved reports matched within each run.
+The 10,000-page audit recorded 60,000 unmeasured results across 4,020,000
+rule-page rows. At 50,000 pages, 350,000 of 20,100,000 were unmeasured.
+The extra unmeasured check per page was `content-duplicate-near`. This
+fixture exceeded the 5,000,000 candidate-pair limit, so Sonjoo could not
+assess near duplicates on any of the 50,000 pages. All URLs were processed.
+
+#### Test conditions
+
+- Debian 13, Linux 6.18.64 x86-64, AMD EPYC 9V74, a CPU quota equivalent to four cores and a 16 GiB memory limit. Sonjoo used Automatic memory management.
+- Rust 1.100.1, Cargo release profile with the locked dependencies, Python 3.12.14 and ijson 3.6.0. Both builds used the same source commit.
+- CLI SHA-256 for 100 and 1,000 pages was `38a1fefea79187c3c723b29a598425fdada6a4e2c8a753318975450fe457ad48`. For 10,000 and 50,000 pages it was `88ff732a26ab51bbdc6b8c45e2c357ac30c156958e754e52a994fc172c8c6002`.
+- The `healthy` loopback fixture used seed 719777. Concurrency was 20 overall and five per host, with zero configured delays and robots enforcement on. Chromium rendering, sitemap discovery and external link checks were off.
+- Each command used a fresh workspace and Sonjoo home. OS caches were left intact. Elapsed time includes CLI startup and exit. It excludes fixture startup and verification. Peak RSS uses the larger of the sampled process-group RSS (200 ms interval) and the child high-water mark from `wait4`. The fixture and verifier are outside that measurement.
+
+The short crawl runs are sensitive to scheduling and timer resolution.
+Real sites add network latency, server delays and potentially browser work.
+Use these measurements for reference when repeating this workload.
+
+#### Repeat the HTTP benchmark
+
+Run from the repository root in Bash with Python assertions enabled.
+To reproduce the recorded build, set `source_dir` to a separate checkout
+of `faff15f`. The commands use the verification driver from this checkout.
+Choose a temporary volume with space for the databases and both exports.
+
+```bash
+set -eu
+unset SONJOO_PROCESS_MEMORY_BYTES
+source_dir=${source_dir:-$PWD}
+(
+  cd "$source_dir"
+  cargo test --release --locked --test crawl_benchmark --no-run
+  SONJOO_BENCH_FIXTURE_SMOKE=1 cargo test --release --locked --test crawl_benchmark smoke -- --exact
+)
+work=$(mktemp -d)
+python3 -m venv "$work/venv"
+python="$work/venv/bin/python"
+"$python" -m pip install ijson==3.6.0
+measure_sonjoo() {
+  "$python" -B tests/fixtures/crawl_benchmark/verify_audit.py \
+    --binary "$source_dir/target/release/sonjoo" --mode "$1" --pages "$2" \
+    --work "$work/$1-$2-$3" "${@:4}"
+}
+for mode in collection audit; do
+  for pages in 100 1000; do
+    for run in warmup 1 2 3; do
+      measure_sonjoo "$mode" "$pages" "$run"
+    done
+  done
+done
+measure_sonjoo collection 10000 1
+measure_sonjoo audit 10000 1
+measure_sonjoo collection 50000 1
+measure_sonjoo audit 50000 1 --disk-mib 20480 --timeout-seconds 3600
+```
+
+Check `verified` in each `receipt.json` before comparing
+`measurements.wallSeconds` or `measurements.peakRssBytes`. Exclude warm-ups.
+The CSV includes each audit's report digest for comparison with its saved
+copy. Timestamps and local ports can change the digest between runs.
 
 ## Reproducibility and regression prevention
 

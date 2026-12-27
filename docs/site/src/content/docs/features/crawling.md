@@ -71,6 +71,19 @@ Set CLI discovery options in the `[crawler]` block of `sonjoo.toml`.
 - Use `*` to match within a path segment and `**` to match across segments. `?` matches a single character. For example, `/docs/**` matches `/docs` and paths below it.
 - Configure `allow_query_params` to retain only the named query parameters, or `drop_query_prefixes` to remove tracking parameters without an allowlist. Crawl URL normalization also removes fragments and sorts query parameters by name. Preserve any parameters that select genuinely different content.
 
+### Exclude individual links
+
+Set `crawler.exclude_link_selectors = ["nav", "footer", "a.filter"]` in TOML or
+enter one CSS selector per line in the profile's URL filters. A match on the
+anchor itself or any ancestor skips that occurrence before deduplication in
+HTTP and rendered discovery. Other occurrences, canonical links, seeds and
+sitemaps remain eligible under the normal URL and robots rules. This does
+not change the HTML inspected for SEO checks. Use up to 32 selectors of 512
+bytes each. The report's `extras.linkExclusions` retains the active rules,
+occurrence count and up to 25 examples across documents. Reanalysis uses
+the selectors recorded during collection. A nonzero `missingRenderedPages`
+means that some rendered HTML was unavailable and the count is partial.
+
 ## Set budgets and respect site directives
 
 For example, set a limit of 50 pages and a 120-second collection budget.

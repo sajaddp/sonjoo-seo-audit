@@ -77,7 +77,8 @@ def run(args):
             if args.mode == 'render':
                 base.extend(['--categories', 'js'])
         try:
-            metrics = observed_process(base, args.work, {'seconds': 1500, 'rssMiB': 8192, 'diskMiB': 10000},
+            budget = {'seconds': args.timeout_seconds, 'rssMiB': 8192, 'diskMiB': args.disk_mib}
+            metrics = observed_process(base, args.work, budget,
                                        args.work / 'process.log', env=env)
         finally:
             fixture.shutdown()
@@ -146,6 +147,8 @@ if __name__ == '__main__':
     p.add_argument('--pages', required=True, type=int)
     p.add_argument('--mode', choices=['audit', 'collection', 'render'], default='audit')
     p.add_argument('--worker-budget-bytes', type=int)
+    p.add_argument('--disk-mib', type=int, default=10000, help='Workspace disk limit in MiB (default: 10000)')
+    p.add_argument('--timeout-seconds', type=int, default=1500, help='CLI time limit in seconds (default: 1500)')
     p.add_argument('--verify-only', action='store_true')
     args = p.parse_args()
     args.repo = args.repo.resolve(strict=True)
@@ -153,6 +156,8 @@ if __name__ == '__main__':
     args.work = args.work.resolve()
     if not 1 <= args.pages <= sys.maxsize:
         p.error('Page count must be positive and fit a Python collection size.')
+    if args.disk_mib < 1 or args.timeout_seconds < 1:
+        p.error('Disk and time limits must be positive.')
     if args.verify_only:
         sys.path.insert(0, str(args.repo / 'tests/fixtures/crawl_benchmark'))
         from generator import node

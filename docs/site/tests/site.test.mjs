@@ -238,15 +238,29 @@ test('homepage links directly to the published installers, archives, MCP bundle 
   assert.equal(structuredData(doc).softwareVersion, tag.slice(1));
 });
 
-test('historical results link to the tested builds and their evidence', () => {
-  const section = page('').querySelector('.research');
-  assert.match(section.textContent, /Independent evaluation of v1\.5\.0/);
-  assert.ok(section.querySelector('a[href$="#evidence-by-release"]'));
-  const evidence = page('guides/methodology')
-    .querySelector('.sl-heading-wrapper:has(> #evidence-by-release) ~ table').textContent;
-  assert.match(evidence, /v1\.6\.3.*Project validation.*No independent/s);
-  assert.match(evidence, /v1\.6\.0.*Project performance/s);
-  assert.match(evidence, /v1\.5\.0.*Independent CrawlCheck/s);
+test('the external grade stays tied to the tested release without archived performance trials', () => {
+  for (const text of [
+    readBuilt(pageUrl('').pathname),
+    readBuilt(pageUrl('guides/methodology').pathname),
+    readBuilt(markdownPath('guides/methodology')),
+    readBuilt(markdownPath('')),
+    readBuilt(base + '/docs_map.md'),
+  ]) {
+    assert.match(text, /v1\.5\.0/);
+    assert.doesNotMatch(text, /benchmark-results\/current\.md|26\.031 seconds/);
+  }
+  const evaluation = page('').querySelector('.research');
+  assert.match(evaluation.textContent, /Independent evaluation of v1\.5\.0/);
+  assert.match(evaluation.querySelector('.research-number').textContent, /42\.5 \/ 73/);
+  assert.ok(evaluation.querySelector('a[href$="#evidence-by-release"]'));
+  assert.ok(evaluation.querySelector('a[href^="https://crawlcheck.io/"][href$="/sonjoo.json"]'));
+  const validation = page('guides/methodology')
+    .querySelector('.sl-heading-wrapper:has(> #evidence-by-release) ~ table');
+  assert.match(validation.textContent, /1\.8\.0 pre-release.*Project benchmark.*50,000 pages.*resource use and throughput only/s);
+  assert.match(validation.textContent, /v1\.5\.0.*Independent CrawlCheck/s);
+  assert.ok(validation.querySelector('a[href$="#http-benchmark-on-linux"]'));
+  assert.ok(validation.querySelector('a[href$="/docs/crawl-benchmark.csv"]'));
+  assert.ok(validation.querySelector('a[href*="/commit/"]'));
 });
 
 test('the sitemap and output contain exactly the intended indexable HTML pages', () => {
@@ -262,8 +276,13 @@ test('the sitemap and output contain exactly the intended indexable HTML pages',
     .filter((dirent) => dirent.isFile() && dirent.name.endsWith('.html'))
     .map((dirent) => relative(dist, resolve(dirent.parentPath, dirent.name)).replaceAll('\\', '/'));
   assert.deepEqual(html.sort(), [
-    '404.html', ...slugs.map((slug) => (slug ? slug + '/' : '') + 'index.html'),
+    '404.html', 'features/cli-configuration/index.html', ...slugs.map((slug) => (slug ? slug + '/' : '') + 'index.html'),
   ].sort());
+  const redirect = page('features/cli-configuration');
+  const target = pageUrl('cli/configuration');
+  assert.equal(redirect.querySelector('meta[name=robots]').getAttribute('content'), 'noindex');
+  assert.equal(redirect.querySelector('meta[http-equiv=refresh]').getAttribute('content'), '0;url=' + target.pathname);
+  assert.equal(redirect.querySelector('link[rel=canonical]').getAttribute('href'), target.href);
   assert.equal(builtFile(base + '/todo.md'), undefined);
   assert.equal(builtFile(base + '/robots.txt'), undefined);
   const notFound = new DOMParser().parseFromString(readBuilt(base + '/404.html'), 'text/html');

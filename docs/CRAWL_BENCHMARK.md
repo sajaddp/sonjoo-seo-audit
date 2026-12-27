@@ -2,13 +2,14 @@
 
 Sonjoo's benchmark suite measures the production crawler, rule analysis,
 reporting, and journal recovery against deterministic websites served on
-loopback. The results describe these workloads on the recorded machine.
+loopback. See the [Linux HTTP benchmark](METHODOLOGY.md#http-benchmark-on-linux)
+for verified crawl and audit times, memory usage and raw measurements.
 
 The engine accepts explicit positive page budgets. Set
 `SONJOO_BENCH_SCALE_PAGES` to override the `scale` profile's default of
 10,000 pages across all three workloads. The mixed fixture needs at least
 eight pages. The verification scripts take `--pages` directly. Larger
-counts retain the same time, disk and memory safeguards. The fixture and
+counts retain the same time, disk and memory safeguards by default. The fixture and
 verifier also need memory for their inventories. The CLI defaults to
 Automatic. For the 2 GiB reference checks, run
 `export SONJOO_PROCESS_MEMORY_BYTES=2147483648` before starting Sonjoo.
@@ -99,8 +100,14 @@ workspace disk usage, throughput and verification outcome. Unnamed temporary
 files and kernel file-cache charges are outside the workspace size sample.
 The verifier runs separately from the measured command.
 
-These results apply only to the sampled workloads. See the
-[architectural acceptance criteria](https://github.com/sajaddp/sonjoo-seo-audit/issues/96).
+The verifier normally stops the CLI at 10,000 MiB of workspace files or
+1,500 seconds. The [50,000-page audit](METHODOLOGY.md#http-benchmark-on-linux) used
+`--disk-mib 20480 --timeout-seconds 3600` for that run only.
+The 8,192 MiB process RSS safeguard and Sonjoo's Automatic memory management
+remained in effect. Verification needs additional time and disk space to
+export the saved report.
+
+These results apply only to the sampled workloads.
 
 ### Forced-stop recovery check
 
@@ -167,37 +174,12 @@ done
 python3 scripts/benchmark_link_depth_order.py "$binary" "$(mktemp -d)/depth"
 ```
 
-### Independent recovery and evidence checks
-
-On 2026-12-14 an independent AI reviewer examined the code and ran the
-production CLI on `d9dc4db1ccd3b34a873b51a163fe718b970a82d2`.
-CLI SHA-256
-`17a816b74b6694490aa3d8306d9ca2542fca5f673c442f25b37f6223cea31617`.
-
-| Finding | Independent observations on Linux |
-| --- | --- |
-| 1. Sitemap memory | Plain XML and opaque gzip with a 36 MiB comment each completed 12/12 pages at 512 MiB, both uninterrupted and after a restart at four commits. No committed document GET repeated. Coverage, evidence, scores and reliability matched. Direct and saved JSON.GZ payloads agreed within each run. |
-| 2. Nested indexes | Clean and resumed runs preserved all 2,000 gaps in order with exact parent and child URLs. With six roots of 36,000 references each and both limits at 512 MiB, two trials peaked at 84,732 and 84,576 KiB RSS. Both stopped at admission with exit 2 after one root and one child GET, before committing a page or inventory or publishing a report. |
-| 3. Host delay | The second and third GETs were 5,114 ms apart without interruption, 5,059 ms apart after restarting at the first 429 and 5,062 ms apart after restarting at the second. Six seconds of downtime yielded a 6,066 ms interval. All runs measured both pages. |
-| 4. JSON-LD | Product and ProductGroup in direct, array, object and mixed nested graph forms each produced 98,304 ordered issues at 32 repetitions and 393,216 at 128. All eight cases at 256 stopped at JSON-LD evidence admission with exit 2. |
-
-The nested-index stress cases demonstrate controlled refusal. Linux
-`wait4` measured CLI RSS on a shared host.
-
 ## Automatic and Custom validation
-
-An independent Linux dashboard and API check at
-`d5ed702c15134270a2b66c0fc33915f687d3a8d0` verified the 2.5 GiB minimum.
-The browser rejected `2.4999999999999999` GiB and equivalent exponential
-forms. Flat and nested API requests returned HTTP 400. Valid limits of
-2.5 and 4.125 GiB produced 2,684,354,560 and 4,429,185,024 bytes.
-Automatic omitted the per-run limit.
 
 Use Linux and the Python environment from [audit verification](#audit-verification)
 with the stock loopback fixture. The verifier reads a single capture and
 starts fresh CLI processes with separate homes. The two Custom settings use the byte values
-produced by the dashboard. The independent dashboard checks cover the
-conversion into those settings. Run from the repository root.
+produced by the dashboard. Run from the repository root.
 
 ```sh
 unset SONJOO_PROCESS_MEMORY_BYTES
@@ -224,33 +206,15 @@ sorted. Array order is preserved. Only audit IDs, audit start and completion
 times, report timestamps and random 16-digit hexadecimal suffixes of
 `technical-404-page` probe URLs are excluded from cross-run comparisons.
 
-The reviewer independently replayed five pages under five configurations.
-All 1,995 ordered findings and the provisional score of 79 matched.
-Separate live Chromium 156 checks with `verify_audit.py` and
-`--mode render --pages 5` used Automatic and `--worker-budget-bytes 2684354560`.
-They verified 85 JS findings per run and exact equality of each
-direct and saved logical result. Live captures differ between runs.
-
-The reviewer also held an oversized reservation with a saved-page reader.
-To exercise this case, load an HTML comment containing
+To test an oversized reservation with a saved-page reader, load an HTML comment containing
 `floor((process_limit - 256 MiB - 0.5 MiB) / 520)` repeated `<` characters
 through `crawl_store::load_value`. Keep it live while starting two stored
 five-page analyses with title and H1 checks, one Automatic and one at
-2.5 GiB. At shared limits of 512 MiB, 2 GiB and 4 GiB both jobs reported
-`resource-exhausted` at the finding spool. After dropping the reader,
-both audits completed alongside two concurrent saved-report readers.
-All four results matched the baseline categories. At 4 GiB the reported
-effective budgets were 4 GiB and 2.5 GiB. Peak RSS was 69,780 KiB. The
-parser estimate deliberately charges possible markup inside comments.
+2.5 GiB. Test shared limits of 512 MiB, 2 GiB and 4 GiB. Drop the reader and
+compare both audits with the baseline. The parser estimate deliberately
+charges possible markup inside comments.
 
 ## Isolated Linux measurements
-
-See the [v1.6.0 project benchmark](benchmark-results/current.md)
-for release measurements and downloadable, checksummed evidence.
-
-Historical source-build results remain at the measured project's earlier
-revision. See [the Linux VM and isolated cgroup trials](https://github.com/sajaddp/sonjoo-seo-audit/blob/870243439aa1b017d52bea060d69d7ff8f2edfae/docs/CRAWL_BENCHMARK.md#automatic-on-a-2-gib-linux-vm)
-and [the Rust migration comparison](https://github.com/sajaddp/sonjoo-seo-audit/blob/870243439aa1b017d52bea060d69d7ff8f2edfae/docs/benchmark-results/issue-99.md).
 
 The manual **Crawl Benchmark Lab** workflow also offers a `reference`
 profile. Select the branch to measure. On a single Ubuntu runner it builds
@@ -339,12 +303,12 @@ measure allocator slack, WebSocket growth, TLS or native-library overhead.
 To exercise recovery under browser pressure, serve a loopback page whose
 script runs `console.warn(i + "x".repeat(1048576))` for 30 iterations.
 Use `sonjoo crawl URL --render --max-pages 1` with `memory_budget_bytes`
-set to 536870912 in `[crawler]`. The run exited with code 2, reported
-insufficient browser evidence memory and left the URL pending with zero
-committed pages. Remove the console traffic, insert a link to
+set to 536870912 in `[crawler]`. Check for exit code 2, an insufficient
+browser evidence memory error and a pending URL with zero committed pages.
+Remove the console traffic, insert a link to
 `/rendered-only` through JavaScript and run `sonjoo crawl --resume ID`.
-The resumed crawl committed the page once, retained the browser measurements
-and recorded the new link in both `crawlRenderedLinks` and the frontier.
+Verify that the resumed crawl commits the page once, retains the browser
+measurements and records the new link in both `crawlRenderedLinks` and the frontier.
 
 **Offline PDF.** Run with the normal sandbox and local file permissions.
 

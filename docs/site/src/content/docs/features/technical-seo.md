@@ -42,6 +42,35 @@ Sitemap rules examine URL counts and sizes, duplicate entries within and across 
 - **Page language.** [Content language](../rules/i18n/#i18n-content-language) compares a valid root `lang` with the original HTML main text for English, Persian and Arabic. Regional variants share the same primary language. The local sample excludes navigation, code, hidden markup and passages marked in another language. It stops at 8,192 characters or 1,000 tokens. A decision needs at least 50 words, 90% script agreement, five distinct marker words, one marker per eight words and a fourfold lead over competing markers. Sparse, ambiguous and unsupported text stays unmeasured. Verify a warning with a fluent reader, especially on translated or JavaScript-driven pages. It has no score penalty.
 - **Internationalization.** Verify language declarations and inspect hreflang targets for broken responses, redirects, conflicting annotations, language mismatches, lack of reciprocal links, and `x-default`. Some relationships require a crawl or a successful target probe. See [language and locale rules](../rules/i18n/) and [hreflang reciprocity](../rules/crawl/#crawl-hreflang-reciprocity).
 
+### Compare trailing slash variants
+
+Enable `crawler.check_slash_variants = true` to compare the first eight
+extensionless, non-root paths without query strings. The report reuses
+observations before trying one same-origin request per missing form under
+the public crawl policy (12 seconds total, no redirect following). Staging,
+explicit lists, simulated robots policies, network profiles and saved
+analysis use observations only. Redirect and canonical query strings are
+compared before redaction. Invalid or conflicting canonical targets cannot
+establish agreement. See `extras.slashVariants` for
+statuses, redirect targets, canonicals and primary text fingerprints. An
+exact match of at least 80 characters suggests duplication. A detected
+challenge makes the comparison unverified. The existing
+link consistency rule still describes only links.
+
+### Validate AMP documents locally
+
+Install Node.js and download a trusted copy of the [official validator bundle](https://cdn.ampproject.org/v0/validator_wasm.js).
+Set the process environment variable `SONJOO_AMP_VALIDATOR` to its absolute
+path. This file is executable code. Keep it outside untrusted projects.
+The AMP pairing rule validates observed AMP HTML locally without running
+page scripts or sending HTML elsewhere. Diagnostics include the validator
+and spec revisions, URL, line, column and the first 25 messages. A missing
+runtime, timeout or document larger than 4 MiB leaves validation unavailable.
+These advisory results never change scoring. **Official AMP validation** in
+the report shows up to 25 observations across paired and standalone AMP
+documents. Failures take priority over passing samples. The count and
+sample are also available under `extras.ampValidation` in JSON.
+
 ## Connection and policy signals
 
 The audited website's [connection and security rules](../rules/security/) report visible evidence such as HTTPS behavior, TLS certificate and protocol details where available, selected response headers, mixed content, cookie flags and lifetimes, and insecure form targets. The [policy signals category](../rules/legal/) checks for recognizable cookie-consent evidence. Review findings with the relevant security or policy owner; a technical audit does not establish security assurance or legal compliance.

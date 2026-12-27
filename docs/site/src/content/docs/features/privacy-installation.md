@@ -1,27 +1,9 @@
 ---
-title: Sonjoo installation, local data, and security
-description: Choose a Sonjoo package for macOS, Windows, or Linux. Learn what audits store, what runs locally, and when you need Chromium.
+title: Sonjoo privacy, local data and security
+description: Learn what Sonjoo stores locally, which requests leave your computer and how to control access to saved audits, exports and external services.
 ---
 
-Sonjoo runs on your computer. The desktop launcher opens the local dashboard in your default browser. The same executable provides the CLI and local stdio MCP server. A normal HTML audit needs network access to the authorized target; local rendering and lab measurements additionally need Chromium or Chrome.
-
-## Choose a release package
-
-Use an installer or portable archive from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases). Prebuilt packages include the CLI and MCP server and run without Rust, Cargo, or source compilation.
-
-| Platform | Desktop package | Portable or command-line access | Release verification coverage |
-| --- | --- | --- | --- |
-| macOS on Apple silicon and Intel | DMG containing the app and installation help. Drag the app into Applications. | Architecture-specific `.tar.gz` or the executable inside the installed app. | The release workflow checks installation and launch on macOS 15. The app is not Apple-notarized. |
-| Windows x64 and ARM64 | Unsigned MSI. Launch from the Start menu after setup. | CLI included in the MSI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`. | The release workflow checks MSI installation, launch, and uninstall on Windows Server 2022 (x64) and Windows 11 (ARM64). |
-| Linux x64 and ARM64 | DEB for supported Ubuntu and Debian systems. | GNU/Linux `.tar.gz` or the installed `sonjoo` command. | The release workflow checks Ubuntu 22.04, 24.04, and 26.04 and Debian 12. |
-
-Compare your file's SHA-256 against the entry for that exact filename in `SHA256SUMS` from the same GitHub release. The tagged publishing workflow verifies the release bundle against that file. See the [installation guide](../../start/install/) for command and launcher paths, [first-launch help for macOS](../../start/install/#if-macos-blocks-the-first-launch), and [release packaging and checksum commands](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#download-and-run). The release table describes packaged and verified targets; if your platform is not listed, check the prerequisites for a build from source.
-
-## Build from source or enable Chromium
-
-Install Git, stable Rust and Cargo, and a platform C toolchain. From a chosen Sonjoo checkout, run `cargo install --locked --path .`. On Windows the MSVC toolchain and Windows SDK are required. On macOS use the Xcode command-line tools. On Debian or Ubuntu use the standard compiler and linker tools. Run `sonjoo --version` and `sonjoo self doctor` to check the executable. [Build the CLI](../../start/install/#build-and-verify-the-cli)
-
-Install a compatible Chromium or Chrome executable for JavaScript rendering and browser measurements. Sonjoo can discover common installations. Set `SONJOO_CHROMIUM` to an executable path if Doctor cannot find it. Browser-only rules may be unmeasured when the browser or required evidence is unavailable. [Enable browser measurements](../../start/install/#enable-browser-measurements)
+Sonjoo runs on your computer. An audit contacts the target site. Optional integrations can send selected data to other services. For downloads, system requirements and Chromium setup, see [Install Sonjoo](../../start/install/).
 
 ## Know which data stays local
 
