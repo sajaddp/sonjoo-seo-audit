@@ -26,7 +26,7 @@ pub(crate) use html::archive::{
     ArchiveReadError, write as write_archived_html_report, write_spooled as write_spooled_html,
 };
 pub(crate) use spooled::write_spooled_audit_raw;
-pub use spooled::{write_spooled_audit, write_spooled_audit_compact};
+pub use spooled::{write_spooled_audit, write_spooled_audit as write_spooled_audit_compact};
 
 fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
@@ -1879,7 +1879,7 @@ pub fn render_crawl_analysis(result: Value, format: &str) -> Result<String> {
 /// Write an audit report without cloning its per-page findings or buffering the JSON.
 pub fn write_audit_json(result: &mut Value, writer: impl std::io::Write) -> Result<()> {
     prepare_report(result, false)?;
-    serde_json::to_writer_pretty(writer, result)?;
+    serde_json::to_writer(writer, result)?;
     Ok(())
 }
 
@@ -1926,7 +1926,7 @@ pub fn write_gzip_json<T>(
 
 pub fn write_crawl_analysis_json(result: &mut Value, writer: impl std::io::Write) -> Result<()> {
     prepare_report(result, true)?;
-    serde_json::to_writer_pretty(writer, result)?;
+    serde_json::to_writer(writer, result)?;
     Ok(())
 }
 
@@ -1976,7 +1976,7 @@ pub fn omit_analysis_run(audit: &mut Value) {
 pub fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<String> {
     let result = prepare_report(&mut report, omit_run)?;
     if format == "json" {
-        return Ok(serde_json::to_string_pretty(&report)?);
+        return Ok(serde_json::to_string(&report)?);
     }
     if result
         .get("categoryResults")

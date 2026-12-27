@@ -3490,6 +3490,12 @@ mod tests {
                 let mut decoded = Vec::new();
                 GzDecoder::new(file).read_to_end(&mut decoded).unwrap();
                 assert_eq!(decoded.ends_with(b"\n"), newline);
+                assert!(
+                    !decoded
+                        .strip_suffix(b"\n")
+                        .unwrap_or(&decoded)
+                        .contains(&b'\n')
+                );
                 assert_eq!(
                     serde_json::from_slice::<Value>(&decoded).unwrap(),
                     serde_json::from_slice::<Value>(&expected).unwrap(),
