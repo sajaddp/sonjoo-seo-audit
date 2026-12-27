@@ -129,9 +129,9 @@ Fixture capacity, local network conditions, and system caches matter. The stock 
 
 ### HTTP benchmark on Linux
 
-On December 27, 2026, we ran the CLI from [commit d87266f](https://github.com/sajaddp/sonjoo-seo-audit/commit/d87266fa797e96aad162e2f1dcd8e09ee9d94a14) against a local test site.
-The binary reports 1.7.2 and includes changes after that release.
-These timings describe this source build on a shared machine.
+On December 27, 2026, we benchmarked a pre-release build of Sonjoo 1.8.0
+([commit faff15f](https://github.com/sajaddp/sonjoo-seo-audit/commit/faff15f978fd115941e63c4129a59df7ef8cb862))
+against a local test site on a shared Linux machine.
 
 **Crawl** fetches pages and writes a resumable journal. **Audit** starts
 from scratch, crawls the site, runs all 402 selected rules, saves to SQLite
@@ -141,10 +141,10 @@ maximum exclude the warm-up.
 
 | CLI task | Pages | Median (s) | Range (s) | Pages/s | Median peak RSS (MiB) | Highest peak RSS (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Crawl | 100 | 0.143 | 0.122–0.177 | 700.1 | 25.7 | 25.8 |
-| Crawl | 1,000 | 0.573 | 0.571–0.583 | 1,744.3 | 26.9 | 27.1 |
-| Audit | 100 | 2.263 | 1.722–2.282 | 44.2 | 58.8 | 59.0 |
-| Audit | 1,000 | 17.927 | 17.096–18.169 | 55.8 | 67.4 | 67.4 |
+| Crawl | 100 | 0.097 | 0.094–0.098 | 1,033.9 | 26.2 | 26.5 |
+| Crawl | 1,000 | 0.596 | 0.590–0.860 | 1,678.2 | 27.6 | 27.8 |
+| Audit | 100 | 1.638 | 1.633–1.737 | 61.1 | 59.1 | 59.2 |
+| Audit | 1,000 | 17.430 | 16.388–17.956 | 57.4 | 67.7 | 67.8 |
 
 [Inspect the raw measurements (CSV)](crawl-benchmark.csv) for all 16 runs, including
 warm-ups. The verifier checked the exact URL set and SQLite integrity
@@ -157,7 +157,7 @@ required evidence was available.
 #### Test conditions
 
 - Debian 13, Linux 6.18.64 x86-64, AMD EPYC 9V74, a CPU quota equivalent to four cores and a 16 GiB memory limit. Sonjoo used Automatic memory management.
-- Rust 1.100.1, Cargo release profile with the locked dependencies, Python 3.12.14 and ijson 3.6.0. CLI SHA-256 `77825273322b662282f35441118ed4789f77d0592311d5dc353effbbf43ffe1b`.
+- Rust 1.100.1, Cargo release profile with the locked dependencies, Python 3.12.14 and ijson 3.6.0. CLI SHA-256 `38a1fefea79187c3c723b29a598425fdada6a4e2c8a753318975450fe457ad48`.
 - The `healthy` loopback fixture used seed 719777. Concurrency was 20 overall and five per host, with zero configured delays and robots enforcement on. Chromium rendering, sitemap discovery and external link checks were off.
 - Each command used a fresh workspace and Sonjoo home. OS caches were left intact. Elapsed time includes CLI startup and exit. It excludes fixture startup and verification. Peak RSS uses the larger of the sampled process-group RSS (200 ms interval) and the child high-water mark from `wait4`. The fixture and verifier are outside that measurement.
 
