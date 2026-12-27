@@ -81,6 +81,10 @@ Use `status` to check the local session, `properties` to load verified propertie
 {"action":"analytics","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}
 ```
 
+Set `"includeQueries": true` in the Google `searchConsole` object or the `analytics` action to request query and page pairs for the same verified property and period. The default is off. Each dimension set uses Web, final data and page aggregation, in batches of 1,000 up to 10,000 rows. A failed request saves neither batch.
+
+Read `performance.queries` from the saved or retained Search Console endpoint. `byQuery` maps each query to distinct landing URLs with positive impressions and their `clicks`, `impressions`, `ctr` (ratio) and `position`. `titles` maps URLs to recorded audit titles or `null`. `truncated` indicates that the query row limit was reached. Google can omit queries even below the limit. Use the independent page rows for totals. Search terms are excluded from audit exports.
+
 To request the indexed version of one saved inventory URL, submit its exact address. Google receives the full address, including any query string. The result is a saved snapshot with its own lookup time. The operation does not run a live test.
 
 ```json

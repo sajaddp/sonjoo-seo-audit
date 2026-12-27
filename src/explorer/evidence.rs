@@ -39,6 +39,8 @@ enum Scope<'a> {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Batch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queries: Option<search_console::Queries>,
     fields: Vec<String>,
     rows: Vec<Observation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -159,6 +161,7 @@ impl Import {
             })
             .collect();
         Ok(Batch {
+            queries: None,
             fields,
             rows,
             note: None,
@@ -264,6 +267,12 @@ impl Batch {
                     && !search_console::contains(property, &url)
                 {
                     return Ok(());
+                }
+                // Only an exact inventory URL can supply a landing page title.
+                if let Some(title) = self.queries.as_mut().and_then(|q| q.titles.get_mut(&url))
+                    && let Some(value) = record["title"].as_str().filter(|s| !s.trim().is_empty())
+                {
+                    *title = Some(value.chars().take(512).collect());
                 }
                 eligible += 1;
                 // At most one inventory page can match each returned observation.

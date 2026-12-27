@@ -359,7 +359,17 @@
 .google-match { color: var(--muted); }
 .google-page { display: flex; align-items: center; gap: 5px 16px; flex-wrap: wrap; }
 .google-page bdi { min-width: 0; overflow-wrap: anywhere; flex: 1 1 14rem; }
-.google-actions { display: flex; align-items: center; gap: 14px; font-size: .8125rem; }
+.google-overlap { min-width: 0; overflow-wrap: anywhere; }
+.google-overlap summary { color: var(--accent); font-weight: 650; }
+.google-overlap input { margin-block: 8px; width: min(100%, 28rem); }
+.google-overlap .google-performance { gap: 4px; }
+@media (min-width: 741px) {
+  .google-overlap .google-performance :is(td, th):nth-child(2) { white-space: normal; width: 30%; }
+}
+.google-query { display: flex; justify-content: space-between; gap: 12px; padding-block: 8px; text-align: start; color: var(--accent); border: 0; border-bottom: 1px solid var(--line); background: transparent; }
+.google-query:hover bdi { text-decoration: underline; }
+.google-query span { flex-shrink: 0; }
+.google-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: .8125rem; }
 .google-actions a { display: inline-flex; align-items: center; min-height: 34px; }
 .google-actions button.button { padding: 4px 8px; }
 .google-audit-error { flex-basis: 100%; color: var(--danger); }

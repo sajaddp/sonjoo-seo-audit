@@ -345,6 +345,48 @@ try {
   await metrics.getByRole('cell', { name: '25%' }).waitFor();
   assert.deepEqual(googleRequests, []);
 
+  // Page-only exports must not be used to infer query overlap.
+  assert.equal(await main.locator('.google-overlap').count(), 0);
+  const a = { clicks: 2, impressions: 10, ctr: 0.2, position: 2.4 };
+  const b = { clicks: 0, impressions: 7, ctr: 0, position: 4.1 };
+  await page.route(base + '/api' + new URL(page.url()).pathname + '/search-console', async route => {
+    const data = await (await route.fetch()).json();
+    data.performance.rows.find(row => row[1] === target)[5] = target + '#section';
+    data.performance.queries = {
+      titles: { [target]: 'Landing <title>', [jsUrl]: 'درباره ما' }, truncated: true,
+      byQuery: { 'shared term': { [target]: a, [jsUrl]: b }, 'solo term': { [target]: a },
+        'other term': { [jsUrl]: b, [googleOnly]: a } },
+    };
+    await route.fulfill({ json: data });
+  }, { times: 1 });
+  await page.reload();
+  const overlap = main.locator('.google-overlap');
+  await overlap.locator('summary').click();
+  assert.equal(await overlap.getByRole('button').count(), 2);
+  await overlap.getByText(/Only the first 10,000/).waitFor();
+  await overlap.getByRole('button', { name: /shared term/ }).click();
+  const comparison = overlap.getByRole('region', { name: 'Possible keyword cannibalization' });
+  await comparison.getByText('Landing <title>').waitFor();
+  await comparison.getByText('درباره ما').waitFor();
+  const compared = comparison.locator('tbody tr');
+  assert.equal(await compared.count(), 2);
+  for (const [index, values] of [['2', '10', '20%', '2.40'], ['0', '7', '0%', '4.10']].entries()) {
+    const row = compared.nth(index);
+    for (const value of values) await row.getByRole('cell', { name: value, exact: true }).waitFor();
+  }
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await metrics.getByRole('button', { name: 'Shared queries · ' + target }).click();
+  assert.equal(await overlap.getByRole('button', { name: /other term|solo term/ }).count(), 0);
+  await overlap.getByRole('button', { name: /shared term/ }).click();
+  await comparison.getByRole('button', { name: 'Shared queries · ' + jsUrl }).click();
+  await overlap.getByRole('button', { name: /other term/ }).click();
+  await comparison.getByText('Title unavailable').waitFor();
+  await overlap.getByRole('button', { name: 'Back', exact: true }).click();
+  await overlap.getByRole('button', { name: 'All shared queries' }).click();
+  await overlap.getByRole('searchbox').fill('other term');
+  assert.equal(await overlap.getByRole('button').count(), 1);
+  await metrics.getByRole('cell', { name: '25%' }).waitFor();
+
   // Start a real local PKCE flow, then simulate Google denying the grant.
   await page.goto(base + '/settings');
   await main.getByText('Status: Not connected').waitFor();
@@ -397,6 +439,16 @@ try {
   });
   await submitPages.click();
   await main.getByText('Search Console quota reached.').waitFor();
+  const includeQueries = main.getByRole('checkbox', { name: 'Find competing pages' });
+  assert(!await includeQueries.isChecked());
+  await includeQueries.check();
+  await page.route(base + '/api/runs', async route => {
+    assert.deepEqual(route.request().postDataJSON().searchConsole,
+      { method: 'google', property: site, start: '2026-01-01', end: '2026-01-31', includeQueries: true });
+    await route.fulfill({ status: 400, json: { error: { message: 'Query selection checked.' } } });
+  }, { times: 1 });
+  await submitPages.click();
+  await main.getByText('Query selection checked.').waitFor();
   await main.getByRole('radio', { name: 'Without Search Console' }).check();
   assert(await main.getByLabel('Start date').isHidden());
   assert(await main.locator('#audit-input-error').isHidden());

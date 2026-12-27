@@ -76,12 +76,15 @@ function connection(settings) {
   const property = el('select', { id: 'google-property', required: true });
   const start = el('input', { id: 'google-start', type: 'date', required: true });
   const end = el('input', { id: 'google-end', type: 'date', required: true });
+  const includeQueries = el('input', { type: 'checkbox', 'aria-describedby': 'google-query-note' });
   const day = daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10);
   start.value = day(30);
   end.value = day(1);
   const tools = el('div', { class: 'stack', hidden: true }, settings ? inspection(property) : [
     field(t('Search Console property'), property),
     el('div', { class: 'row' }, field(t('Start date'), start), field(t('End date'), end)),
+    el('label', { class: 'row' }, includeQueries, t('Find competing pages')),
+    el('small', { class: 'muted', id: 'google-query-note' }, t('Request up to 10,000 query and page pairs from Google. Search terms stay with this audit, including when saved locally.')),
     el('p', { class: 'muted' }, t('Google receives the property and dates in Pacific time. Sonjoo matches up to 10,000 top pages locally.')),
   ]);
   const panel = el('div', { class: 'stack google-connection' },
@@ -155,7 +158,8 @@ function connection(settings) {
       if (![property, start, end].every(input => input.reportValidity()) || start.value > end.value) {
         throw new Error(t('Select a property and a valid date range.'));
       }
-      return { method: 'google', property: property.value, start: start.value, end: end.value };
+      return { method: 'google', property: property.value, start: start.value, end: end.value,
+        ...(includeQueries.checked && { includeQueries: true }) };
     },
   };
 }
@@ -211,6 +215,77 @@ export function searchConsoleOptions() {
   };
 }
 
+function queryOverlap({ byQuery, titles, truncated }, count, percent) {
+  const groups = Object.entries(byQuery).filter(([, pages]) => Object.keys(pages).length > 1);
+  const urls = new Set(groups.flatMap(([, pages]) => Object.keys(pages)));
+  const heading = t('Possible keyword cannibalization');
+  const body = el('div', { class: 'stack google-performance', tabindex: -1 });
+  const filter = el('input', { type: 'search', placeholder: t('Filter by query or URL'), 'aria-label': t('Filter by query or URL') });
+  const panel = el('details', { class: 'google-overlap' },
+    el('summary', {}, heading, ' (', count(groups.length), ')'),
+    el('p', { class: 'muted' }, t('Several pages can appear for the same query. Compare their titles and intent before making changes. Google may omit queries.')),
+    truncated && el('p', {}, t('Only the first 10,000 query and page pairs are included.')),
+    filter, body);
+  let page = '';
+  let offset = 0;
+  const labels = [t('Page'), t('Page title'), t('Clicks'), t('Impressions'), 'CTR', t('Avg. position')];
+
+  function forPage(url) {
+    if (!urls.has(url)) return null;
+    const link = button(t('Shared queries'), () => {
+      page = url;
+      filter.value = '';
+      panel.open = true;
+      show();
+      panel.scrollIntoView({ block: 'center' });
+    });
+    link.setAttribute('aria-label', t('Shared queries') + ' · ' + url);
+    return link;
+  }
+
+  function show(query = '', start = 0, focus = true) {
+    const term = filter.value.trim().toLowerCase();
+    const entries = query
+      ? Object.entries(byQuery[query]).sort((a, b) => b[1].impressions - a[1].impressions)
+      : groups.filter(([name, pages]) => page ? Object.hasOwn(pages, page) :
+        name.toLowerCase().includes(term) || Object.keys(pages).some(url => url.toLowerCase().includes(term)));
+    const end = Math.min(start + 25, entries.length);
+    const visible = entries.slice(start, end);
+    filter.hidden = Boolean(page || query);
+    body.replaceChildren();
+    if (query) {
+      const cells = visible.map(([url, row]) => [
+        el('div', { class: 'google-page' }, el('bdi', {}, url), forPage(url)),
+        el('bdi', {}, titles[url] || t('Title unavailable')),
+        ...[count(row.clicks), count(row.impressions), percent(row.ctr), row.position.toFixed(2)]
+          .map((value, i) => [el('span', { class: 'google-stat-label', 'aria-hidden': 'true' }, labels[i + 2]), value]),
+      ]);
+      body.append(el('div', { class: 'row' }, button(t('Back'), () => show('', offset)), el('strong', {}, el('bdi', {}, query))),
+        table(labels, cells, { label: heading }));
+    } else {
+      offset = start;
+      if (page) body.append(el('div', { class: 'row' },
+        button(t('All shared queries'), () => { page = ''; show(); }), el('bdi', {}, page)));
+      if (!entries.length) body.append(el('p', { role: 'status' }, t('No shared queries found in these results.')));
+      for (const [name, pages] of visible) {
+        body.append(el('button', { type: 'button', class: 'google-query', onclick: () => show(name) },
+          el('bdi', {}, name), el('span', { class: 'muted' }, t('Pages'), ' · ', count(Object.keys(pages).length))));
+      }
+    }
+    if (entries.length > 25) {
+      const prev = button(t('Previous'), () => show(query, start - 25));
+      const next = button(t('Next'), () => show(query, end));
+      prev.disabled = !start;
+      next.disabled = end === entries.length;
+      body.append(el('div', { class: 'row' }, prev, (start + 1) + '–' + end + ' / ' + entries.length, next));
+    }
+    if (focus) body.focus();
+  }
+  filter.oninput = () => show('', 0, false);
+  show('', 0, false);
+  return { panel, forPage };
+}
+
 export function renderSearchConsole(host, { performance, inspection, error }, { result, retained }) {
   host.append(el('h2', {}, 'Google Search Console'));
   if (error) host.append(el('p', { role: 'alert' }, error));
@@ -223,6 +298,7 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
     const measured = value => value != null && value !== '' && Number.isFinite(Number(value));
     const count = value => measured(value) ? Number(value).toLocaleString() : '—';
     const percent = value => Number(value).toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 });
+    const overlap = performance.queries && queryOverlap(performance.queries, count, percent);
     const metrics = [['Matched pages', matched.length], [t('Clicks'), matched.length ? clicks : null],
       [t('Impressions'), matched.length ? impressions : null], ['CTR', impressions ? percent(clicks / impressions) : null]];
     const search = el('input', { type: 'search', placeholder: t('Filter by URL'), 'aria-label': t('Filter by URL') });
@@ -280,7 +356,7 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
       audit.setAttribute('aria-label', t('Audit URL ') + target);
       return el('div', { class: 'google-page' }, el('bdi', {}, target),
         el('div', { class: 'google-actions' },
-          issues && el('a', { href: issues, 'aria-label': label + ' for ' + target }, label), audit), message);
+          issues && el('a', { href: issues, 'aria-label': label + ' for ' + target }, label), overlap?.forPage(safeAddress(page || url)?.split('#')[0]), audit), message);
     }
     function show(start = 0) {
       const query = search.value.trim().toLowerCase();
@@ -327,6 +403,7 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
         el('div', {}, el('dt', { class: 'muted' }, name), el('dd', {}, value?.toLocaleString() ?? '—')))),
       note && el('p', { class: 'muted' }, note),
       retained && rows.length > 0 && el('strong', {}, 'A new audit replaces this temporary report. Save it first to keep it.'),
+      overlap?.panel,
       rows.length > 1 && el('div', { class: 'row google-filters' }, search, match, order),
       rows.length > 1 && el('small', { class: 'muted' }, 'Filters apply to the table. Bars compare impressions with the highest value in the selection.'),
       list));

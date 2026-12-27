@@ -3657,10 +3657,18 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         property,
                         start,
                         end,
+                        include_queries,
                     } => {
                         let url = job.options.url.clone();
                         match search_console_request(&app, move |session, cancelled| {
-                            session.performance(&url, &property, &start, &end, cancelled)
+                            session.performance(
+                                &url,
+                                &property,
+                                &start,
+                                &end,
+                                include_queries,
+                                cancelled,
+                            )
                         })
                         .await
                         {
