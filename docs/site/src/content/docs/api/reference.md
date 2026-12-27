@@ -40,7 +40,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/audits/:id/search-console` | [Save Search Analytics or URL Inspection evidence](../evidence-and-exports/#google-search-console). |
 | `POST` | `/api/audits/:id/evidence` | Attach a local CSV or URL list to a saved inventory. |
 | `GET` | `/api/audits/:id/evidence` | [Filter, compare and export URL observations](../evidence-and-exports/#local-url-evidence). |
-| `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. |
+| `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. Use `view=link-ideas` for internal link suggestions. Add `queries=1` for saved Search Console evidence or `export=csv` for the ranked selection. |
 | `GET` | `/api/audits/:id/validation` | Preview a scoped fix recheck or list recent validations for the original audit. |
 | `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
 | `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |

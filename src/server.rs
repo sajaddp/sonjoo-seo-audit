@@ -1952,6 +1952,7 @@ fn crawl_inventory(
             *v,
             "search-content"
                 | "search-links"
+                | "link-ideas"
                 | "anchors"
                 | "links"
                 | "redirects"
@@ -1966,7 +1967,7 @@ fn crawl_inventory(
         store,
         (url.is_some() && view != Some("search-content"))
             || kind == Some("broken-inlinks")
-            || matches!(view, Some("anchors" | "links" | "redirects"))
+            || matches!(view, Some("anchors" | "links" | "redirects" | "link-ideas"))
             || (view == Some("phrases") && field(query, "textSource") == Some("anchors")),
         cancelled.unwrap_or(&|| false),
     ) {
@@ -2031,8 +2032,14 @@ fn crawl_inventory(
         };
         if let Some(cancelled) = cancelled {
             filters.cancelled = cancelled;
-        } else if matches!(view, "semantic" | "editorial") {
+        } else if matches!(view, "semantic" | "editorial" | "link-ideas") {
             return option_error("Use GET on the crawl endpoint for text analysis.");
+        }
+        if view == "link-ideas" && field(query, "queries") == Some("1") {
+            match report.search_results(store) {
+                Ok(mut saved) => filters.queries = saved["performance"]["queries"].take(),
+                Err(e) => return error(e),
+            }
         }
         let data = match Insights::build(source, &selection, &filters, |visit| {
             report.visit_findings(store, visit)
@@ -2047,9 +2054,12 @@ fn crawl_inventory(
             }
         };
         if kind.is_none() {
-            return data.page(offset, limit).map(good).unwrap_or_else(error);
+            return data
+                .page_until(offset, limit, filters.cancelled)
+                .map(good)
+                .unwrap_or_else(error);
         }
-        return match report_file(|out| data.csv(out)) {
+        return match report_file(|out| data.csv_until(out, filters.cancelled)) {
             Ok(file) => (
                 [
                     (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
@@ -3489,6 +3499,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         "architecture"
                             | "semantic"
                             | "editorial"
+                            | "link-ideas"
                             | "search-repairs"
                             | "search-content"
                             | "search-links"

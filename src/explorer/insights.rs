@@ -1,6 +1,7 @@
 //! Disk-backed projections of one selection. Membership always refers to source URLs.
 mod content;
 mod editorial;
+mod link_ideas;
 mod semantic;
 pub(crate) mod social;
 use super::{InventoryQuery, Source, choice, safe_cell, text};
@@ -12,6 +13,7 @@ use std::io::Write;
 pub(crate) struct Filters<'a> {
     pub view: &'a str,
     terms: &'a str,
+    pub(crate) queries: Value,
     method: &'a str,
     space: Option<&'a str>,
     pub(crate) cancelled: &'a (dyn Fn() -> bool + Sync),
@@ -46,6 +48,7 @@ impl<'a> Filters<'a> {
         Ok(Self {
             view,
             terms,
+            queries: Value::Null,
             method: choice("embedding", get("embedding"), &["word", "sentence"])?.unwrap_or("word"),
             space: get("space"),
             cancelled: &|| false,
@@ -102,6 +105,9 @@ impl Insights {
         filters: &Filters<'_>,
         scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<bool>,
     ) -> Result<Self> {
+        if filters.view == "link-ideas" {
+            return link_ideas::analyze(&source, selection, filters);
+        }
         if filters.view == "editorial" {
             return editorial::analyze(&source, selection, filters);
         }
@@ -286,7 +292,18 @@ impl Insights {
         })
     }
 
+    #[cfg(test)]
     pub fn page(&self, offset: usize, limit: usize) -> Result<Value> {
+        self.page_until(offset, limit, &|| false)
+    }
+
+    pub fn page_until(
+        &self,
+        offset: usize,
+        limit: usize,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Value> {
+        ensure!(!cancelled(), "Analysis cancelled.");
         let mut query = self.db.prepare(&format!(
             "SELECT *,count(*) OVER () FROM ({}) LIMIT ?1 OFFSET ?2",
             self.sql
@@ -296,6 +313,7 @@ impl Insights {
         let mut rows = Vec::<Value>::new();
         let mut retained = crate::resource::OwnedDocument::new(self.budget.clone());
         while let Some(row) = cursor.next()? {
+            ensure!(!cancelled(), "Analysis cancelled.");
             let raw = row.get_ref(0)?.as_str()?;
             retained.write_all(raw.as_bytes())?;
             rows.push(serde_json::from_str(raw)?);
@@ -311,12 +329,19 @@ impl Insights {
         Ok(json!({"columns":self.columns,"rows":rows,"total":total,"coverage":self.coverage}))
     }
 
+    #[cfg(test)]
     pub fn csv(&self, out: impl Write) -> Result<()> {
+        self.csv_until(out, &|| false)
+    }
+
+    pub fn csv_until(&self, out: impl Write, cancelled: &dyn Fn() -> bool) -> Result<()> {
+        ensure!(!cancelled(), "Export cancelled.");
         let mut writer = csv::Writer::from_writer(out);
         writer.write_record(self.columns)?;
         let mut query = self.db.prepare(self.sql)?;
         let mut cursor = query.query([])?;
         while let Some(row) = cursor.next()? {
+            ensure!(!cancelled(), "Export cancelled.");
             let values: Vec<Value> = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
             writer.write_record(values.iter().map(|value| match value.as_str() {
                 Some(s) => safe_cell(s.into()).into_owned(),

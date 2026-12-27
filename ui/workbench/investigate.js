@@ -424,7 +424,7 @@ function socialMetadata(context, selection, remember) {
 
 function selectionEvidence(endpoint, selection) {
   const view = el('select', { id: 'selection-view' }, options([
-    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'], ['editorial', t('Spelling and grammar')], ['semantic', t('Semantic similarity')],
+    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['link-ideas', t('Internal link suggestions')], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'], ['editorial', t('Spelling and grammar')], ['semantic', t('Semantic similarity')],
   ]));
   const source = el('select', { id: 'phrase-source' }, options([
     ['body', t('Visible body sample')], ['title', t('Title')], ['headings', t('Headings')], ['anchors', 'Internal link anchors'],
@@ -443,13 +443,20 @@ function selectionEvidence(endpoint, selection) {
     ['word', t('Word vectors')], ['sentence', 'Sentence embeddings · MiniLM'],
   ]));
   const analyze = el('button', { type: 'submit' }, t('Analyze selection'));
-  const stop = button(t('Cancel analysis'), () => {
+  const includeQueries = el('input', { type: 'checkbox' });
+  const suggest = el('button', { type: 'submit' }, t('Find link suggestions'));
+  const cancel = trigger => button(t('Cancel analysis'), event => {
     active?.abort();
-    status.textContent = 'Analysis cancelled.';
-    analyze.disabled = false;
-    analyze.focus();
-    stop.hidden = true;
+    active = undefined;
+    status.textContent = t('Analysis cancelled.');
+    trigger.disabled = false;
+    trigger.focus();
+    event.currentTarget.hidden = true;
   }, { hidden: true });
+  const cancelIdeas = cancel(suggest);
+  const ideas = el('form', { class: 'investigation-filter-actions' },
+    el('label', {}, includeQueries, ' ', t('Include saved Search Console queries')), suggest, cancelIdeas);
+  const stop = cancel(analyze);
   const semantic = el('form', { class: 'investigation-stack' },
     el('div', { class: 'investigation-filter-fields' }, field(t('Local model'), method), field(t('Compare with'), reference), field('Cosine threshold', threshold),
       el('div', { class: 'investigation-filter-actions' }, analyze, stop)));
@@ -465,7 +472,7 @@ function selectionEvidence(endpoint, selection) {
   const status = el('p', { role: 'status', class: 'muted' });
   const results = el('div');
   const root = disclosure(t('Content, links and segment findings'), el('div', { class: 'investigation-stack' },
-    field(t('Evidence for selected URLs'), view), controls, phrases, editorial, semantic, status, results), { id: 'selection-evidence' });
+    field(t('Evidence for selected URLs'), view), controls, phrases, editorial, semantic, ideas, status, results), { id: 'selection-evidence' });
   let active;
   let topic;
   let space;
@@ -501,13 +508,25 @@ function selectionEvidence(endpoint, selection) {
       if (space) query.set('space', space);
       if (topic) query.set('topic',topic);
     }
-    controls.hidden = !editorial.hidden || !semantic.hidden || !phrases.hidden || view.value === 'findings';
+    ideas.hidden = view.value !== 'link-ideas';
+    cancelIdeas.hidden = true;
+    suggest.disabled = false;
+    controls.hidden = !ideas.hidden || !editorial.hidden || !semantic.hidden || !phrases.hidden || view.value === 'findings';
     if (!controls.hidden) {
       if (quality.value) query.set('quality', quality.value);
       if (kind.value) query.set('linkType', kind.value);
       if (search.value) query.set('anchorSearch', search.value);
     }
     results.replaceChildren();
+    if (!ideas.hidden) {
+      if (!run) {
+        status.textContent = t('Find destination titles and keyphrases in saved text. Only selected, indexable pages are compared.');
+        return;
+      }
+      if (includeQueries.checked) query.set('queries', '1');
+      suggest.disabled = true;
+      cancelIdeas.hidden = false;
+    }
     if (!semantic.hidden && !run) {
       status.textContent = method.value === 'sentence'
         ? 'Analyze up to 250 saved body samples in English, Persian or Portuguese. Requires local MiniLM files.'
@@ -527,7 +546,18 @@ function selectionEvidence(endpoint, selection) {
         status.textContent = count + 'This aggregate report has no exact page findings.';
         return;
       }
-      status.textContent = count + (!editorial.hidden ?
+      if (!ideas.hidden && !c.measured) {
+        status.textContent = count + (c.missing
+          ? t('Enable “Save text for content analysis” and crawl again to find link suggestions.')
+          : t('No indexable pages in this selection.'));
+        return;
+      }
+      status.textContent = count + (!ideas.hidden ?
+        t('{measured} checked · {missing} missing text · {queries} query matches to test.', c) + ' ' +
+        t('Search Console matches first, then longer phrases. Verify links on the live page.') + ' ' +
+        (includeQueries.checked && !c.queryData ? t('No saved queries. Using page content only.') + ' ' : '') +
+        (c.queryLimited ? t('Search Console returned a limited sample.') + ' ' : '') +
+        (c.incompleteLinks ? t('Incomplete link coverage') + '. ' : '') : !editorial.hidden ?
         c.measured + ' reviewed, ' + c.unsupported + ' unsupported or unknown language, ' + c.mixedScript + ' with other scripts, ' +
         c.noWords + ' without reviewable words, ' + c.limited + ' clipped, ' + c.missing + ' missing text. ' + (c.missing ? 'Enable “Save text for content analysis” before crawling. ' : '') +
         (c.earlierCapture ? 'Earlier captures may include hidden text. ' : '') + 'Review suggestions before applying them. ' : !semantic.hidden ?
@@ -557,15 +587,17 @@ function selectionEvidence(endpoint, selection) {
       if (!data.total) return;
       query.set('export', 'csv');
       const rows = data.rows.map((row) => row.map((cell, index) => {
+        if (!ideas.hidden) return index < 2 ? inventoryUrl(cell) : el('bdi', {}, index === 4 || index >= 6 ? t(cell) : cell);
         if (!index && (!semantic.hidden || !editorial.hidden)) return inventoryUrl(cell);
         if ((!editorial.hidden && index >= 3) || (!semantic.hidden && index === 8)) return el('bdi', { lang: editorial.hidden ? row[5] : row[1] }, cell);
         return !index && !cell ? '(empty)' : cell;
       }));
-      const evidence = table(data.columns, rows, { label: view.selectedOptions[0].textContent });
-      if (!editorial.hidden || !semantic.hidden) {
+      const labels = ideas.hidden ? data.columns : data.columns.map(label => t(label));
+      const evidence = table(labels, rows, { label: view.selectedOptions[0].textContent });
+      if (!editorial.hidden || !semantic.hidden || !ideas.hidden) {
         evidence.classList.add('content-evidence');
         for (const cell of evidence.querySelectorAll('td')) {
-          cell.prepend(el('span', { class: 'evidence-label', 'aria-hidden': true }, data.columns[cell.cellIndex]));
+          cell.prepend(el('span', { class: 'evidence-label', 'aria-hidden': true }, labels[cell.cellIndex]));
         }
       }
       results.append(evidence,
@@ -577,8 +609,8 @@ function selectionEvidence(endpoint, selection) {
       if (active === request && !request.signal.aborted) status.textContent = error.message;
     } finally {
       if (active === request) {
-        stop.hidden = true;
-        analyze.disabled = false;
+        stop.hidden = cancelIdeas.hidden = true;
+        suggest.disabled = analyze.disabled = false;
       }
     }
   }
@@ -592,7 +624,8 @@ function selectionEvidence(endpoint, selection) {
     results.replaceChildren();
     status.textContent = 'Select Review selection to apply these changes.';
   };
-  editorial.onsubmit = semantic.onsubmit = controls.onsubmit = (event) => {
+  includeQueries.onchange = refresh;
+  ideas.onsubmit = editorial.onsubmit = semantic.onsubmit = controls.onsubmit = (event) => {
     event.preventDefault();
     space = topic = undefined;
     load();

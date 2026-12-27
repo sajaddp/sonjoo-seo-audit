@@ -559,6 +559,11 @@ try {
   const links = await page.request.get(new URL(exportUrl, base).href);
   assert(links.ok());
   assert((await links.text()).includes(alpha));
+  await evidence.locator('#selection-view').selectOption('link-ideas');
+  await evidence.getByLabel('Include saved Search Console queries').check();
+  await evidence.getByRole('button', { name: 'Find link suggestions' }).click();
+  await evidence.getByRole('status').filter({ hasText: 'Verify links on the live page' }).waitFor();
+  await checkAccessibility('link suggestions');
   await evidence.locator('#selection-view').selectOption('phrases');
   await evidence.getByRole('region', { name: 'Phrase frequencies' }).waitFor();
   await evidence.locator('#phrase-source').selectOption('title');

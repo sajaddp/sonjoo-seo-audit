@@ -830,7 +830,7 @@ pub(crate) fn capture_from_source(
     let mut result = json!({
         "rows":null, "links":null, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.sitemap_only{"sitemap"}else if opts.seed_urls.is_empty(){"linked"}else{"list"}},
-        "coverage":{"anchorScope":"http-links","statusClass":by_status,"indexability":by_indexability,
+        "coverage":{"anchorScope":"http-links","completeLinks":complete_links,"statusClass":by_status,"indexability":by_indexability,
             "attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
     });
     if opts.sitemap_only {

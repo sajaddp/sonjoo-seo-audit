@@ -211,6 +211,14 @@ The segment selects source pages. A destination can be outside the segment or th
 
 **Findings by rule** counts distinct selected URLs with each recorded warning or failure, separating advisory evidence. Aggregate reports without exact page results cannot supply these counts.
 
+### Find internal link suggestions
+
+Enable **Save text for content analysis** before crawling. In **Pages**, filter the inventory if needed. Under **Content, links and segment findings**, choose **Internal link suggestions**. Optionally include saved Search Console queries, then select **Find link suggestions**.
+
+Sonjoo looks for short titles, keyphrases and selected query evidence in other indexable pages in the same selection and origin. It checks up to six words per phrase. Matches backed by saved queries rank first, followed by longer anchors. It excludes recorded links, including nofollow links. Check the passage and live page before editing. Clipped text, missing samples and incomplete link capture can hide matches or existing links.
+
+Use **Download evidence CSV** for the ranked list. The comparison runs locally, makes no edits and does not affect scores. Narrow the selection if it exceeds 10,000 eligible pages, 20,000 query associations, 100,000 candidate comparisons or three minutes.
+
 ### Analyze content in a segment
 
 **Phrase frequencies** counts one to five consecutive words in stored titles (300 characters), internal link labels (200 characters), body text or headings. A phrase cannot cross two headings or links. The CSV gives total occurrences and distinct source URLs. Missing input and recorded samples with zero matches are separate. Unicode word boundaries and lowercase matching can split compounds and perform poorly in languages without spaces. There is no stemming or language-specific tokenizer.
