@@ -1119,11 +1119,24 @@ function structuredEvidence(details, translate = t) {
     evidence.append(el('section', {}, el('h4', {}, translate('Structured data')),
       el('p', {}, 'Schema.org ' + structured.schemaOrg + ' · Google Search Central ' + structured.googleSearchCentral),
       el('p', {}, 'JSON-LD scripts parsed ' + jsonParsed + ', errors ' + jsonErrors + '. HTML syntax unchecked. Actual search appearance is unknown.'),
-      ...structured.entities.map(({ format, type, knownType, unknownProperties, search }) =>
+      ...structured.entities.map(({ format, type, id, knownType, unknownProperties, search, advisory = [] }) =>
         disclosure([format, type, search.eligibility.replaceAll('-', ' ')].join(' · '), descriptionList([
           ['Known type', knownType ? translate('Yes') : translate('No')], ['Unknown properties', unknownProperties.join(', ')],
-          ['Missing or invalid requirements', search.requiredIssues?.join(', ')],
+          ['Missing or invalid requirements', search.requiredIssues?.map(key => ({
+            'mainEntity.name': 'mainEntity must be a Person or Organization with a name',
+            recipeYield: 'recipeYield must be a positive whole number when calories are supplied',
+            image: 'image must be an HTTP(S) URL or an ImageObject with a URL',
+          })[key] ?? key).join(', ')],
+          ['Unresolved requirements', search.unresolved?.join(', ')],
           ['Missing recommendations', search.missingRecommended?.join(', ')],
+          ['Google Search Central', search.reference && address(search.reference)],
+          ['@id', id && el('bdi', {}, id)],
+          ...advisory.map(check => [el('span', {}, el('code', { dir: 'ltr' }, check.path),
+            el('small', { class: 'muted' }, ' · Schema.org guidance')), el('div', {},
+            [check.observed, ...check.types].join(' · '),
+            el('p', {}, 'Domain (' + check.domain + ') · ' + check.expectedDomains.join(', ')),
+            el('p', {}, 'Range (' + check.range + ') · ' + check.expectedRanges.join(', ')),
+            address(check.reference))]),
         ], 'report-small-facts'))),
       structured.unsupported.length ? el('p', {}, structured.unsupported.join(', ')) : null,
       structured.truncated ? el('p', {}, 'Evidence limit reached. Some items were omitted.') : null));

@@ -3496,6 +3496,125 @@ fn product_alternatives_must_be_supported_and_cannot_borrow_a_foreign_offer() {
 }
 
 #[test]
+fn appearance_checks_recipe_and_profile_in_all_three_formats() {
+    let report = appearance(
+        r#"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+          {"@type":"Recipe","name":"Tea","image":"https://example.com/t"},
+          {"@type":"ProfilePage","mainEntity":{"@type":"Person","name":"Jo"}}
+        ]}</script>
+        <div itemscope itemtype="https://schema.org/Recipe">
+          <span itemprop="name">Tea</span><img itemprop="image" src="https://example.com/t">
+        </div>
+        <div itemscope itemtype="https://schema.org/ProfilePage">
+          <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Person">
+            <span itemprop="name">Jo</span>
+          </div>
+        </div>
+        <div vocab="https://schema.org" typeof="Recipe">
+          <span property="name">Tea</span><img property="image" src="https://example.com/t">
+        </div>
+        <div vocab="https://schema.org" typeof="ProfilePage">
+          <div property="mainEntity" typeof="Person"><span property="name">Jo</span></div>
+        </div>"#,
+    );
+    let rows = report["details"]["structuredData"]["entities"].as_array().unwrap();
+    for format in ["JSON-LD", "Microdata", "RDFa"] {
+        for kind in ["Recipe", "ProfilePage"] {
+            let row = rows.iter().find(|r| r["format"] == format && r["type"] == kind).unwrap();
+            assert_eq!(row["search"]["eligibility"], "meets-checked-requirements");
+            assert_eq!(row["advisory"][0]["range"], "supported");
+        }
+    }
+}
+
+#[test]
+fn appearance_resolves_local_types_and_separates_advice_from_missing_fields() {
+    let report = appearance(
+        r##"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+          {"@type":"ProfilePage","mainEntity":{"@id":"#shop"}},
+          {"@type":"ProfilePage","mainEntity":{"@id":"#missing"}},
+          {"@type":"ProfilePage","mainEntity":{"@type":"Product","name":"Pen"}},
+          {"@type":"Recipe","name":"Tea","image":42,"nutrition":{"calories":"2 kcal"}},
+          {"@type":["Thing","NewsArticle"],"author":[{"@id":"#shop"},{"@type":"Person"}]},
+          {"@id":"#shop","@type":"Store","name":"Store","headline":5}
+        ]}</script>"##,
+    );
+    let details = &report["details"]["structuredData"];
+    assert_eq!(details["coverageVersion"], 2);
+    let rows = details["entities"].as_array().unwrap();
+    assert_eq!(rows[0]["search"]["eligibility"], "meets-checked-requirements");
+    assert_eq!(rows[1]["search"]["eligibility"], "incomplete");
+    assert_eq!(rows[1]["advisory"][0]["range"], "unresolved");
+    assert_eq!(rows[2]["search"]["eligibility"], "missing-or-invalid");
+    let recipe = rows.iter().find(|r| r["type"] == "Recipe").unwrap();
+    assert_eq!(
+        recipe["search"]["requiredIssues"],
+        serde_json::json!(["image", "recipeYield"])
+    );
+    let article = rows.iter().find(|r| r["type"] == "Thing").unwrap();
+    assert_eq!(article["advisory"][0]["domain"], "supported");
+    assert_eq!(article["advisory"][0]["range"], "supported");
+    assert_eq!(article["advisory"][1]["path"], "author[1]");
+    assert_eq!(article["advisory"][1]["range"], "supported");
+    let shop = rows.iter().find(|r| r["id"] == "#shop").unwrap();
+    assert_eq!(shop["advisory"][0]["domain"], "outside supported domains");
+    assert_eq!(shop["advisory"][0]["range"], "outside supported ranges");
+    let authors = [r#"{"@type":"Person"}"#; 33].join(",");
+    let limited = appearance(&format!(
+        r#"<script type="application/ld+json">{{"@context":"https://schema.org","@type":"Article","author":[{authors}]}}</script>"#
+    ));
+    assert_eq!(limited["details"]["structuredData"]["truncated"], true);
+}
+
+#[test]
+fn appearance_tracks_only_references_that_affect_the_requirement() {
+    let report = appearance(
+        r##"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+          {"@type":"Recipe","name":"Tea","image":"https://example.com/t","nutrition":{"@id":"#missing"}},
+          {"@type":"Recipe","name":"Tea","author":{"@id":"#missing"}},
+          {"@type":"BreadcrumbList","itemListElement":[{"@id":"#first"},{"@id":"#last"}]},
+          {"@id":"#first","@type":"ListItem","position":1,"name":"Home","item":"https://example.com"},
+          {"@id":"#last","@type":"ListItem","position":2,"name":"Tea"},
+          {"@type":"Recipe","name":"Soup","image":"https://example.com/s",
+            "nutrition":{"@context":"https://other.invalid","calories":"2"}},
+          {"@type":"Product","name":"Pen","offers":{"@type":"Offer",
+            "priceSpecification":{"@context":"https://other.invalid","price":"4"}}},
+          {"@type":"Product","name":"Pen","offers":{"@type":"Offer","price":"5",
+            "priceSpecification":{"@context":"https://other.invalid","priceCurrency":"USD"}}}
+        ]}</script>"##,
+    );
+    let rows = &report["details"]["structuredData"]["entities"];
+    assert_eq!(rows[0]["search"]["eligibility"], "incomplete");
+    assert_eq!(rows[0]["search"]["unresolved"][0], "nutrition.calories");
+    assert_eq!(rows[1]["search"]["eligibility"], "missing-or-invalid");
+    assert_eq!(rows[2]["search"]["eligibility"], "meets-checked-requirements");
+
+    assert_eq!(rows[5]["search"]["eligibility"], "incomplete");
+    assert_eq!(rows[6]["search"]["eligibility"], "incomplete");
+    let product = &rows[8]["search"];
+    assert_eq!(product["eligibility"], "meets-checked-requirements");
+    assert!(
+        product["missingRecommended"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|key| key == "offers.priceCurrency")
+    );
+
+    let mut graph = vec![serde_json::json!({"@type":"ProfilePage","mainEntity":{"@id":"#0"}})];
+    for i in 0..128 {
+        graph.push(serde_json::json!({"@id":format!("#{i}"),"@type":"Person","name":"Jo"}));
+    }
+    graph.push(serde_json::json!({"@id":"#0","@type":"Product"}));
+    let data = serde_json::json!({"@context":"https://schema.org","@graph":graph});
+    let report = appearance(&format!(r#"<script type="application/ld+json">{data}</script>"#));
+    assert_eq!(
+        report["details"]["structuredData"]["entities"][0]["search"]["eligibility"],
+        "incomplete"
+    );
+}
+
+#[test]
 fn canonical_reuses_only_an_exact_direct_public_get() {
     use sonjoo::{context::Context, rules::group1};
 

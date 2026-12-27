@@ -47,7 +47,9 @@ The [external link rule](../rules/links/#links-external-valid) checks distinct o
 
 ## Structured data
 
-Open **Structured data presence** for the diagnostic evidence in `details.structuredData`. These diagnostics do not change scores. They distinguish JSON parsing, [Schema.org 30.1](https://schema.org/version/30.1/) type and property names, and a subset of Google Search Central requirements reviewed against the September 2026 documentation.
+Open **Structured data presence** for the diagnostic evidence in `details.structuredData`. These diagnostics do not change scores. They distinguish JSON parsing, [Schema.org 30.1](https://schema.org/version/30.1/) type and property names, and a subset of Google Search Central requirements.
+
+**Coverage matrix v2** · All six profiles reviewed on 2026-12-27.
 
 | Feature | Required checks | Recommendations shown when absent |
 | --- | --- | --- |
@@ -55,8 +57,14 @@ Open **Structured data presence** for the diagnostic evidence in `details.struct
 | [Product snippet](https://developers.google.com/search/docs/appearance/structured-data/product-snippet) | Name and an offer with price, aggregate offer with low price and currency, aggregate rating with count, or named review with rating | Offers, offer currency, aggregate rating, review |
 | [Breadcrumbs](https://developers.google.com/search/docs/appearance/structured-data/breadcrumb) | At least two ListItem nodes with name and positive position. All except the final item need a URL. | None checked |
 | [Video](https://developers.google.com/search/docs/appearance/structured-data/video) | Name, thumbnail URL, ISO upload date | Description, duration, content and embed URLs |
+| [Recipe](https://developers.google.com/search/docs/appearance/structured-data/recipe) | Name, image URL or ImageObject with URL, positive integer yield when calories are supplied | Author, ingredients, instructions, and paired preparation and cooking times |
+| [Profile page](https://developers.google.com/search/docs/appearance/structured-data/profile-page) | A named Person or Organization as mainEntity | Creation and modification dates |
 
-The check reads inline JSON-LD with a Schema.org context, scoped Microdata and RDFa with a Schema.org vocabulary. It reports up to 32 typed items and 64 property names per item. Complex contexts, external references, `itemref`, unsupported types and extraction limits can leave gaps. It does not validate HTML syntax, all domain and range constraints, or search policy compliance. Meeting the checked requirements cannot establish that a feature appeared in search.
+Schema.org guidance covers [headline](https://schema.org/headline), [author](https://schema.org/author), [mainEntity](https://schema.org/mainEntity), [image](https://schema.org/image), [recipeIngredient](https://schema.org/recipeIngredient) and [datePublished](https://schema.org/datePublished). Each path shows the observed value type and expected domains (entity types) and ranges (value types). These are advisory. A type outside the supported families may still be valid.
+
+Sonjoo checks multiple types, common CreativeWork and Organization subtypes, AggregateRating and BreadcrumbList. It resolves direct JSON-LD references to unique typed definitions on the same page (up to 128 identifiers). Ambiguous or missing definitions leave gaps. No external graph is fetched.
+
+The check reads inline JSON-LD with a Schema.org context, scoped Microdata and RDFa with a Schema.org vocabulary. It reports up to 32 typed items and 64 property names and up to 32 advisory checks per item. Complex contexts, external references, `itemref`, unsupported types and extraction limits can leave gaps. It does not validate HTML syntax, all domain and range constraints, or search policy compliance. Meeting the checked requirements cannot establish that a feature appeared in search.
 
 - **Identify markup formats.** [Structured data presence](../rules/schema/#schema-present) detects JSON-LD, Microdata, and RDFa. Checks of JSON-LD syntax, type, and fields require JSON-LD markup.
 - **Check supported entities and properties.** Review fields and identifiers for supported types including articles, breadcrumbs, FAQs, local businesses, organizations, products, reviews, videos, and website search markup. Sonjoo can also flag some rating-scope and entity-ID issues. See [JSON-LD validity](../rules/schema/#schema-valid) and [required fields](../rules/schema/#schema-required-fields).
