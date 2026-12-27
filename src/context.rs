@@ -299,11 +299,11 @@ fn parse_cookie(header: &str) -> Option<Value> {
 
 /// Match JavaScript whitespace used by the pinned visible-text normalizer.
 pub fn normalize_whitespace(value: &str) -> String {
+    use crate::rules::group2::jsonld::is_js_whitespace;
+
+    let value = value.trim_matches(is_js_whitespace);
     let mut out = String::with_capacity(value.len());
-    for word in value
-        .split(crate::rules::group2::jsonld::is_js_whitespace)
-        .filter(|s| !s.is_empty())
-    {
+    for word in value.split(is_js_whitespace).filter(|s| !s.is_empty()) {
         if !out.is_empty() {
             out.push(' ');
         }
@@ -1677,6 +1677,15 @@ mod status_probe_tests {
 #[cfg(test)]
 mod whitespace_regressions {
     use super::*;
+    #[test]
+    fn normalized_text_does_not_retain_outer_padding() {
+        let padding = "\u{feff} \t".repeat(8192);
+        assert_eq!(normalize_whitespace(&padding).capacity(), 0);
+        let text = normalize_whitespace(&format!("{padding}عنوان  صفحه{padding}"));
+        assert_eq!(text, "عنوان صفحه");
+        assert!(text.capacity() < padding.len());
+    }
+
     #[test]
     fn whitespace_matches_javascript_including_bom_but_not_next_line() {
         assert_eq!(

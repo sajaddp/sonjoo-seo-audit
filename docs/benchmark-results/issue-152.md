@@ -690,6 +690,49 @@ Both sizes used less peak memory and disk in every pair. Neither workload
 demonstrated faster whole audits. Wall and RSS columns give independent
 medians. Percentage changes are medians of the paired differences.
 
+## Follow-up 5 · Retained optimizations and final check
+
+The per-page worker and the slower multi-row insert experiment are both
+absent. Keep the failure index for comparisons and the fixed dictionaries
+for language checks. [Allocation measurements](evidence/issue-152-review-5-alloc.csv)
+repeat step 14's counting protocol against build 13. The final build still
+uses 13,670 vs 35,349 allocations on long English content and 5,397 vs
+18,676 on long Persian content.
+
+Remove the reservation for discarded outer whitespace. [Six alternating
+rounds](evidence/issue-152-review-5-trim.csv) of 200 calls each compare
+the normalization functions from builds 10, 17 and 19. All outputs match.
+The English and Persian inputs repeat the step 13 sentences 200 times.
+The padded input surrounds `title` with 32,768 spaces and 32,768 tabs.
+The multiline input repeats `\n  text  \n  with\tspace` 1,000 times.
+
+| Input | Build 10 µs | Build 17 µs | Final µs | Retained capacity, bytes (17 → final) |
+| --- | ---: | ---: | ---: | ---: |
+| English | 144.55 | 30.80 | 36.82 | 20,200 → 20,199 |
+| Persian | 168.85 | 37.61 | 41.46 | 31,400 → 31,399 |
+| 64 KiB of spaces | 302.23 | 77.22 | 52.39 | 65,536 → 0 |
+| Padded title | 302.25 | 74.71 | 60.60 | 65,541 → 5 |
+| Multiline | 165.43 | 33.28 | 37.47 | 22,000 → 21,997 |
+
+The extra trim costs time on ordinary prose compared with build 17.
+It prevents retaining large padding buffers and remains faster than
+build 10 on all five inputs.
+
+Repeat the follow-up 4 protocol with the original build 10 and final
+build 19. Both rounds are reported because small time differences on a
+shared host can reverse between rounds.
+
+| Pages | Pairs | Wall s before / after | Paired time change | Faster pairs | Peak MiB before / after | Database change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [100](evidence/issue-152-review-5-100.csv) | 5 | 1.761 / 1.688 | −3.6% | 4/5 | 61.58 / 58.70 | −3.5% |
+| [1,000](evidence/issue-152-review-5-1000.csv) | 3 | 17.422 / 16.720 | −6.0% | 2/3 | 70.39 / 67.25 | −3.7% |
+
+All 16 final audits passed the same coverage, storage and export checks.
+Memory and database reductions repeated in every pair. The final round
+favored the new build on time, but the preceding round favored the old
+build. Do not extrapolate these timing differences to a guaranteed
+speedup or to browser-rendered audits.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
