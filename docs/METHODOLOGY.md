@@ -135,7 +135,7 @@ against a local test site on a shared Linux machine.
 
 **Crawl** fetches pages and writes a resumable journal. **Audit** starts
 from scratch, crawls the site, runs all 402 selected rules, saves to SQLite
-and writes a compressed JSON report. Each row summarizes three timed runs
+and writes a compressed JSON report. Each row below summarizes three timed runs
 after one warm-up. Throughput uses the median elapsed time. The range and
 maximum exclude the warm-up.
 
@@ -146,18 +146,35 @@ maximum exclude the warm-up.
 | Audit | 100 | 1.638 | 1.633–1.737 | 61.1 | 59.1 | 59.2 |
 | Audit | 1,000 | 17.430 | 16.388–17.956 | 57.4 | 67.7 | 67.8 |
 
-[Inspect the raw measurements (CSV)](crawl-benchmark.csv) for all 16 runs, including
+#### Larger sites
+
+We ran each case once, without a separate warm-up. These individual times
+show the cost of processing a larger site. They do not measure run-to-run
+variation. Peak disk counts files visible in the run directory, sampled
+every 200 ms. Allow extra space for temporary files and verification.
+
+| CLI task | Pages | Elapsed (s) | Pages/s | Peak RSS (MiB) | Peak disk (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Crawl | 10,000 | 7.029 | 1,422.7 | 31.3 | 71.7 |
+| Audit | 10,000 | 181.301 | 55.2 | 82.1 | 3,387.7 |
+| Crawl | 50,000 | 35.593 | 1,404.8 | 32.3 | 350.6 |
+| Audit | 50,000 | 901.923 | 55.4 | 91.9 | 17,031.5 |
+
+[Inspect the raw measurements (CSV)](crawl-benchmark.csv) for all 20 runs, including
 warm-ups. The verifier checked the exact URL set and SQLite integrity
 after each timed command. Every audit found the seeded missing title on
 `/category/00001`. The direct and saved reports matched within each run.
-The 1,000-page audits each produced 402,000 rule-page rows, including
-6,000 marked as not measured. Selecting a rule does not guarantee that its
-required evidence was available.
+The 10,000-page audit recorded 60,000 unmeasured results across 4,020,000
+rule-page rows. At 50,000 pages, 350,000 of 20,100,000 were unmeasured.
+The extra unmeasured check per page was `content-duplicate-near`. This
+fixture exceeded the 5,000,000 candidate-pair limit, so Sonjoo could not
+assess near duplicates on any of the 50,000 pages. All URLs were processed.
 
 #### Test conditions
 
 - Debian 13, Linux 6.18.64 x86-64, AMD EPYC 9V74, a CPU quota equivalent to four cores and a 16 GiB memory limit. Sonjoo used Automatic memory management.
-- Rust 1.100.1, Cargo release profile with the locked dependencies, Python 3.12.14 and ijson 3.6.0. CLI SHA-256 `38a1fefea79187c3c723b29a598425fdada6a4e2c8a753318975450fe457ad48`.
+- Rust 1.100.1, Cargo release profile with the locked dependencies, Python 3.12.14 and ijson 3.6.0. Both builds used the same source commit.
+- CLI SHA-256 for 100 and 1,000 pages was `38a1fefea79187c3c723b29a598425fdada6a4e2c8a753318975450fe457ad48`. For 10,000 and 50,000 pages it was `88ff732a26ab51bbdc6b8c45e2c357ac30c156958e754e52a994fc172c8c6002`.
 - The `healthy` loopback fixture used seed 719777. Concurrency was 20 overall and five per host, with zero configured delays and robots enforcement on. Chromium rendering, sitemap discovery and external link checks were off.
 - Each command used a fresh workspace and Sonjoo home. OS caches were left intact. Elapsed time includes CLI startup and exit. It excludes fixture startup and verification. Peak RSS uses the larger of the sampled process-group RSS (200 ms interval) and the child high-water mark from `wait4`. The fixture and verifier are outside that measurement.
 
@@ -167,31 +184,44 @@ Use these measurements for reference when repeating this workload.
 
 #### Repeat the HTTP benchmark
 
-From the repository root at the tested commit, use Bash with the Rust and
-Python versions above. Keep Python assertions enabled.
+Run from the repository root in Bash with Python assertions enabled.
+To reproduce the recorded build, set `source_dir` to a separate checkout
+of `faff15f`. The commands use the verification driver from this checkout.
+Choose a temporary volume with space for the databases and both exports.
 
 ```bash
 set -eu
 unset SONJOO_PROCESS_MEMORY_BYTES
-cargo test --release --locked --test crawl_benchmark --no-run
-SONJOO_BENCH_FIXTURE_SMOKE=1 cargo test --release --locked --test crawl_benchmark smoke -- --exact
+source_dir=${source_dir:-$PWD}
+(
+  cd "$source_dir"
+  cargo test --release --locked --test crawl_benchmark --no-run
+  SONJOO_BENCH_FIXTURE_SMOKE=1 cargo test --release --locked --test crawl_benchmark smoke -- --exact
+)
 work=$(mktemp -d)
 python3 -m venv "$work/venv"
 python="$work/venv/bin/python"
 "$python" -m pip install ijson==3.6.0
+measure_sonjoo() {
+  "$python" -B tests/fixtures/crawl_benchmark/verify_audit.py \
+    --binary "$source_dir/target/release/sonjoo" --mode "$1" --pages "$2" \
+    --work "$work/$1-$2-$3" "${@:4}"
+}
 for mode in collection audit; do
   for pages in 100 1000; do
     for run in warmup 1 2 3; do
-      "$python" -B tests/fixtures/crawl_benchmark/verify_audit.py \
-        --binary target/release/sonjoo --mode "$mode" --pages "$pages" \
-        --work "$work/$mode-$pages-$run"
+      measure_sonjoo "$mode" "$pages" "$run"
     done
   done
 done
+measure_sonjoo collection 10000 1
+measure_sonjoo audit 10000 1
+measure_sonjoo collection 50000 1
+measure_sonjoo audit 50000 1 --disk-mib 20480 --timeout-seconds 3600
 ```
 
-Use the three numbered `receipt.json` files per case. Check `verified`
-before comparing `measurements.wallSeconds` or `measurements.peakRssBytes`.
+Check `verified` in each `receipt.json` before comparing
+`measurements.wallSeconds` or `measurements.peakRssBytes`. Exclude warm-ups.
 The CSV includes each audit's report digest for comparison with its saved
 copy. Timestamps and local ports can change the digest between runs.
 

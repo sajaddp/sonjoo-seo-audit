@@ -9,7 +9,7 @@ The engine accepts explicit positive page budgets. Set
 `SONJOO_BENCH_SCALE_PAGES` to override the `scale` profile's default of
 10,000 pages across all three workloads. The mixed fixture needs at least
 eight pages. The verification scripts take `--pages` directly. Larger
-counts retain the same time, disk and memory safeguards. The fixture and
+counts retain the same time, disk and memory safeguards by default. The fixture and
 verifier also need memory for their inventories. The CLI defaults to
 Automatic. For the 2 GiB reference checks, run
 `export SONJOO_PROCESS_MEMORY_BYTES=2147483648` before starting Sonjoo.
@@ -99,6 +99,13 @@ checks JavaScript captures, persistence and report equality. Each
 workspace disk usage, throughput and verification outcome. Unnamed temporary
 files and kernel file-cache charges are outside the workspace size sample.
 The verifier runs separately from the measured command.
+
+The verifier normally stops the CLI at 10,000 MiB of workspace files or
+1,500 seconds. The [50,000-page audit](METHODOLOGY.md#http-benchmark-on-linux) used
+`--disk-mib 20480 --timeout-seconds 3600` for that run only.
+The 8,192 MiB process RSS safeguard and Sonjoo's Automatic memory management
+remained in effect. Verification needs additional time and disk space to
+export the saved report.
 
 These results apply only to the sampled workloads. See the
 [architectural acceptance criteria](https://github.com/sajaddp/sonjoo-seo-audit/issues/96).
