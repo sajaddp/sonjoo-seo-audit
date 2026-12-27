@@ -7,7 +7,9 @@ use std::{collections::BTreeMap, sync::LazyLock};
 mod compact;
 pub(crate) use compact::RuleAnalysis;
 
+// Bound scratch storage for retained matches separately from the work budget.
 pub const MAX_CANDIDATE_PAIRS: usize = 5_000_000;
+pub(crate) const MAX_STREAMED_PAIRS: usize = 1_250_000_000;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ShingledPage {
     pub url: String,

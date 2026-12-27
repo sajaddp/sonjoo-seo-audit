@@ -109,6 +109,29 @@ export the saved report.
 
 These results apply only to the sampled workloads.
 
+### Near-duplicate comparison
+
+The crawl groups identical shingle sets, then streams earlier matches from the
+32 MinHash bands across all directories. One machine word per distinct cohort
+marks pairs already seen for the current page. Signatures, shingles and accepted
+matches use the existing temporary SQLite store. The index is dropped with the
+crawl, including on cancellation. Cancellation is checked between pages and
+every 1,024 bucket hits.
+
+Dense buckets can still take quadratic time. The audit stops before exceeding
+1.25 billion unique candidate comparisons or storing more than five million
+matching cohort pairs (stored in both directions). When a budget stops the
+scan, the result is unmeasured. `evaluatedPairs` counts finished comparisons
+and `unevaluatedPairsAtLeast` is a lower bound because enumeration stops early.
+If storage fills, the final comparison counts as evaluated and
+`unretainedMatches` records its unsaved result. Completed runs above five
+million candidates include the exact comparison
+count in the finding. The verification receipt summarizes these counts once
+per crawl rather than summing the same count across all pages. The 50,000-page
+HTTP audit requires a measured result on every page and more than five million
+completed comparisons for verification. The original 1.8.0 run did not meet
+this additional requirement.
+
 ### Forced-stop recovery check
 
 The graceful profile requests a stop at 500 completed pages, verifies the
