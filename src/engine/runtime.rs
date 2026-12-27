@@ -18,6 +18,7 @@ struct BrowserCoverage {
     unavailable: bool,
     timed_out: bool,
     error_responses: usize,
+    mobile_ineligible: usize,
     mobile_attempts: usize,
     mobile_usable: usize,
     mobile_budget_skips: usize,
@@ -34,6 +35,7 @@ impl BrowserCoverage {
         if trusted_render && !diagnostics["renderError"].is_string() {
             self.measured += 1;
             match diagnostics["mobileCaptureState"].as_str() {
+                Some("ineligible") => self.mobile_ineligible += 1,
                 Some("budget") => self.mobile_budget_skips += 1,
                 Some("deadline") => self.mobile_deadline_skips += 1,
                 _ if page.mobile_html.is_some() => {
@@ -63,10 +65,11 @@ impl BrowserCoverage {
             .as_u64()
             .unwrap_or_default()
             .max(self.mobile_attempts as u64);
-        let skipped = self.measured - self.mobile_attempts;
+        let eligible = self.measured - self.mobile_ineligible;
+        let skipped = eligible - self.mobile_attempts;
         let unavailable = skipped - self.mobile_budget_skips - self.mobile_deadline_skips;
         json!({
-            "enabled": enabled, "eligible": self.measured, "attempted": attempted,
+            "enabled": enabled, "eligible": eligible, "attempted": attempted,
             "usable": self.mobile_usable, "failed": attempted - self.mobile_usable as u64,
             "skipped": skipped, "skippedByReason": {
                 "budget": self.mobile_budget_skips, "deadline": self.mobile_deadline_skips,

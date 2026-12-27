@@ -36,7 +36,7 @@ sonjoo audit https://example.com/ --crawl --mobile --mobile-budget all
 
 Each usable desktop render qualifies for a second render with an Android profile and the running Chromium major version. This adds time, traffic and memory use. Each viewport has its own timeout. The crawl's page, time, concurrency and memory limits still apply. Failed attempts count against the budget, even after resuming a crawl.
 
-The report shows eligible pages, attempts, usable captures, failures and reasons for skipped pages in `coverage.mobile`. Missing mobile evidence leaves parity checks unmeasured and preserves desktop results.
+The report shows eligible pages, attempts, usable captures, failures and reasons for skipped pages in `coverage.mobile`. An empty or non-HTML mobile response counts as a failed attempt, even with HTTP 200. Missing mobile evidence leaves parity checks unmeasured and preserves desktop results.
 
 The inspector reports missing mobile layout evidence as unmeasured. Use **Mobile lab diagnostics** to open a matching mobile Lighthouse or PageSpeed Insights JSON file up to 10 MiB locally. Only applicable binary viewport and target-size checks are shown. These lab diagnostics provide no field measurements or guarantee of usability.
 

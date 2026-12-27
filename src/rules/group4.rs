@@ -4763,6 +4763,7 @@ fn mobile_parity(c: &Context, out: &mut Vec<Value>) {
         };
         let diagnostics = c.render_diagnostics.as_ref().unwrap_or(&Value::Null);
         let message = match diagnostics["mobileCaptureState"].as_str() {
+            Some("ineligible") => "Mobile parity not measured - no usable desktop HTML",
             Some("budget") => "Mobile parity not measured - mobile attempt budget reached",
             Some("deadline") => "Mobile parity not measured - crawl deadline reached",
             _ if diagnostics["mobileRenderError"] == crate::browser::MOBILE_VERSION_ERROR => {

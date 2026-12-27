@@ -509,6 +509,33 @@ fn redirected_assets_and_javascript_errors_match_observed_responses() {
 }
 #[test]
 #[ignore = "requires a Chromium executable"]
+fn mobile_parity_rejects_browser_generated_documents() {
+    let (_fixture, port) = fixture();
+    let base = url::Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
+    let options = BrowserOptions {
+        mobile: true,
+        ..Default::default()
+    };
+    let browser = BrowserSession::new(&options, Arc::default()).unwrap();
+    let fetcher = Fetcher::new(&base, 5000);
+    for path in ["desktop-json", "mobile-json", "mobile-empty"] {
+        let url = base.join(path).unwrap();
+        let result = browser
+            .render(url.as_str(), &fetcher, &options, Arc::default())
+            .unwrap();
+        assert_eq!(result.status_code, 200);
+        assert!(result.mobile_html.is_none(), "{path}");
+        if path == "desktop-json" {
+            assert_eq!(result.diagnostics["mobileCaptureState"], "ineligible");
+        } else {
+            assert!(result.html.contains("Desktop"));
+            assert_eq!(result.diagnostics["mobileCaptureState"], "unusable");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a Chromium executable"]
 fn mobile_failure_preserves_desktop_measurements() {
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/mobile-failure")).unwrap();

@@ -41,6 +41,15 @@ class Site(http.server.BaseHTTPRequestHandler):
             links = ''.join(f'<a href="/parity/{n}">{n}</a>' for n in targets)
             body = (f'<!doctype html><title>Page {page}</title><link rel="canonical" href="{canonical}">'
                     f'<h1>Page {page}</h1>{links}').encode()
+        elif self.path in ('/desktop-json', '/mobile-json', '/mobile-empty'):
+            mobile = 'Mobile' in self.headers.get('User-Agent', '')
+            if self.path == '/desktop-json' or (mobile and self.path == '/mobile-json'):
+                content_type = 'application/json'
+                body = b'{"error":"unavailable"}'
+            elif mobile:
+                body = b''
+            else:
+                body = b'<title>Desktop</title><link rel="canonical" href="/correct"><h1>Desktop</h1>'
         elif self.path == '/version':
             ua = self.headers.get('User-Agent', '')
             match = re.search(r'Chrome/(\d+)\.', ua)

@@ -82,6 +82,10 @@ impl MobileSlots {
         self.used.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    pub(crate) fn exhausted(&self) -> bool {
+        self.attempts() >= self.limit
+    }
+
     pub(crate) fn reserve(&self) -> Result<bool> {
         use std::sync::atomic::Ordering::Relaxed;
         if self
@@ -1083,6 +1087,7 @@ mod tests {
         let job = CrawlJournal::resume(root, &id)?;
         let budget = job.profile()?.0.mobile_budget;
         let slots = MobileSlots::new(Some(&job), budget)?;
+        assert!(!slots.exhausted());
         let granted = std::thread::scope(|scope| {
             let workers: Vec<_> = (0..8)
                 .map(|_| scope.spawn(|| slots.reserve().unwrap()))
@@ -1093,6 +1098,7 @@ mod tests {
                 .sum::<usize>()
         });
         assert_eq!(granted, 2);
+        assert!(slots.exhausted());
         drop((slots, job));
         let job = CrawlJournal::resume(root, &id)?;
         assert!(!MobileSlots::new(Some(&job), budget)?.reserve()?);

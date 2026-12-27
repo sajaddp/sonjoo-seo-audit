@@ -185,6 +185,15 @@ pub struct BrowserResult {
     pub coverage: Option<Value>,
     pub mobile_html: Option<String>,
 }
+
+impl BrowserResult {
+    fn usable_for_parity(&self) -> bool {
+        (200..300).contains(&self.status_code)
+            && !self.html.is_empty()
+            && self.diagnostics["mobileCaptureState"] != "ineligible"
+    }
+}
+
 #[derive(Debug)]
 struct CaptureError {
     source: anyhow::Error,
@@ -808,6 +817,7 @@ struct Cdp<'a> {
     last_network: Instant,
     page_script: bool,
     status: u16,
+    empty_document: bool,
     interacting: bool,
     main_frame: Option<String>,
     user_agent: String,
@@ -880,6 +890,7 @@ impl<'a> Cdp<'a> {
             last_network: Instant::now(),
             page_script: false,
             status: 0,
+            empty_document: false,
             interacting: false,
             main_frame: None,
             frames: HashMap::new(),
@@ -1612,6 +1623,7 @@ impl<'a> Cdp<'a> {
                 if main_document {
                     self.main_frame.get_or_insert_with(|| frame.to_string());
                     self.status = status;
+                    self.empty_document = response.bytes.trim_ascii().is_empty();
                 }
                 // Redirect history can repeat earlier URLs many times. Charge the
                 // additional copies before cloning any chain into asset evidence.
@@ -1784,7 +1796,7 @@ impl BrowserSession {
             cancel.clone(),
             false,
         )?;
-        if options.mobile && (200..300).contains(&result.status_code) && !result.html.is_empty() {
+        if options.mobile && result.usable_for_parity() {
             cancelled(&cancel)?;
             if let Some(slots) = rendering.mobile_slots {
                 if rendering
@@ -1808,7 +1820,7 @@ impl BrowserSession {
                 cancel.clone(),
                 true,
             ) {
-                Ok(m) if !(200..300).contains(&m.status_code) || m.html.is_empty() => {
+                Ok(m) if !m.usable_for_parity() => {
                     result.diagnostics["mobileCaptureState"] = json!("unusable");
                     result.diagnostics["mobileRenderError"] =
                         json!(format!("No usable mobile HTML (HTTP {})", m.status_code));
@@ -1968,7 +1980,7 @@ fn capture(
         memory,
         activity,
         on_settle,
-        ..
+        mobile_slots,
     } = rendering;
     let deadline =
         Instant::now() + Duration::from_millis(profile.capture_timeout(options.timeout_ms));
@@ -2151,8 +2163,10 @@ fn capture(
             }
         }
         phase = "settling";
-        // A mobile capture still needs its own navigation after desktop.
-        if mobile == options.mobile && (200..400).contains(&c.status) {
+        // After the mobile budget is exhausted, desktop is the last navigation again.
+        if (mobile == options.mobile || mobile_slots.is_some_and(|slots| slots.exhausted()))
+            && (200..400).contains(&c.status)
+        {
             on_settle();
         }
         activity("Waiting for the rendered page to settle…");
@@ -2172,6 +2186,7 @@ fn capture(
                 html: (document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '')
                     + document.documentElement.outerHTML,
                 documentUrl: location.href,
+                contentType: document.contentType,
                 documentBaseUrl: document.baseURI,
                 frameEvidence: (() => {
                     const frames = [];
@@ -2263,6 +2278,15 @@ fn capture(
         c.diagnostics["documentUrl"] = snapshot["documentUrl"].clone();
         c.diagnostics["documentBaseUrl"] = snapshot["documentBaseUrl"].clone();
         c.diagnostics["documentStatus"] = json!(c.status);
+        // Chromium also creates an HTML wrapper for empty responses and JSON viewers.
+        if c.empty_document
+            || !matches!(
+                snapshot["contentType"].as_str(),
+                Some("text/html" | "application/xhtml+xml")
+            )
+        {
+            c.diagnostics["mobileCaptureState"] = json!("ineligible");
+        }
         if !mobile
             && snapshot["frameEvidence"]["frames"]
                 .as_array()
