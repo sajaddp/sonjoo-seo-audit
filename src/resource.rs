@@ -497,11 +497,14 @@ impl MemoryBudget {
         })
     }
 
-    pub(crate) fn refresh(&self) {
+    /// Return whether existing reservations still fit both refreshed targets.
+    /// Reusing a lease needs no additional headroom.
+    pub(crate) fn refresh(&self) -> bool {
         let mut ledger = self.ledger.lock().unwrap();
         let mut process = PROCESS.lock().unwrap();
         process.refresh();
         ledger.target = self.ceiling.min(process.ledger.target);
+        ledger.used <= ledger.target && process.ledger.used <= process.ledger.target
     }
 
     // Collection and analysis run consecutively. Keep accounting for live

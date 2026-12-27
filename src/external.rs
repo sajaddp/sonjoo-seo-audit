@@ -429,7 +429,8 @@ pub(crate) fn prepare_from_source(
     if let Some(fetcher) = &fetcher {
         let run = || -> Result<()> {
             loop {
-                if cancel.load(Ordering::Relaxed) || Instant::now() >= deadline {
+                if cancel.load(Ordering::Relaxed) || Instant::now() >= deadline || !budget.refresh()
+                {
                     break;
                 }
                 let index = cursor.fetch_add(1, Ordering::Relaxed);
@@ -480,10 +481,6 @@ pub(crate) fn prepare_from_source(
                     .unwrap()
                     .prepare_cached("UPDATE targets SET info=?1 WHERE id=?2")?
                     .execute(params![serde_json::to_string(&info)?, id])?;
-                budget.refresh();
-                if budget.available() == 0 {
-                    break;
-                }
             }
             Ok(())
         };
@@ -717,6 +714,46 @@ fn evaluate(context: &Context, check: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reuses_the_last_worker_when_its_lease_exactly_fits() -> Result<()> {
+        #[derive(Default)]
+        struct Cache(Mutex<Vec<std::thread::ThreadId>>);
+        impl StatusCache for Cache {
+            fn get(&self, _: &str) -> Option<u16> {
+                self.0.lock().unwrap().push(std::thread::current().id());
+                Some(200)
+            }
+            fn set(&self, _: &str, _: u16) {
+                panic!("unexpected cache miss");
+            }
+        }
+
+        let mut page = Context::from_html(
+            "https://source.test/",
+            "<a href='https://other.test/a'>A</a><a href='https://other.test/b'>B</a>",
+        );
+        let cache = Arc::new(Cache::default());
+        page.fetcher = page.fetcher.with_status_cache(cache.clone());
+        let budget = crate::resource::MemoryBudget::new(false, crate::resource::MIN_BYTES)?;
+        let worker = budget.reserve().unwrap();
+        let _held = budget.acquire("other work", budget.available())?;
+        drop(worker);
+        prepare_from_source(
+            std::slice::from_ref(&page),
+            &json!({}),
+            (true, Selection::anchors()),
+            Arc::new(AtomicBool::new(false)),
+            None,
+            |_| {},
+            &budget,
+        )?;
+        let workers = cache.0.lock().unwrap();
+        assert_eq!(workers.len(), 2);
+        assert_eq!(workers[0], workers[1]);
+        Ok(())
+    }
+
     #[test]
     fn external_evidence_is_read_only_for_referenced_targets() -> Result<()> {
         let db = crate::resource::scratch()?;

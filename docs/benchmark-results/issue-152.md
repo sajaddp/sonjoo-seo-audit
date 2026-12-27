@@ -733,6 +733,52 @@ favored the new build on time, but the preceding round favored the old
 build. Do not extrapolate these timing differences to a guaranteed
 speedup or to browser-rendered audits.
 
+## Step 16 · SIMD evaluation
+
+Keep the portable build. On an AMD EPYC 9V74, compare Rust 1.100.1
+`rustc -O` with `-C target-cpu=x86-64-v3` on the step 13 sentences
+repeated 200 times. Each cell is the median of seven rounds of 450
+calls using `black_box`, in microseconds per call.
+
+| Input | UTF-16 length, default / v3 | Whitespace normalization, default / v3 |
+| --- | ---: | ---: |
+| English | 8.65 / 4.23 | 38.29 / 38.82 |
+| Persian | 17.42 / 6.74 | 41.97 / 42.67 |
+
+The CPU target changes several features together. These timings cannot
+isolate SIMD or establish a whole-audit benefit. Counting UTF-8 leading
+bytes plus supplementary characters was slower than `encode_utf16().count()`
+on the default target for both inputs. Neither change justifies raising
+the minimum CPU requirement or maintaining a second implementation.
+
+## Step 17 · Reuse external link workers at the memory target
+
+An existing worker can reuse its reservation when the run or process
+has exactly zero bytes left. Previously, one worker exited after its
+first URL in every exact-fit trial. Check both targets before taking
+the next URL. If either target drops below live reservations, workers
+still yield. New workers still require a fresh reservation.
+
+Time `external::prepare` on one offline page with 210 unique external
+links, concurrency seven and a status cache returning HTTP 200 after
+2 ms per lookup. Alternate build order for seven pairs using Linux
+debug builds without debug symbols. All 56 runs returned all 210
+statuses with no skipped links. Times are medians in milliseconds.
+
+| Available CPUs | Run / process budget in MiB | Before | After | Faster pairs |
+| ---: | --- | ---: | ---: | ---: |
+| 4 | 550 / automatic | 94.38 | 87.00 | 7/7 |
+| 4 | 8192 / 550 | 93.26 | 83.62 | 7/7 |
+| 4 | 551 / automatic | 83.40 | 84.27 | 2/7 |
+| 1 | 550 / automatic | 133.04 | 133.21 | 2/7 |
+
+The 550 MiB fixture fits seven 42 MiB workers plus the 256 MiB base.
+With one CPU, the existing worker limit is four. Neither control showed
+a speedup. These test budgets leave automatic defaults unchanged.
+The benchmark covers worker scheduling only. Storage writes still
+apply backpressure through the bounded crawl channel. No physical
+disk bottleneck was established to justify a separate controller.
+
 ## Method and reproduction
 
 The [v1.7.2 Linux x64 CLI](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.7.2)
