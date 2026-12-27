@@ -924,6 +924,83 @@ fn queries(property: &str, data: &Value) -> Result<Queries> {
     })
 }
 
+/// Search one query at a time. Finish the page scan before opening the edge
+/// cursor because the live inventory shares a single SQLite connection.
+pub(crate) fn link_passages(
+    source: &super::Source<'_>,
+    destination: &str,
+    phrase: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Value> {
+    let phrase = phrase.split_whitespace().collect::<Vec<_>>().join(" ");
+    ensure!(
+        !phrase.is_empty() && phrase.chars().count() <= 512,
+        "Choose a search query up to 512 characters."
+    );
+    let mut eligible = false;
+    source.related("url", destination, |page| {
+        eligible = page["indexability"] == "indexable";
+        Ok(())
+    })?;
+    if !eligible {
+        return Ok(json!({"eligible":false}));
+    }
+    let pattern = regex::RegexBuilder::new(&regex::escape(&phrase))
+        .case_insensitive(true)
+        .build()?;
+    let mut matches = BTreeMap::new();
+    let mut sampled = 0;
+    let mut truncated = false;
+    source.visit("rows", |page| {
+        ensure!(!cancelled(), "Search analysis cancelled.");
+        let Some(url) = page["url"].as_str() else { return Ok(()) };
+        let text = &page["analysisText"];
+        if truncated || url == destination || page["indexability"] != "indexable"
+            || text["bodyMethod"] != "visible-blocks" {
+            return Ok(());
+        }
+        let Some(body) = text["body"].as_str().filter(|s| !s.trim().is_empty()) else {
+            return Ok(());
+        };
+        sampled += 1;
+        // Match whole words, including scripts without spaces between words.
+        use unicode_segmentation::UnicodeSegmentation;
+        let mut boundaries = body.split_word_bound_indices().map(|(i, _)| i).chain([body.len()]).peekable();
+        let mut at_boundary = |pos| {
+            while boundaries.peek().is_some_and(|&i| i < pos) { boundaries.next(); }
+            boundaries.peek() == Some(&pos)
+        };
+        for hit in pattern.find_iter(body) {
+            if !at_boundary(hit.start()) || !at_boundary(hit.end()) { continue; }
+            if matches.len() == 100 {
+                truncated = true;
+                break;
+            }
+            let start = body.ceil_char_boundary(hit.start().saturating_sub(120));
+            let end = body.floor_char_boundary((hit.end() + 120).min(body.len()));
+            matches.insert(url.to_owned(), json!({
+                "before":&body[start..hit.start()], "anchor":hit.as_str(), "after":&body[hit.end()..end],
+                "linked":false, "partial":text["bodyLimited"] != false
+            }));
+            break;
+        }
+        Ok(())
+    })?;
+    if !matches.is_empty() {
+        source.related("targetUrl", destination, |edge| {
+            ensure!(!cancelled(), "Search analysis cancelled.");
+            if let Some(item) = edge["sourceUrl"]
+                .as_str()
+                .and_then(|url| matches.get_mut(url))
+            {
+                item["linked"] = json!(true);
+            }
+            Ok(())
+        })?;
+    }
+    Ok(json!({"eligible":true, "matches":matches,"sampled":sampled,"truncated":truncated}))
+}
+
 fn analytics_snapshot(property: &str, start: &str, end: &str, data: Value) -> Result<Snapshot> {
     let mut rows = Vec::new();
     if let Some(items) = data.get("rows") {
@@ -1291,6 +1368,49 @@ mod tests {
         assert_eq!(saved_results(&store, &id)?, saved);
         let regular = analytics_snapshot(property, "2026-01-01", "2026-01-31", json!({"rows":[]}))?;
         assert!(regular.results()["performance"].get("queries").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn internal_links_use_recorded_words_and_separate_known_links() -> Result<()> {
+        let target = "https://example.test/a";
+        let a = "https://example.test/b";
+        let b = "https://example.test/c";
+        let page = |url: &str, body: &str| {
+            json!({"url":url,"indexability":"indexable",
+            "analysisText":{"body":body,"bodyMethod":"visible-blocks","bodyLimited":true}})
+        };
+        let inventory = json!({
+            "rows":[page(target, "deep links"), page(a, "deep linksmith. See Deep Links or deep links."),
+                page(b, "درباره deep links و购买指南"), page("https://example.test/d", "deep linksmith"),
+                {"url":"https://example.test/e","indexability":"indexable","title":"Deep links"}],
+            "links":[{"sourceUrl":b,"targetUrl":target,"linkType":"nofollow"},
+                     {"sourceUrl":b,"targetUrl":target,"linkType":"follow"}]
+        });
+        let source = super::super::Source::borrowed(&inventory).unwrap();
+        let data = link_passages(&source, target, "deep  links", &|| false)?;
+        let hits = &data["matches"];
+        assert_eq!(hits.as_object().unwrap().len(), 2);
+        assert_eq!(hits[a]["anchor"], "Deep Links");
+        assert_eq!(hits[a]["before"], "deep linksmith. See ");
+        assert_eq!(hits[a]["linked"], false);
+        assert_eq!(hits[a]["partial"], true);
+        assert_eq!(hits[b]["linked"], true);
+        assert_eq!(
+            link_passages(&source, target, "购买", &|| false)?["matches"][b]["anchor"],
+            "购买"
+        );
+        assert_eq!(
+            link_passages(&source, "https://other.test/", "deep links", &|| false)?["eligible"],
+            false
+        );
+        assert!(
+            link_passages(&source, target, ".*", &|| false)?["matches"]
+                .as_object()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(link_passages(&source, target, "deep links", &|| true).is_err());
         Ok(())
     }
 

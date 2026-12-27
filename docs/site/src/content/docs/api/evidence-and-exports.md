@@ -91,6 +91,8 @@ Optional `devices` groups pairs by device (empty key for unknown). Check `device
 
 On the audit crawl endpoint, `view=search-repairs` adds `performance.repairs` when complete findings are available. Each rule maps to indices in the same response’s matched page rows. Count shared indices once per repair. For `view=search-content&url=...`, supply an exact URL to read its recorded visible text, headings and sampling flags. Without a recorded sample the response is an empty object.
 
+For a local internal link search use `view=search-links`, `url` (the inventory destination) and `phrase` (up to 512 characters from the selected query). The response indicates whether the destination is `eligible` (recorded as indexable). For eligible destinations, `matches` maps up to 100 other indexable source URLs to a case-insensitive whole-phrase match with `before`, `anchor`, `after`, `partial` and `linked`. Check `truncated` and the number of pages sampled. An unrecorded link may still exist outside the crawl.
+
 To request the indexed version of one saved inventory URL, submit its exact address. Google receives the full address, including any query string. The result is a saved snapshot with its own lookup time. The operation does not run a live test.
 
 ```json

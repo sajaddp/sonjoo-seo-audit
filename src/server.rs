@@ -1950,6 +1950,7 @@ fn crawl_inventory(
         matches!(
             *v,
             "search-content"
+                | "search-links"
                 | "anchors"
                 | "links"
                 | "redirects"
@@ -1972,10 +1973,20 @@ fn crawl_inventory(
         Ok(None) => return crawl_unavailable(),
         Err(e) => return error(e),
     };
-    if view == Some("search-content") {
+    if matches!(view, Some("search-content" | "search-links")) {
         let Some(url) = url else {
             return option_error("Select a landing page.");
         };
+        if view == Some("search-links") {
+            return search_console::link_passages(
+                &source,
+                url,
+                field(query, "phrase").unwrap_or(""),
+                cancelled.unwrap_or(&|| false),
+            )
+            .map(good)
+            .unwrap_or_else(option_error);
+        }
         let mut sample = json!({});
         if let Err(e) = source.related("url", url, |row| {
             let text = &row["analysisText"];
@@ -3473,6 +3484,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                             | "editorial"
                             | "search-repairs"
                             | "search-content"
+                            | "search-links"
                     )
                 )
                 && field(&query, "against").is_none()

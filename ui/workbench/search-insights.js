@@ -111,7 +111,7 @@ function contentCells(row, sample) {
     headings.length ? bdi(headings.slice(0, 3).join(' · ')) : t('No matching headings'), bdi(excerpt)];
 }
 
-function pageReview(rows, page, titles, context) {
+function pageReview(rows, page, titles, context, inventoryUrl) {
   const pages = new Map();
   for (const row of rows) {
     if (!pages.has(row.url)) pages.set(row.url, []);
@@ -137,7 +137,7 @@ function pageReview(rows, page, titles, context) {
     if (!context.architectureAvailable) return detail.append(unavailable);
     detail.append(note('Loading…'));
     try {
-      const sample = await api(context.base + '/crawl?' + new URLSearchParams({ view: 'search-content', url }));
+      const sample = await api(context.base + '/crawl?' + new URLSearchParams({ view: 'search-content', url: inventoryUrl(url) || url }));
       if (!sample.body?.trim() || sample.bodyMethod !== 'visible-blocks') return detail.replaceChildren(unavailable);
       detail.replaceChildren(note('Review exact word matches in the captured text and up to three matching headings. Check synonyms before expanding a page. With no matches, the excerpt shows the start.'),
         results('Content gaps', ['Query', 'Impressions', 'Coverage', 'Headings', 'Excerpt'], pages.get(url), r => contentCells(r, sample)));
@@ -309,13 +309,65 @@ function periodReview(queries, page) {
     truncated && note('Results may be truncated at 10,000 rows.'), control('Query', filter), output);
 }
 
+function internalLinks(rows, page, target, context) {
+  if (!context.architectureAvailable) return note('Choose a crawl with saved page text to find internal links.');
+  const filter = el('input', { type: 'search', placeholder: t('Filter by query or URL'), 'aria-label': t('Filter by query or URL') });
+  const matches = el('div');
+  const list = el('div', { class: 'stack' }, note('Choose a query to find its exact wording on other indexable pages in this crawl.'), filter, matches);
+  const detail = el('div', { class: 'stack' });
+  async function find(row, trigger) {
+    const back = button('Back', () => { detail.replaceChildren(); list.hidden = false; trigger.focus(); });
+    const output = el('div', { class: 'stack', 'aria-live': 'polite' }, note('Loading…'));
+    list.hidden = true;
+    detail.replaceChildren(back, el('strong', {}, t('Query'), ' · ', bdi(row.query)),
+      el('div', {}, t('Destination'), ' · ', page(row.url)), output);
+    back.focus();
+    try {
+      const url = target(row.url) || row.url;
+      const data = await api(context.base + '/crawl?' + new URLSearchParams({ view: 'search-links', url, phrase: row.query }));
+      if (!data.eligible) return output.replaceChildren(note('This destination was not confirmed indexable in this crawl.'));
+      if (!data.sampled) return output.replaceChildren(note('No other indexable pages with saved text. Enable “Save text for content analysis” on your next crawl.'));
+      const entries = Object.entries(data.matches);
+      const suggestions = entries.filter(([, item]) => !item.linked);
+      const linked = entries.filter(([, item]) => item.linked);
+      const passages = (label, items) => results(label, ['Source URL', 'Passage'], items, ([source, hit]) => [
+        el('a', { href: urlDetailHref(source, 'search-console') }, bdi(source)),
+        el('div', {}, el('bdi', {}, hit.before, el('mark', {}, hit.anchor), hit.after),
+          hit.partial && el('div', { class: 'muted' }, t('Partial sample'))),
+      ]);
+      output.replaceChildren(note('This destination appeared for the highlighted phrase on Google. Link it where readers need more detail. Check the live page first.'),
+        el('strong', {}, t('No link recorded'), ' · ', suggestions.length));
+      if (data.truncated) output.append(note('Only the first 100 matching pages are shown.'));
+      if (suggestions.length) output.append(passages('Link suggestions', suggestions));
+      else output.append(note('No new link suggestions in the saved text.'));
+      if (linked.length) output.append(el('details', {}, el('summary', {}, t('Already linked'), ' · ', linked.length),
+        passages('Already linked', linked)));
+    } catch (error) { output.replaceChildren(el('p', { role: 'alert' }, error.message)); }
+  }
+  function show() {
+    const term = filter.value.trim().toLowerCase();
+    matches.replaceChildren(results('Internal links', ['Query', 'Destination', 'Impressions'],
+      rows.filter(r => r.query.toLowerCase().includes(term) || r.url.toLowerCase().includes(term)),
+      r => [el('button', { type: 'button', class: 'button', onclick: event => find(r, event.currentTarget) }, bdi(r.query)),
+        page(r.url), r.impressions]));
+  }
+  filter.oninput = show;
+  show();
+  return el('div', {}, list, detail);
+}
+
 export function searchInsights(performance, context) {
   const { byQuery, titles, truncated } = performance.queries;
   const rows = queryRows(byQuery);
   if (!rows.length && !performance.queries.comparison) return note('No query data for this period.');
-  const matched = new Map(performance.rows.filter(r => r[0] === 'matched').map(r => [safeAddress(r[5])?.split('#')[0], r[1]]));
+  const matched = new Map();
+  for (const [status, url, , , , raw] of performance.rows) {
+    if (status === 'matched') matched.set(safeAddress(raw)?.split('#')[0], url);
+    if (status === 'matched' || status === 'missing') matched.set(url, url);
+  }
+  const inventoryUrl = url => matched.get(url) || (titles[url] != null && url);
   function page(url) {
-    const target = matched.get(url) || (titles[url] != null && url);
+    const target = inventoryUrl(url);
     const href = target && (context.architectureAvailable ? urlDetailHref(target, 'search-console') : !context.result.run?.crawl && '#fix-queue');
     return href ? el('a', { href }, bdi(url)) : bdi(url);
   }
@@ -323,7 +375,8 @@ export function searchInsights(performance, context) {
     ['Ranking opportunities', () => opportunities(rows, page)],
     ['Title review', () => pageReview(rows, page, titles)],
     ['CTR by position', () => ctrReview(performance, rows, page)],
-    ['Content gaps', () => pageReview(rows, page, titles, context)],
+    ['Content gaps', () => pageReview(rows, page, titles, context, inventoryUrl)],
+    ['Internal links', () => internalLinks(rows, page, inventoryUrl, context)],
   ] : [];
   if (performance.queries.comparison) views.push(['Query changes', () => periodReview(performance.queries, page)]);
   const choice = select(views.map(([label], i) => [i, label]));
@@ -343,6 +396,7 @@ export function searchInsights(performance, context) {
 export function repairExposure(performance, fixes) {
   const { rows, repairs, queries } = performance;
   const driving = new Map();
+  const queriesLimited = queries?.truncated;
   for (const row of queryRows(queries?.byQuery ?? {})) {
     if (!driving.has(row.url)) driving.set(row.url, []);
     driving.get(row.url).push(row);
@@ -367,13 +421,15 @@ export function repairExposure(performance, fixes) {
       box.replaceChildren(results('Matched pages', ['Page', 'Clicks', 'Impressions'], pages, row => {
         const queries = driving.get(safeAddress(row[5])?.split('#')[0]);
         const label = queries ? el('button', { type: 'button', class: 'button', onclick: () => {
-          box.replaceChildren(button('Back', show), bdi(row[5]), results('Queries', ['Query', ...metricNames],
+          box.replaceChildren(button('Back', show), bdi(row[5]),
+            queriesLimited ? note('Only the first 10,000 query and page pairs are included.') : '', results('Queries', ['Query', ...metricNames],
             queries, r => [bdi(r.query), ...metrics(r)]));
         } }, t('Queries')) : note('No query data for this period.');
         return [el('div', {}, bdi(row[1]), label), row[6], row[7]];
       }));
     }
-    if (pages.length) show();
+    if (!pages.length) return null;
+    show();
     return el('details', {}, el('summary', {}, t('Matched pages'), ' · ', pages.length, ' / ', fix.affectedUrls ?? '—',
       pages.length ? ' · ' + score.clicks + ' ' + t('Clicks') + ' · ' + score.impressions + ' ' + t('Impressions') : ''), box);
   }

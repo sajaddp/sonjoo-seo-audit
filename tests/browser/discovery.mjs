@@ -391,15 +391,20 @@ try {
   // Combine real crawl evidence with a local, deterministic Search Analytics response.
   const current = { clicks: 4, impressions: 120, ctr: 4 / 120, position: 4 };
   const earlier = { clicks: 6, impressions: 150, ctr: 0.04, position: 5 };
+  const tracked = jsUrl + '?utm_source=google';
   const queries = {
     titles: { [jsUrl]: 'Widget guide', [target]: 'Home' },
-    byQuery: { 'widget prices': { [jsUrl]: current }, 'home': { [target]: earlier } },
+    byQuery: { 'widget prices': { [jsUrl]: current }, 'home': { [target]: earlier },
+      discovery: { [tracked]: { ...current, position: 2 } } },
     devices: { MOBILE: { 'widget prices': { [jsUrl]: current } } },
     comparison: { period: { start: '2025-12-01', end: '2025-12-31' }, totals: { 'widget prices': current },
       previousTotals: { 'widget prices': earlier }, previousRows: { 'widget prices': { [jsUrl]: earlier } } },
   };
   const attachQueries = async route => {
     const data = await (await route.fetch()).json();
+    if (route.request().url().endsWith('/search-console')) {
+      data.performance.rows.find(row => row[1] === jsUrl)[5] = tracked;
+    }
     data.performance.queries = queries;
     await route.fulfill({ json: data });
   };
@@ -418,7 +423,7 @@ try {
   assert.equal(await analysis.getByRole('link', { name: jsUrl }).getAttribute('href'),
     '#crawl-url=' + encodeURIComponent(jsUrl) + '&from=search-console');
   await view.selectOption({ label: 'Title review' });
-  await analysis.getByRole('button', { name: jsUrl }).click();
+  await analysis.getByRole('button', { name: jsUrl, exact: true }).click();
   await analysis.getByText('prices', { exact: true }).waitFor();
   await view.selectOption({ label: 'CTR by position' });
   await analysis.getByLabel('Device').selectOption('MOBILE');
@@ -438,10 +443,25 @@ try {
   await analysis.getByRole('button', { name: 'widget prices' }).click();
   await analysis.getByRole('link', { name: jsUrl }).waitFor();
   await view.selectOption({ label: 'Content gaps' });
-  await analysis.getByRole('button', { name: jsUrl }).click();
+  await analysis.getByRole('button', { name: jsUrl, exact: true }).click();
   await analysis.getByText('Missing words', { exact: false }).waitFor();
+  await analysis.getByRole('button', { name: 'Back' }).click();
+  await analysis.getByRole('button', { name: tracked, exact: true }).click();
+  await analysis.getByText('Word matches · 1', { exact: true }).waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+  await view.selectOption({ label: 'Internal links' });
+  await analysis.getByRole('searchbox').fill('discovery');
+  await analysis.getByRole('button', { name: 'discovery', exact: true }).click();
+  const suggestions = analysis.getByRole('region', { name: 'Link suggestions' });
+  await suggestions.locator('mark').first().waitFor();
+  assert.equal(await suggestions.locator('mark').first().innerText(), 'discovery');
+  assert.deepEqual((await suggestions.getByRole('link').allTextContents()).sort(), [staticUrl, sharedUrl, sitemapUrl].sort());
+  await analysis.locator('summary').filter({ hasText: 'Already linked' }).click();
+  await analysis.getByRole('region', { name: 'Already linked' }).getByRole('link', { name: target, exact: true }).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await analysis.getByRole('button', { name: 'Back' }).click();
+  assert.equal(await analysis.getByRole('searchbox').inputValue(), 'discovery');
   await page.setViewportSize({ width: 1366, height: 768 });
   await view.selectOption({ label: 'CTR by position' });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
