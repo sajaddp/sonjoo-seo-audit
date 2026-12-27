@@ -80,7 +80,9 @@ Explore the same crawl in [Markdown](docs/examples/crawl-report.md), [HTML](docs
 
 ## Open source
 
-Sonjoo is built in Rust and released under the [MIT License](LICENSE). [Support Sonjoo](SUPPORT.md) to help keep it free.
+❤️ **Sonjoo is free for everyone.** If it saved you time or money, please [give Sonjoo a star](https://github.com/sajaddp/sonjoo-seo-audit). It takes one click and helps others discover it.
+
+Sonjoo is released under the [MIT License](LICENSE). You can also [support its development](SUPPORT.md).
 
 [Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues) · [Roadmap](docs/todo.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
