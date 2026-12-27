@@ -63,7 +63,7 @@ def jobs_for_path(path):
         return {"markdown"}
     if path in SYNCED_DOCS:
         return {"markdown", "docs"}
-    if path.startswith("docs/site/public/donations/"):
+    if path == "scripts/donation_assets.rs" or path.startswith("docs/site/public/donations/"):
         return {"docs", "rust", "browser"}
     if path.startswith("docs/site/"):
         if path.startswith("docs/site/examples/mcp/"):
