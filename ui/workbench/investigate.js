@@ -1455,11 +1455,6 @@ export function renderInventory(host, context) {
     return false;
   }
 
-  // Release the native focus trap before the report restores the invoking issue or URL.
-  window.addEventListener('hashchange', () => {
-    if (selectedUrl && !location.hash.startsWith('#crawl-explorer') && !urlDetailRoute(location.hash)) closeInspector();
-  }, { capture: true });
-
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const query = withSearch(desired);
@@ -1485,7 +1480,7 @@ export function renderInventory(host, context) {
     clearTimeout(searchTimer);
     loadList(withSearch(desired));
   });
-  return openHash;
+  return { openHash, leave: () => { if (selectedUrl) closeInspector(); } };
 }
 
 function byIdIn(host, id) {

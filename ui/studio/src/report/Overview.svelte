@@ -4,7 +4,7 @@
 
   type Metric = { name: string; value: number | null; href?: string; detail?: string };
   let { score, minimum, insufficient, metrics }: {
-    score: number | null;
+    score: number | string | null;
     minimum: boolean;
     insufficient: boolean;
     metrics: Metric[];
@@ -18,7 +18,7 @@
     <div class="report-score">
       <ScoreRing {score} {minimum} />
       {#if !minimum}
-        <meter class="sr-only" min="0" max="100" value={score} aria-label={t('Audit score')}></meter>
+        <meter class="sr-only" min="0" max="100" value={Number(score)} aria-label={t('Audit score')}></meter>
       {/if}
     </div>
     <strong>{t(minimum ? 'Minimum audit score' : 'Audit score')}</strong>
@@ -35,9 +35,7 @@
       <dt>{metric.name}</dt>
       <dd>
         {#if metric.href && metric.value}
-          <a href={metric.href} aria-label={t('Review {count} {label}', {count: numbers.format(metric.value), label: metric.name.toLocaleLowerCase(language ?? undefined)})}>
-            {numbers.format(metric.value)}
-          </a>
+          <a href={metric.href}>{numbers.format(metric.value)}<span class="sr-only"> {metric.name}</span></a>
         {:else}
           {metric.value == null ? '—' : numbers.format(metric.value)}
         {/if}

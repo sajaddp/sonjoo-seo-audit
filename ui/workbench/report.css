@@ -92,6 +92,9 @@
   list-style: none;
 }
 
+@media (min-width: 921px) {
+  .report-tools .report-download-menu { max-block-size: min(36rem, 72dvh); }
+}
 .report-download-menu :is(a, button) {
   display: flex;
   align-items: center;

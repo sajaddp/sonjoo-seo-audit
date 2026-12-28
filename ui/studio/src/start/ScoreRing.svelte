@@ -8,7 +8,7 @@
     <circle cx="40" cy="40" r="37" pathLength="100" stroke="currentColor"
       stroke-dasharray={`${Number(score)} 100`} transform="rotate(-90 40 40)" />
   </svg>
-  <bdi dir="ltr" class={{precise: String(score).length > 3}}>{score}<span class="sr-only"> / 100</span></bdi>
+  <bdi dir="ltr" class={{precise: String(score).length > 3}}>{score}<span class="sr-only">{" / 100"}</span></bdi>
 </span>
 
 <style>

@@ -1,9 +1,10 @@
+import Exports from '../studio/src/report/Exports.svelte';
 import { mount } from 'svelte';
 import Overview from '../studio/src/report/Overview.svelte';
 import Priorities from '../studio/src/report/Priorities.svelte';
 import Ask from '../studio/src/report/Ask.svelte';
 import { crawlReviewResults } from './prompts.js';
-import { isolateLtr, translated, t } from './locale.js';
+import { isolateLtr, language, translated, t } from './locale.js';
 import { repairMatrix, citations, narrativeEditor } from './planning.js';
 import { sheetDialog } from './sheets.js';
 import { repairExposure } from './search-insights.js';
@@ -77,7 +78,7 @@ const priorityTitle = fixes => fixes.some(needsReview) ? t('Prioritized issues')
 const needsReview = fix => fix?.reviewState === 'needs-verification';
 const defaultClass = { fail: 'issue', warn: 'warning' };
 const priorityLabels = { high: t('Higher priority'), low: t('Lower priority') };
-const countFormat = new Intl.NumberFormat();
+const countFormat = new Intl.NumberFormat(language);
 function severityBreakdown(row, fix, formatCount = counted) {
   if (fix?.targetScope === 'site' || row.targetScope === 'site') return null;
   const counts = Number.isInteger(fix?.failedPages) ? fix : row;
@@ -368,10 +369,9 @@ function reportTools(context, site) {
   const toggle = el('summary', { class: 'button' }, icon('download', 16), t('Export report'));
   const exports = reportMenu(toggle);
   const formats = el('ul', { class: 'report-download-menu' });
-  function addFormat(title, format) {
-    formats.append(el('li', {}, link(`${context.base}/export?format=${format}`, title)));
-  }
-  formats.append(el('li', {}, el('button', { type: 'button', onClick: () => {
+  const branding = brandingDialog(context, toggle);
+  actions.append(branding.dialog);
+  function sheets() {
     exports.open = false;
     toggle.focus();
     sheetDialog({
@@ -381,26 +381,11 @@ function reportTools(context, site) {
         signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
       }),
     });
-  } }, 'Google Sheets')));
-  addFormat('Repair tracker · Excel', 'repairs');
-  addFormat('AI-readable text', 'llm');
-  const branding = brandingDialog(context, toggle);
-  actions.append(branding.dialog);
-  function clientFormats(format, standard, branded) {
-    addFormat(standard, format);
-    formats.append(el('li', {}, el('button', { type: 'button', onClick: () => {
-      exports.open = false;
-      branding.open(format);
-    } }, branded)));
   }
-  clientFormats('client-html', t('Client HTML'), t('Branded HTML'));
-  context.pdfAvailable.then(available => {
-    if (available) clientFormats('pdf', t('Client PDF'), t('Branded PDF'));
-    else formats.append(el('li', { class: 'report-download-hint' }, t('Open Client HTML and print to save as PDF.')));
-  });
-  for (const [title, format] of [['Excel workbook', 'xlsx'], ['JSON', 'json'], ['Markdown', 'markdown'], ['Offline HTML', 'html']]) {
-    addFormat(title, format);
-  }
+  mount(Exports, { target: formats, props: {
+    base: context.base, pdf: context.pdfAvailable, sheets,
+    brand: format => { exports.open = false; branding.open(format); },
+  } });
   exports.append(formats);
   document.addEventListener('click', (event) => {
     for (const menu of document.querySelectorAll('.report-downloads[open]')) {
@@ -826,7 +811,7 @@ function reportSummary(host, context, entries, fixes) {
     const classes = Object.entries(classificationLabels).map(([value, name]) => {
       const count = entries.filter(entry => entry.classification === value).length;
       return [name, count ? el('a', { href: '#report-findings?classification=' + value,
-        'aria-label': `Review ${counted(count, 'check')} classified as ${name}` }, countFormat.format(count)) : 0];
+        'aria-label': name + ' · ' + countFormat.format(count) }, countFormat.format(count)) : 0];
     });
     severity.append(el('section', { class: 'report-summary-block' }, el('h3', {}, t('Checks by classification')),
       descriptionList(classes, 'report-small-facts')));
@@ -2070,7 +2055,7 @@ export async function renderReport(main, route) {
         section.openHash = renderArchitecture(host, context);
       } else {
         const module = await import('./investigate.js');
-        if (key === 'crawl-explorer') section.openHash = module.renderInventory(host, context);
+        if (key === 'crawl-explorer') Object.assign(section, module.renderInventory(host, context));
         else await module.renderComparison(host, context, key === 'crawl-comparison');
       }
       if (pending.isConnected) pending.remove();
@@ -2111,6 +2096,8 @@ export async function renderReport(main, route) {
     const target = sections.get(key);
     const restoreOpener = focus && activeSection === 'crawl-explorer' && urlOpener?.from === hash
       && urlOpener.element.isConnected;
+    // Release the inspector’s native focus trap before restoring the originating link.
+    if (activeSection !== key) sections.get(activeSection)?.leave?.();
     activeSection = key;
     const origin = urlDetailRoute(hash)?.from;
     const source = origin === 'validation-' + id && validation ? 'fix-validation' : reportSection(origin ?? hash)[0];
@@ -2134,11 +2121,11 @@ export async function renderReport(main, route) {
       target.mounted = true;
       if (key === 'report') reportSummary(target.host, context, entries, fixes);
       else if (key === 'search-console') {
-        target.host.append(el('p', { role: 'status' }, 'Opening Search Console data…'));
+        target.host.append(el('p', { role: 'status' }, t('Opening Search Console data…')));
         api(base + '/search-console').catch(error => ({ error: error.message })).then(data => {
           target.host.replaceChildren();
           if (!data.performance && !data.inspection && !data.error) {
-            target.host.append(emptyState('No search data for this audit', 'Choose Search Console or import Pages.csv when starting a new audit.', rerunLink(context)));
+            target.host.append(emptyState(t('No search data for this audit'), t('Choose Search Console or import Pages.csv when starting a new audit.'), rerunLink(context)));
           } else renderSearchConsole(target.host, data, context);
           if (activeSection === key && document.activeElement === target.host) moveFocus(target, hash);
         });

@@ -1,9 +1,11 @@
-import { isolateLtr, t } from './locale.js';
+import { mount } from 'svelte';
+import MapViews from '../studio/src/MapViews.svelte';
+import { isolateLtr, t, language } from './locale.js';
 import { api, safeAddress, savedSegments, crawlReachability, el, icon, recordedCrawlDepth, table, urlDetailHref } from './core.js';
 import { createArchitectureGraph, discoveryWindow, sunburst, exportMap } from './architecture-graph.js';
 
 const pageSize = 36;
-const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const number = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
 const quantity = (value) => Number.isFinite(value) ? number.format(value) : t('Unavailable');
 const scopeHash = 'site-architecture';
 const indexabilityNames = {
@@ -83,7 +85,7 @@ export function renderArchitecture(host, context) {
         try {
           if (document.fullscreenElement === root) await document.exitFullscreen();
           else await root.requestFullscreen();
-        } catch { control.textContent = 'Full screen unavailable'; }
+        } catch { control.textContent = t('Full screen unavailable'); }
       })));
   const findings = el('div', { class: 'architecture-findings' });
   const histogram = el('div', { class: 'architecture-depth', role: 'group', 'aria-label': t('URLs by link distance') });
@@ -102,7 +104,7 @@ export function renderArchitecture(host, context) {
   const [group, groupField] = select('architecture-group', t('URL folder'), [['', t('All folders')]]);
   const [depth, depthField] = select('architecture-depth', t('Link distance'), [['', t('Any distance')]]);
   const extraDepth = el('input', { id: 'architecture-other-depth', type: 'number', min: 0, step: 1, inputmode: 'numeric' });
-  const extraDepthField = el('div', { class: 'field', hidden: true }, el('label', { for: extraDepth.id }, 'Enter another distance'), extraDepth);
+  const extraDepthField = el('div', { class: 'field', hidden: true }, el('label', { for: extraDepth.id }, t('Enter another distance')), extraDepth);
   const site = safeAddress(context.result.url ?? context.audit?.startUrl);
   const segments = site ? savedSegments('sonjoo.inventory.segments.' + new URL(site).origin)
     .filter((entry) => !entry.profile || entry.profile === context.result.run?.siteProfile?.id) : [];
@@ -119,13 +121,8 @@ export function renderArchitecture(host, context) {
         extraDepth.value = '';
         refreshView();
       })), filterHint);
-  const hierarchy = button(t('Link distance'), () => changeMode('hierarchy'), { 'aria-pressed': 'true' });
-  const network = button(t('Link network'), () => changeMode('network'), { 'aria-pressed': 'false', disabled: true });
-  const layouts = new Map([['hierarchy', hierarchy], ['network', network]]);
-  for (const [id, label] of [['crawl', t('Crawl tree')], ['radial', t('Radial crawl')], ['directory', t('Directory tree')], ['sunburst', t('Sunburst')], ['force', t('Force diagram')]]) {
-    layouts.set(id, button(label, () => changeMode(id), { 'aria-pressed': 'false' }));
-  }
-  const modes = el('div', { class: 'architecture-mode', role: 'group', 'aria-label': t('View by') }, [...layouts.values()]);
+  const modes = el('div');
+  const views = mount(MapViews, { target: modes, props: { onchange: changeMode } });
   const filterCount = el('span');
   const filterToggle = button([el('span', {}, t('Filters')), filterCount, icon('chevronDown', 15)], () => {
     filters.hidden = !filters.hidden;
@@ -133,7 +130,7 @@ export function renderArchitecture(host, context) {
     rememberView();
   }, { 'aria-controls': filters.id, 'aria-expanded': 'false' });
   const controls = el('div', { class: 'architecture-controls' },
-    el('div', { class: 'architecture-toolbar' }, searchBox, filterToggle, modes), filters);
+    el('div', { class: 'architecture-toolbar' }, searchBox, filterToggle), filters, modes);
   const fields = { statusClass: httpClass, indexability, issue, group, depth, schedulingDepth, segment };
   const coverage = el('p', { class: 'architecture-note' });
   const progress = el('p', { class: 'architecture-status', role: 'status' }, 'Loading site architecture…');
@@ -199,8 +196,7 @@ export function renderArchitecture(host, context) {
   });
 
   function setMode(value) {
-    mode = value;
-    for (const [id, control] of layouts) control.setAttribute('aria-pressed', String(mode === id));
+    if (views.select(value)) mode = value;
   }
 
   function changeMode(value) {
@@ -274,17 +270,14 @@ export function renderArchitecture(host, context) {
       control.setAttribute('aria-pressed', String(key === issue.value));
     }
     overview.hidden = false;
-    network.disabled = unknown || nodes.size === 0;
-    layouts.get('force').disabled = unknown;
     if (unknown && ['network', 'force'].includes(mode)) setMode('hierarchy');
     replaceOptions(group, t('All folders'), data.groups.map(({ key, label, count }) => [key, `${label} (${quantity(count)})`]));
     const distance = observedDistances;
     const distances = distance ? data.linkDistances ?? [] : data.depths;
-    hierarchy.textContent = distance ? t('Link distance') : 'Recorded crawl depth';
-    depthField.firstElementChild.textContent = hierarchy.textContent;
-    extraDepthField.firstElementChild.textContent = distance ? 'Enter another distance' : 'Enter another recorded depth';
+    depthField.firstElementChild.textContent = views.coverage(!unknown, nodes.size > 0, distance);
+    extraDepthField.firstElementChild.textContent = t(distance ? 'Enter another distance' : 'Enter another recorded depth');
     issue.querySelector('option[value="deep"]').textContent = distance ? issueNames.deep : 'Recorded depth 4 or more';
-    replaceOptions(depth, distance ? t('Any distance') : 'Any recorded depth', distances.map(({ depth, count }) =>
+    replaceOptions(depth, t(distance ? 'Any distance' : 'Any recorded depth'), distances.map(({ depth, count }) =>
       [depth ?? 'unknown', `${depth == null ? t('Unknown') : depth} (${quantity(count)})`]));
     const active = Object.values(fields).filter(control => control.value).length;
     filterCount.textContent = active ? String(active) : '';
@@ -457,7 +450,7 @@ export function renderArchitecture(host, context) {
     next.disabled = offset + pageSize >= data.matches;
     resultRows.replaceChildren(
       ...(lens ? [button('Browse all matching URLs', refreshView)] : []),
-      table(['URL', hierarchy.textContent, t('HTTP status'), t('Indexability'), t('URLs linking in'), t('Link score')], rows.map((node) => [
+      table(['URL', depthField.firstElementChild.textContent, t('HTTP status'), t('Indexability'), t('URLs linking in'), t('Link score')], rows.map((node) => [
         button(address(node), () => selectUrl(node.url, true), {
           class: 'architecture-result-url', dir: 'ltr', 'aria-pressed': String(selected === node), dataset: { architectureUrl: node.url },
         }), quantity(observedDistances === false ? node.depth : node.linkDistance), status(node), indexabilityNames[node.indexability] ?? t('Unavailable'),
@@ -509,11 +502,11 @@ export function renderArchitecture(host, context) {
       jump.hidden = workspace.hidden = results.hidden = !nodes.size;
       downloads.hidden = graphPanel.hidden = !nodes.size;
       const count = nodes.size;
-      const connections = data.links?.truncated ? ' Additional connections are available in URL details.' : '';
+      const connections = data.links?.truncated ? ' ' + t('Additional connections are available in URL details.') : '';
       if (!count) progress.textContent = t('No recorded URLs match these filters.');
-      else if (lens && !data.coverage.graphAvailable) progress.textContent = 'Showing the selected URL. Link evidence is unavailable.';
-      else if (lens) progress.textContent = `${quantity(count)} ${count === 1 ? 'URL' : t('URLs')} shown in the link network.${connections}`;
-      else if (data.matches === 1) progress.textContent = '1 matching URL.' + connections;
+      else if (lens && !data.coverage.graphAvailable) progress.textContent = t('Showing the selected URL. Link evidence is unavailable.');
+      else if (lens) progress.textContent = t('URLs in this network: {count}', { count: isolateLtr(quantity(count)) }) + connections;
+      else if (data.matches === 1) progress.textContent = t('{count} matching URL.', { count: isolateLtr(quantity(1)) }) + connections;
       else progress.textContent = t('Showing {range} of {count} matching URLs.', {
         range: isolateLtr(quantity(offset + 1) + '–' + quantity(offset + count)), count: quantity(data.matches),
       }) + connections;
@@ -572,8 +565,8 @@ export function renderArchitecture(host, context) {
       offset = 0;
       setMode(focusedUrl ? 'network' : 'hierarchy');
       const saved = history.state?.architecture;
-      if (saved && layouts.has(saved.mode)) {
-        setMode(saved.mode);
+      if (saved && views.select(saved.mode)) {
+        mode = saved.mode;
         search.value = saved.search;
         selectedUrl = saved.selectedUrl;
         start = saved.start;
