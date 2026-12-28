@@ -1,3 +1,6 @@
+import { mount } from 'svelte';
+import AuditMode from '../studio/src/start/AuditMode.svelte';
+import RunProgress from '../studio/src/start/RunProgress.svelte';
 import { crawlReview, crawlReviewResults } from './prompts.js';
 import { t } from './locale.js';
 import { searchConsoleOptions } from './search-console.js';
@@ -151,16 +154,10 @@ export function renderSetup(main, { url, welcome = false }) {
     el('div', { class: 'run-limit-control' }, decrease, maxPages, increase),
     el('span', { class: 'run-hint', id: 'audit-page-limit-hint' }, t('Maximum pages to collect.')));
   const searchConsole = searchConsoleOptions();
+  const modePicker = el('div');
+  mount(AuditMode, { target: modePicker, props: { modes, selected: mode } });
   const targetPanel = el('section', { class: 'run-target', 'aria-labelledby': 'audit-target-title' },
-    el('h2', { id: 'audit-target-title' }, t('Audit scope')),
-    el('fieldset', { class: 'run-modes' }, el('legend', { class: 'run-sr-only' }, t('Audit mode')),
-      ...modes.map(([id, name, description]) => {
-        const radio = el('input', { type: 'radio', name: 'audit-mode', value: id,
-          'aria-label': name, 'aria-describedby': `audit-mode-${id}-hint` });
-        radio.checked = mode === id;
-        return el('label', { class: 'run-mode', title: description }, radio, icon(`scope-${id}`, 18), name,
-          el('span', { class: 'run-sr-only', id: `audit-mode-${id}-hint` }, description));
-      })),
+    el('h2', { id: 'audit-target-title' }, t('Audit scope')), modePicker,
     el('div', { class: 'run-destination' }, targetField, limitField), listFields, profileControls);
 
   const chromium = toggle(t('Render with Chromium'), 'audit-render', t('Include JavaScript-rendered content and browser measurements.'));
@@ -284,6 +281,7 @@ export function renderSetup(main, { url, welcome = false }) {
   const form = el('form', { class: 'run-setup', id: 'audit-setup' },
     el('div', { class: 'run-editor' }, targetPanel, options), review);
   form.noValidate = true;
+  main.classList.add('studio-setup');
   main.append(pageHeader({ title: welcome ? t('What would you like to audit?') : t('New audit'),
     description: t('Only audit sites you have permission to check.') }),
     activeNotice, infoError, restoreError, form);
@@ -893,7 +891,6 @@ export function renderActivity(main, { url }) {
   let expired = false;
   let expiry;
   let cancellation = false;
-  let identity = '';
   let latestChecks = '';
   let latestDiagnostics = '';
   let stateRevision = 0;
@@ -902,14 +899,9 @@ export function renderActivity(main, { url }) {
   const heading = el('h2', { id: 'activity-heading', tabindex: '-1' });
   const tag = el('span', { class: 'pill activity-tag' });
   const address = el('p', { class: 'activity-url' });
-  const message = el('p', { class: 'activity-message', role: 'status', tabindex: '-1' }, t('Loading audit activity…'));
+  const progressHost = el('div');
+  const progress = mount(RunProgress, { target: progressHost });
   const elapsed = el('span', { class: 'activity-elapsed', hidden: true });
-  const percentage = el('strong', { hidden: true });
-  const currentPage = el('p', { class: 'run-hint activity-page' });
-  const counts = el('p', { class: 'run-hint activity-counts' });
-  const meter = el('progress', { class: 'activity-meter', 'aria-label': t('Pages checked') });
-  const scan = el('div', { class: 'activity-scan', 'aria-hidden': 'true' });
-  const phaseTrail = el('ol', { class: 'activity-phases', 'aria-label': t('Audit stages') });
   const runNumber = el('bdi');
   const targetValue = el('span');
   const seenValue = el('span');
@@ -933,12 +925,12 @@ export function renderActivity(main, { url }) {
   const review = el('div', { hidden: true });
   const diagnostics = el('details', { class: 'activity-counts' });
   const activityCard = el('section', { class: 'activity-card', 'aria-labelledby': 'activity-heading' },
-    el('header', { class: 'row' }, heading, tag, elapsed), address, phaseTrail,
-    el('div', { class: 'activity-stage' }, message, percentage), meter, scan, counts, currentPage,
+    el('header', { class: 'row' }, heading, tag, elapsed), address, progressHost,
     feedback, el('div', { class: 'row activity-actions' }, openReport, reopen, cancel), review, diagnostics);
   const activity = el('div', { class: 'activity-grid' }, activityCard, detailPanel, checks);
   activity.hidden = true;
   const statePanel = el('div', { class: 'activity-empty', role: 'status' }, t('Loading audit activity…'));
+  main.classList.add('studio-activity');
   main.append(pageHeader({ title: t('Activity'), actions: el('a', { class: 'button', href: '/schedules' }, icon('schedule'), t('Schedules')) }),
     statePanel, activity);
 
@@ -948,7 +940,7 @@ export function renderActivity(main, { url }) {
     if (elapsed.hidden) return;
     const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
     const minutes = Math.floor(seconds / 60);
-    const text = `${minutes}:${String(seconds % 60).padStart(2, '0')} elapsed`;
+    const text = t('{time} elapsed', { time: `${minutes}:${String(seconds % 60).padStart(2, '0')}` });
     if (elapsed.textContent !== text) elapsed.textContent = text;
   }
 
@@ -1000,7 +992,7 @@ export function renderActivity(main, { url }) {
       address.hidden = !run.url;
       address.replaceChildren(siteMark(run.url), el('bdi', {}, run.url));
     }
-    if (message.textContent !== t(messageText)) message.textContent = t(messageText);
+    progress.update(run, t(messageText), finalizing, cancellation);
     const lines = resourceLines(run.resources);
     resources.hidden = !lines.length;
     resources.replaceChildren(...lines.map(line => el('p', {}, line)));
@@ -1019,42 +1011,6 @@ export function renderActivity(main, { url }) {
     }
     if (recoverFocus) heading.focus();
 
-    const phases = run.args?.crawl ? [t('Collect pages'), t('Run checks'), t('Report')] : [t('Run checks'), t('Report')];
-    const trail = [run.runId, run.phase, run.status, finalizing].join('|');
-    if (identity !== trail) {
-      identity = trail;
-      const phaseIndex = done || finalizing ? phases.length - 1 : run.phase === 'crawling' ? 0 : phases.length - 2;
-      phaseTrail.replaceChildren(...phases.map((label, index) => {
-        const complete = done || (active && index < phaseIndex);
-        const item = el('li', {}, el('span', { 'aria-hidden': 'true' }, complete ? icon('check', 15) : index + 1), label);
-        if ((active || done) && index === phaseIndex) item.setAttribute('aria-current', 'step');
-        if (complete) item.dataset.finished = 'true';
-        return item;
-      }));
-    }
-    const currentUrl = active && !finalizing ? (run.phase === 'crawling' ? run.crawl?.currentUrl : run.pages?.currentUrl) : '';
-    currentPage.textContent = currentUrl && currentUrl !== run.url ? currentUrl : '';
-    currentPage.hidden = !currentPage.textContent;
-    const collecting = run.phase === 'crawling';
-    const total = run.pages?.total ?? 0;
-    const completed = run.pages?.completed ?? 0;
-    const cancelling = cancellation || run.activity?.startsWith('Cancelling');
-    meter.hidden = !active || collecting || cancelling || !(total > 0 && (completed > 0 || run.lastCheckedCategory));
-    scan.hidden = !active || !meter.hidden;
-    scan.classList.toggle('is-cancelling', !!cancelling);
-    percentage.hidden = meter.hidden;
-    if (!meter.hidden) {
-      percentage.textContent = Math.floor(100 * Math.min(completed, total) / total) + '%';
-      meter.max = total;
-      meter.value = completed;
-    }
-    counts.hidden = !active || (collecting ? !run.crawl : !total);
-    counts.textContent = collecting
-      ? t('{found} URLs found · {fetched} pages fetched', { found: run.crawl?.discovered ?? 0, fetched: run.crawl?.crawled ?? 0 })
-      : !run.args?.crawl && !completed && evidence?.httpStatus && !run.lastCheckedCategory
-        ? t('Page received (HTTP {status}) · Checks pending', { status: evidence.httpStatus })
-        : t('{completed} of {total} pages checked', { completed, total })
-          + (run.lastCheckedCategory ? ' · ' + t('Last checked: {category}', { category: t(run.lastCheckedCategory) }) : '');
     targetValue.textContent = validation ? t('Fix validation') : run.source === 'schedule' ? t('Scheduled crawl') : t('Manual audit');
     seenValue.textContent = run.crawl?.discovered ?? '—';
     fetched.hidden = run.crawl?.crawled == null;
@@ -1153,7 +1109,7 @@ export function renderActivity(main, { url }) {
     if (cancellation || run?.status !== 'running') return;
     const runId = run.runId;
     cancellation = true;
-    message.focus();
+    progress.focus();
     displayRun(run);
     try {
       const response = await api('/api/runs/current?' + new URLSearchParams({ runId }), { method: 'DELETE' });
