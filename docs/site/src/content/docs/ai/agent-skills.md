@@ -7,15 +7,16 @@ Install the `sonjoo-audit` skill to let a compatible coding agent run audits, re
 
 ## Install offline with Sonjoo
 
-Choose one command and run it from your project. Sonjoo includes the official skill in the executable. This method works offline without Node.js.
+The CLI includes the skill. No network connection or Node.js installation is needed.
+Choose **one** destination and run the matching command in your terminal. Project installs apply to the current directory. User installs apply across projects.
 
-```sh
-sonjoo skill install --agent codex --scope project
-sonjoo skill install --agent claude-code --scope user
-sonjoo skill install --agent antigravity --scope user
-```
+| Destination | Command |
+| --- | --- |
+| Codex in this project | `sonjoo skill install --agent codex --scope project` |
+| Claude Code for your user account | `sonjoo skill install --agent claude-code --scope user` |
+| Antigravity for your user account | `sonjoo skill install --agent antigravity --scope user` |
 
-Both flags are required. Use `project` for the current directory or `user` for your home directory. The [destination table](#destinations) lists all locations. Codex and Antigravity share one project copy. Installing for either makes that project skill visible to both.
+Both flags are required. Use `--scope project` to limit any of these installations to one project. The [destination table](#destinations) lists all locations. Codex and Antigravity share one project copy. Installing for either makes that project skill visible to both.
 
 The command prints the destination. Check that it contains `SKILL.md`, then restart your client and [verify the skill](#verify-the-package-in-a-client). After upgrading Sonjoo, use the same target to update the skill.
 

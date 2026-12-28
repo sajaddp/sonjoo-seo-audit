@@ -22,6 +22,14 @@ See the [workflow coverage matrix](https://github.com/sajaddp/sonjoo-seo-audit/b
 The offline HTML export embeds `assets/report/theme.css` so downloaded reports can open
 without the application running.
 
+## Optional design review
+
+Impeccable is a developer tool. The dashboard, CLI and Sonjoo agent plugin work without it.
+To opt in, review the [upstream installer](https://github.com/pbakaus/impeccable) and use
+`npx impeccable@4.13.21 install --project --providers=claude,codex --no-hooks`.
+This installs local skills and agent definitions for the selected clients in this checkout.
+Git ignores those files. Review any installer prompts before accepting changes.
+
 ## Rule and report boundaries
 
 `src/rules/group1.rs` selects categories in report order. Each category lives under

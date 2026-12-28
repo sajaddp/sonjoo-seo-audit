@@ -111,13 +111,7 @@ A successful inspection returns the saved batch ID and `values` in this order â€
 
 Read `inventoryExport` from `GET /api` to import the same fields into a dashboard from any of the three formats. Its `sheet` names the Excel worksheet. Each entry in `columns` pairs a JSON row key and CSV header (`key`) with its Excel heading (`xlsxHeader`) in export order. For example, `wordCount` appears as **Word count** in Excel.
 
-With the [Node.js request helper](../quickstart/#nodejs), map Excel headers back to the field names your dashboard uses.
-
-```js
-const { inventoryExport } = await request('/api');
-const keyByHeader = new Map(inventoryExport.columns.map(({ key, xlsxHeader }) => [xlsxHeader, key]));
-console.log(inventoryExport.sheet, keyByHeader.get('Word count')); // Page inventory, wordCount
-```
+To map an Excel column with the [Node.js request helper](../quickstart/#nodejs), read `inventoryExport` from `await request('/api')`. On the worksheet named by `inventoryExport.sheet`, look up the heading with `inventoryExport.columns.find(column => column.xlsxHeader === 'Word count')?.key`. The result is `wordCount`. An unknown heading returns `undefined`.
 
 Apply the same filters and sort to the saved or retained crawl route. Page through JSON `rows` with `offset` and `limit`. Both `?export=inventory` (CSV) and `?export=inventory&format=xlsx` (Excel) include all matching rows.
 

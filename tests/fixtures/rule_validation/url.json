@@ -52,10 +52,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "be0731e19dfa30ff713d544138520e4af1d57bf1e9cb8ace275ca6ef2c39abad",
-        "reviewer": "Integration review",
-        "date": "2026-11-26",
-        "note": "Independently counted serialized URL length at 74/75/76 and 199/200/201. The cutoffs are Sonjoo readability policy, separate from Google’s URL guidance.",
+        "content_digest": "e4f13cb0dc122d723da46e394f25a733aed40d3b1491d179f60e90ded4bfce13",
+        "reviewer": "Independent Codex fixture reviewer",
+        "date": "2026-12-28",
+        "note": "All three expanded URL inputs match HEAD byte for byte. I counted the serialized UTF-16 lengths of all seven absolute URLs and checked the context outcomes on both sides of 75 and 200 units.",
         "case_ids": [
           "url-length.length-199",
           "url-length.length-200",
@@ -990,7 +990,7 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://example.test/{{repeat:178:a}}",
         "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
       },
       "expected": {
@@ -1011,7 +1011,7 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://example.test/{{repeat:179:a}}",
         "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
       },
       "expected": {
@@ -1032,7 +1032,7 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://example.test/{{repeat:180:a}}",
         "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
       },
       "expected": {
