@@ -1,5 +1,7 @@
-import { isolateLtr, translated, t } from './locale.js';
-import { api, affectedReach, auditStamp, emptyState, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, issueAdvice, chartPoints, pageHeader, repairName, reportHref, scoreChart, scoringModelLabel, table } from './core.js';
+import { mount, unmount } from 'svelte';
+import LatestAudit from '../studio/src/start/LatestAudit.svelte';
+import { isolateLtr, t } from './locale.js';
+import { api, auditStamp, emptyState, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, chartPoints, pageHeader, reportHref, scoreChart, scoringModelLabel, table } from './core.js';
 import { subscribeRun } from './live.js';
 
 const addAudit = () => el('a', { class: 'button primary', href: '/run' }, icon('plus', 17), t('New audit'));
@@ -29,52 +31,6 @@ function renderTable(rows) {
         !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion))),
     ];
   }), { label: t('Recent audit reports') });
-}
-
-export async function priorities(host, audit) {
-  const href = reportHref(audit.auditId);
-  const items = el('div', { role: 'status' }, t('Looking for fixes…'));
-  host.replaceChildren(items);
-  try {
-    const fixes = await api('/api' + href + '?view=priorities');
-    if (!host.isConnected) return;
-    if (fixes.length) {
-      const [first] = fixes;
-      const action = fix => href + '#fix-' + encodeURIComponent(fix.ruleId);
-      const advice = translated ? t(issueAdvice(first, first.recommendation)) : first.recommendation;
-      const main = el('div', { class: 'stack' }, el('h2', {}, t(repairName(first))),
-        advice && el('p', { class: 'muted' }, advice),
-        el('div', { class: 'row' }, el('a', { href: action(first), class: 'button primary' }, t('Review fix'), icon('arrow', 17)),
-          detailLink(href + '#fix-queue', t('All issues'))));
-      host.replaceChildren(main, sharedDestination(first) ?? (fixes.length > 1
-        ? el('div', { class: 'more-fixes' }, el('h3', {}, t('Next priorities')),
-          fixes.slice(1).map(fix => detailLink(action(fix), t(repairName(fix)))))
-        : el('p', { class: 'muted' }, affectedReach(first))));
-    } else {
-      host.replaceChildren(el('h2', {}, t('No prioritized fixes')),
-        detailLink(href + '#report-findings', t('Review all checks')));
-    }
-  } catch {
-    items.replaceChildren(t('Could not load suggestions. '), detailLink(href + '#fix-queue', t('Open Issues')));
-  }
-}
-
-export function latestOutcomes(row) {
-  const values = [[t('Failed'), 'fail', row.failedCount], [t('Warnings'), 'warn', row.warningCount], [t('Passed'), 'pass', row.passedCount]];
-  if (!values.every(([, , n]) => Number.isInteger(n) && n >= 0)) return null;
-  const total = values.reduce((sum, [, , n]) => sum + n, 0);
-  if (!total) return null;
-  const meter = el('div', { class: 'outcome-track', 'aria-hidden': 'true' });
-  const legend = el('dl', { class: 'outcome-legend' });
-  for (const [label, tone, n] of values) {
-    const part = el('span', { class: tone });
-    part.style.flexGrow = String(n);
-    meter.append(part);
-    legend.append(el('div', { class: tone }, el('dt', {}, label), el('dd', {}, n.toLocaleString())));
-  }
-  return el('div', { class: 'audit-outcomes' },
-    el('div', { class: 'overview-subhead' }, el('h3', {}, t('Scored checks across pages')),
-      detailLink(reportHref(row.auditId) + '#report-findings', t('All checks'))), meter, legend);
 }
 
 function siteSnapshot(domains) {
@@ -122,7 +78,7 @@ function runCard(host, run) {
   }[run.status] : { running: run.source === 'schedule' ? t('Scheduled crawl running') : t('Audit running'),
     complete: run.auditId ? t('Report saved') : expired ? t('Temporary report expired') : t('Temporary report ready'),
     cancelled: t('Audit cancelled'), error: t('Audit failed') }[run.status];
-  const progress = t(run.activity) || (run.pages?.completed ? `${run.pages.completed} pages checked` : t('Starting…'));
+  const progress = t(run.activity) || (run.pages?.completed ? t(run.pages.completed === 1 ? '{count} page checked' : '{count} pages checked', { count: run.pages.completed }) : t('Starting…'));
   host.replaceChildren(...[el('span', { class: `pill ${run.status === 'error' ? 'danger' : running ? 'info' : 'ok'}` }, label ?? t('Audit activity')),
     el('strong', {}, run.url ?? t('Audit')),
     running && el('p', { class: 'muted' }, progress),
@@ -131,6 +87,7 @@ function runCard(host, run) {
 }
 
 export function renderHome(main) {
+  main.classList.add('studio-overview');
   const activeSites = el('dd', {}, '—');
   const savedReports = el('dd', {}, '—');
   const activeSchedules = el('dd', {}, '—');
@@ -161,7 +118,12 @@ export function renderHome(main) {
     loadReports();
   }
   const allReports = detailLink('/history', t('All reports'));
-  const suggestions = el('aside', { class: 'overview-suggestions' });
+  let snapshot;
+  function clearSnapshot() {
+    if (snapshot) unmount(snapshot);
+    snapshot = undefined;
+    health.replaceChildren();
+  }
   const counts = el('dl', { class: 'overview-counts', 'aria-label': t('All sites'), hidden: true },
     el('div', {}, el('dt', {}, icon('sites', 19), el('a', { href: '/sites' }, t('Audited sites'))), activeSites),
     el('div', {}, el('dt', {}, icon('reports', 19), el('a', { href: '/history' }, t('Audits excluding validations'))), savedReports),
@@ -175,8 +137,8 @@ export function renderHome(main) {
   const board = el('div', { class: 'overview-board' });
   const setup = el('div', { hidden: true });
   const trend = el('div', { class: 'health-plot' });
-  board.append(el('div', { class: 'overview-investigation' }, health, suggestions), trend);
-  main.replaceChildren(heading, siteError, setup, counts, operations, board, sites, recent);
+  board.append(health, trend);
+  main.replaceChildren(heading, siteError, setup, operations, board, counts, sites, recent);
 
   let generation = 0;
   let domainGeneration = 0;
@@ -238,8 +200,7 @@ export function renderHome(main) {
     const domain = site.value;
     const filter = domain ? '&domain=' + encodeURIComponent(domain) : '';
     if (!latest) {
-      health.replaceChildren();
-      suggestions.replaceChildren();
+      clearSnapshot();
       recent.hidden = true;
     }
     if (!health.hasChildNodes()) board.hidden = false;
@@ -272,35 +233,28 @@ export function renderHome(main) {
         const { renderSetup } = await import('./run.js');
         if (!setup.hasChildNodes() && request === generation) renderSetup(setup, { url: new URL(location.href), welcome: true });
       }
+      clearSnapshot();
       if (!audit) {
         if (domain && !rows.length) {
           health.replaceChildren(emptyState(t('No saved audits for {domain}', { domain }),
             t('Choose another site or start an audit.'), detailLink('/', t('All sites'))));
-          suggestions.replaceChildren();
           board.hidden = false;
         }
         return;
       }
-      const fixes = el('div', { class: 'overview-priorities' });
-      suggestions.replaceChildren(fixes);
-      priorities(fixes, audit);
       const report = reportHref(audit.auditId);
       const pageCount = t(audit.pagesAudited === 1 ? '{count} page checked' : '{count} pages checked', { count: audit.pagesAudited });
-      const compare = detailLink(reportHref(audit.auditId) + '#audit-comparison', t('Compare audits'));
+      const compare = detailLink(report + '#audit-comparison', t('Compare audits'));
       compare.hidden = true;
-      health.replaceChildren(el('div', { class: 'health-current' },
-        el('div', { class: 'health-identity' }, siteMark(reportTitle(audit)),
-          el('div', {}, el('span', { class: 'muted' }, t('Latest audit')),
-            el('h2', {}, el('a', { href: '/sites?' + new URLSearchParams({ domain: audit.domain }) }, audit.domain || reportTitle(audit))))),
-        el('a', { href: report, class: 'button' }, t('Open report'), icon('arrow', 16))),
-        el('div', { class: 'health-meta muted' },
-          el('strong', { class: historyScoreNote(audit) ? 'uncertain' : '' }, historyScoreNote(audit, true)
-            ?? (Number.isFinite(audit.overallScore) ? audit.overallScore + ' / 100' : t('No score'))),
-          el('time', { datetime: audit.startedAt }, formatDate(audit.startedAt)),
+      health.append(el('div', { class: 'health-current' },
+        el('div', { class: 'health-identity' }, icon('sites', 16),
+          el('h2', {}, el('a', { href: '/sites?' + new URLSearchParams({ domain: audit.domain }) }, el('bdi', {}, audit.domain || reportTitle(audit)))),
           Number.isFinite(audit.pagesAudited) && (audit.hasCrawlInventory
             ? el('a', { href: report + '#crawl-explorer' }, pageCount)
-            : el('span', {}, pageCount))),
-        latestOutcomes(audit));
+            : el('span', {}, pageCount)),
+          el('time', { datetime: audit.startedAt }, formatDate(audit.startedAt))),
+        el('a', { href: report, class: 'button' }, t('Open report'), icon('arrow', 16))));
+      snapshot = mount(LatestAudit, { target: health, props: { audit } });
       const history = detailLink('/history?' + new URLSearchParams({ domain: audit.domain }), t('Score history'));
       try {
         const points = await api(domainTrendPath(audit.domain, 8));
@@ -318,7 +272,6 @@ export function renderHome(main) {
       }
     } catch {
       if (request !== generation || latest) return;
-      suggestions.replaceChildren();
       board.hidden = false;
       showError(health, t('Could not open the latest report.'), loadReports);
     }

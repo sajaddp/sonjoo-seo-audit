@@ -9,6 +9,10 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "Replace localhost and development URLs with production URLs before deploying.": {"fa": "پیش از انتشار، نشانی‌های localhost و محیط توسعه را با نشانی‌های سایت اصلی جایگزین کنید.", "ar": "قبل النشر، استبدل عناوين localhost وبيئة التطوير بعناوين الموقع الفعلي.", "zh-CN": "部署前，将 localhost 和开发环境的网址替换为正式环境的网址。", "ru": "Перед публикацией замените адреса localhost и среды разработки адресами рабочего сайта.", "tr": "Yayımlamadan önce localhost ve geliştirme adreslerini canlı site adresleriyle değiştirin."},
+    "{time} elapsed": {"fa": "زمان سپری‌شده {time}", "ar": "الوقت المنقضي {time}", "zh-CN": "已用时 {time}", "ru": "Прошло {time}", "tr": "Geçen süre {time}"},
+    "Priority issues": {"fa": "مشکلات اولویت‌دار", "ar": "المشكلات ذات الأولوية", "zh-CN": "优先处理的问题", "ru": "Приоритетные проблемы", "tr": "Öncelikli sorunlar"},
+    "Out of 100": {"fa": "از ۱۰۰", "ar": "من ١٠٠", "zh-CN": "满分 100", "ru": "Из 100", "tr": "100 üzerinden"},
     "Recent projects": {"fa": "پروژه‌های اخیر", "ar": "المشاريع الأخيرة", "zh-CN": "最近的项目", "ru": "Недавние проекты", "tr": "Son projeler"},
     "Bookmarks are only available in this tab.": {"fa": "نشان‌ها فقط در این زبانه در دسترس‌اند.", "ar": "المفضلة متاحة في علامة التبويب هذه فقط.", "zh-CN": "收藏仅在此标签页可用。", "ru": "Закладки доступны только в этой вкладке.", "tr": "Yer imleri yalnızca bu sekmede kullanılabilir."},
     "Bookmark a saved report to find it here.": {"fa": "برای دسترسی سریع، گزارش ذخیره‌شده را نشان کنید.", "ar": "أضف تقريرًا محفوظًا إلى المفضلة للعثور عليه هنا.", "zh-CN": "收藏已保存的报告，即可在此快速查看。", "ru": "Добавьте сохранённый отчёт в закладки, чтобы он появился здесь.", "tr": "Kayıtlı bir raporu burada görmek için yer imlerine ekleyin."},

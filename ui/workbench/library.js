@@ -1,3 +1,5 @@
+import { mount } from 'svelte';
+import LatestAudit from '../studio/src/start/LatestAudit.svelte';
 import { isolateLtr, t } from './locale.js';
 import { checklist } from './tools.js';
 import { replayButton } from './replay.js';
@@ -186,7 +188,7 @@ async function siteOverview(main, domain) {
     actions: localLink('/sites', t('All sites'), 'button') });
   main.replaceChildren(title, body);
   try {
-    const [domains, { priorities, latestOutcomes }] = await Promise.all([api('/api/domains'), import('./home.js')]);
+    const domains = await api('/api/domains');
     const site = domains.find(row => row.domain === domain);
     if (!site?.latest) {
       body.replaceChildren(emptyState('Site unavailable', 'No completed audits for this domain.', localLink('/sites', t('All sites'))));
@@ -196,7 +198,7 @@ async function siteOverview(main, domain) {
     const origin = websiteOrigin(latest.startUrl);
     siteMenu(domain, t('Overview'), origin);
     const report = reportHref(latest.auditId);
-    const fixes = el('div', { class: 'overview-priorities' });
+    const snapshot = el('div');
     const schedule = el('span', { class: 'lib-meta', role: 'status' }, 'Checking schedule…');
     const trend = el('div');
     const actions = title.querySelector('.page-actions');
@@ -213,20 +215,19 @@ async function siteOverview(main, domain) {
       el('bdi', { dir: 'ltr', class: 'project-url' }, latest.startUrl || domain),
       el('div', { class: 'project-tools' }, explore.map(([label, symbol, hash]) =>
         localLink(report + hash, [icon(symbol, 17), label], 'project-tool')))),
+    snapshot,
+    el('section', { class: 'lib-trend' },
+      el('div', { class: 'lib-panel-head' }, el('h2', {}, t('Score history')),
+        localLink(pathFor('/history', { domain }), counted(auditCount, 'audit'))), trend),
     el('div', { class: 'lib-panel-head' }, schedule,
       localLink(pathFor('/schedules', { domain }), t('Manage schedules'), 'button')),
-    el('div', { class: 'project-analysis' },
-      el('section', { class: 'lib-trend' },
-        el('div', { class: 'lib-panel-head' }, el('h2', {}, t('Score history')),
-          localLink(pathFor('/history', { domain }), counted(auditCount, 'audit'))), trend),
-      el('div', { class: 'overview-suggestions' }, fixes, latestOutcomes(latest))),
     checklist(domain),
     el('div', { class: 'project-settings' },
       localLink(profileHref(origin || ''), t('Crawl profiles'), 'button'),
       localLink('/logs', t('Open log projects'), 'button'),
       el('span', { class: 'muted' }, t('Log projects can include multiple sites.'))));
     siteSchedule(schedule, domain);
-    priorities(fixes, latest);
+    mount(LatestAudit, { target: snapshot, props: { audit: latest } });
     await loadTrend(domain, trend);
   } catch (error) {
     body.replaceChildren(errorPanel('Could not load site.', error, () => siteOverview(main, domain)));
@@ -243,7 +244,11 @@ export async function renderSites(main, { url }) {
     return;
   }
   const domain = url.searchParams.get('domain');
-  if (domain) return siteOverview(main, domain);
+  if (domain) {
+    main.classList.add('studio-overview');
+    return siteOverview(main, domain);
+  }
+  main.classList.add('studio-library');
   const search = el('input', { type: 'search', placeholder: t('Search domains'), value: url.searchParams.get('q') || '', 'aria-label': t('Search domains') });
   const order = options(t('Sort sites'), [['recent', t('Most recent')], ['domain', t('Domain A–Z')], ['score', t('Lowest score')], ['change', t('Lowest score difference')]], url.searchParams.get('sort'));
   const filter = options(t('Schedule state'), [['', t('All schedules')], ['active', t('Active')], ['paused', t('Paused')], ['none', t('Unscheduled')]], url.searchParams.get('state'));
@@ -385,14 +390,14 @@ async function loadTrend(domain, trend) {
         .catch(() => null);
       difference = comparison?.scoreDelta;
     }
-    const detail = el('div', { class: 'lib-trend-details' },
+    const detail = previous || !trend.closest('.studio-overview') ? el('div', { class: 'lib-trend-details' },
       el('div', {}, el('span', { class: 'lib-meta' }, t('Latest audit')), historyScoreNote(latest, true) ?? score(latest.score),
         el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
       Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, t('Difference from previous audit')),
         el('strong', {}, pointChange(difference))),
       modelChanged && el('p', { class: 'muted' }, t('Scoring model changed since the previous audit.')),
       previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, t('Compare last two audits'), 'button lib-small-button') :
-        localLink(reportHref(latest.auditId), t('Open latest report'), 'button lib-small-button'));
+        localLink(reportHref(latest.auditId), t('Open latest report'), 'button lib-small-button')) : '';
     const records = recorded.filter((point) => Number.isFinite(point.score) || conservativeScoreBounds(point)).reverse().map((point) => [
       localLink(reportHref(point.auditId), auditStamp(point.auditId, point.date), 'lib-strong-link'), historyScoreNote(point, true) ?? score(point.score),
       scoringModelLabel(point.scoringVersion),
@@ -413,6 +418,7 @@ async function loadTrend(domain, trend) {
 }
 
 export async function renderLibrary(main, { url }) {
+  main.classList.add('studio-library');
   const domain = url.searchParams.get('domain') || '';
   const number = Number(url.searchParams.get('page'));
   const page = Number.isSafeInteger(number) && number >= 1 && number <= 40000 ? number : 1;
@@ -919,6 +925,7 @@ function renderScheduleManager(host, { domain, state }) {
 }
 
 export async function renderSchedules(main, { url }) {
+  main.classList.add('studio-library');
   const domain = url.searchParams.get('domain') || '';
   const status = options(t('Schedule status'), [['', t('All schedules')], ['active', t('Active')], ['paused', t('Paused')]], url.searchParams.get('state'));
   const picker = options(t('Monitoring domain'), [['', t('All domains')], ...(domain ? [[domain, domain]] : [])], domain);
