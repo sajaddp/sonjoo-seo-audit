@@ -10,6 +10,7 @@
 
 <script>
   import { onMount } from 'svelte';
+  import Score from '../library/Score.svelte';
   import ScoreChart from '../library/ScoreChart.svelte';
   import { api, chartPoints, domainTrendPath, formatDate, historyScoreNote, reportHref, scoringModelLabel } from '../../../workbench/core.js';
   import { subscribeRun } from '../../../workbench/live.js';
@@ -124,9 +125,6 @@
 
 <svelte:window onhashchange={() => changeScope(filterDomain())} onfocus={refresh} onpageshow={event => event.persisted && refresh()} />
 
-{#snippet score(row)}
-  <span>{historyScoreNote(row, true) ?? (row.overallScore == null ? t('No score') : isolateLtr(row.overallScore + ' / 100'))}</span>
-{/snippet}
 {#snippet detail(href, label)}
   <a class="inline-action" {href}>{t(label)}<Icon name="arrow" size={16} /></a>
 {/snippet}
@@ -238,7 +236,7 @@
           <tr>
             <td><a class="site-anchor" href={'/sites?' + new URLSearchParams({ domain })}><SiteMark value={domain} /><bdi>{domain}</bdi></a></td>
             <td>{latest.pagesAudited}<span class="overview-unit">{t(latest.pagesAudited === 1 ? ' page' : ' pages')}</span></td>
-            <td><a {href} class={{ uncertain: !!note }}>{@render score(latest)}</a></td>
+            <td><a {href} class={{ uncertain: !!note }}><Score audit={latest} value={latest.overallScore} /></a></td>
             <td>
               {#if Number.isFinite(scoreDelta) && !scoringModelChanged}
                 <a href={href + '#audit-comparison'} title={t('Compare scopes and settings before interpreting score changes')}>
@@ -277,7 +275,7 @@
             <td>{row.pagesAudited}</td>
             <td><div>
               <strong class={['overview-result', { uncertain: !!note }]} title={note || null}>
-                {#if validation}{t('Scoped')}{:else}{@render score(row)}{/if}
+                {#if validation}{t('Scoped')}{:else}<Score audit={row} value={row.overallScore} />{/if}
               </strong>
               {#if !validation}<small class="overview-origin muted">{scoringModelLabel(row.scoringVersion)}</small>{/if}
             </div></td>

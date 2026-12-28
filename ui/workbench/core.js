@@ -196,14 +196,18 @@ export function boundLabel(report, bounds) {
   return provisionalScore(report) ? t('Provisional') : t('Score unavailable');
 }
 
+export function minimumScore(report) {
+  const bounds = conservativeScoreBounds(report);
+  return bounds && !bounds.uninformative && !scoreHeadlineWithheld(report) && provisionalScore(report)
+    ? bounds.lower : null;
+}
+
 export function historyScoreNote(report, compact = false) {
   const bounds = conservativeScoreBounds(report);
   const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
   if (insufficient) return t('Insufficient evidence');
   if (bounds) {
-    if (compact) return provisionalScore(report)
-      ? isolateLtr(`${bounds.lower} / 100`) + t(' minimum')
-      : boundLabel(report, bounds);
+    if (compact) return boundLabel(report, bounds);
     return `${boundLabel(report, bounds)} · ${t('Conservative lower bound')} ${isolateLtr(`${bounds.lower} / 100`)}`;
   }
   if (provisionalScore(report)) return t('Insufficient evidence');

@@ -2,8 +2,8 @@
   import Icon from '../Icon.svelte';
   import SharedDestination from "../SharedDestination.svelte";
   import { getAbortSignal } from 'svelte';
-  import { affectedReach, api, conservativeScoreBounds, historyScoreNote, issueAdvice,
-    provisionalScore, repairName, reportHref, scoreHeadlineWithheld } from '../../../workbench/core.js';
+  import { affectedReach, api, historyScoreNote, issueAdvice,
+    minimumScore, repairName, reportHref } from '../../../workbench/core.js';
   import { language, t } from '../../../workbench/locale.js';
   import ScoreRing from './ScoreRing.svelte';
 
@@ -27,10 +27,9 @@
   const report = $derived(reportHref(audit.auditId));
   const priorities: Promise<Fix[]> = $derived(api('/api' + report + '?view=priorities', { signal: getAbortSignal() }));
 
-  const bounds = $derived(conservativeScoreBounds(audit));
   const note = $derived(historyScoreNote(audit));
-  const minimum = $derived(bounds && !bounds.uninformative && !scoreHeadlineWithheld(audit) && provisionalScore(audit));
-  const score = $derived(minimum && bounds ? bounds.lower : !note && Number.isFinite(audit.overallScore) ? audit.overallScore : null);
+  const minimum = $derived(minimumScore(audit));
+  const score = $derived(minimum ?? (!note && Number.isFinite(audit.overallScore) ? audit.overallScore : null));
   const checks = $derived([
     { label: t('Failed'), count: audit.failedCount, tone: 'danger' },
     { label: t('Warnings'), count: audit.warningCount, tone: 'warning' },
