@@ -132,6 +132,21 @@ HTTP audit requires a measured result on every page and more than five million
 completed comparisons for verification. The original 1.8.0 run did not meet
 this additional requirement.
 
+On Linux, commit `46e0432937811b32080eac4875ae1136db1bf5d1` ran the
+50,000-page HTTP audit above with Automatic memory, no rendering, a 20,480 MiB
+workspace guard and a 3,600 s timeout. The saved SQLite results contained
+50,000 measured pages, zero unmeasured pages and `complete: true` throughout.
+The rule evaluated **63,346,320** distinct candidate pairs across the crawl,
+above the previous five-million limit.
+
+| CLI wall time | Peak process RSS | Peak workspace | HTTP requests |
+| ---: | ---: | ---: | ---: |
+| 1,414.55 s | 90.0 MiB | 17,066.7 MiB | 200,013 |
+
+This is a coverage check on a shared runner with concurrent build and test
+work. The timing includes saving and exporting the audit, excludes independent
+verification and should not be used to infer a speedup over the 1.8.0 run.
+
 ### Forced-stop recovery check
 
 The graceful profile requests a stop at 500 completed pages, verifies the
