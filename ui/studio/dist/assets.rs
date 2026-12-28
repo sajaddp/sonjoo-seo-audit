@@ -1,5 +1,6 @@
 match path {
     "/workbench/LatestAudit.js" => (include_bytes!("LatestAudit.js"), JS),
+    "/workbench/ScoreRing.js" => (include_bytes!("ScoreRing.js"), JS),
     "/workbench/app.js" => (include_bytes!("app.js"), JS),
     "/workbench/architecture.js" => (include_bytes!("architecture.js"), JS),
     "/workbench/core.js" => (include_bytes!("core.js"), JS),

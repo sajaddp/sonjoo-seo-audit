@@ -1,3 +1,7 @@
+import { mount } from 'svelte';
+import Overview from '../studio/src/report/Overview.svelte';
+import Priorities from '../studio/src/report/Priorities.svelte';
+import Ask from '../studio/src/report/Ask.svelte';
 import { crawlReviewResults } from './prompts.js';
 import { isolateLtr, translated, t } from './locale.js';
 import { repairMatrix, citations, narrativeEditor } from './planning.js';
@@ -633,31 +637,48 @@ function categoryIssues(entries) {
 }
 
 function reportPriorities(entries, fixes) {
-  const heading = fixes.slice(0, 3).some(needsReview) ? t('Start here') : t('Start with these fixes');
-  const actions = el('div', { class: 'report-priorities' },
-    el('div', { class: 'report-priority-head' }, el('h3', { tabindex: '-1' }, heading),
-      fixes.length > 0 && el('div', {}, el('small', { class: 'muted' }, fixes.length + t(fixes.length === 1 ? ' priority' : ' priorities')), link('#fix-queue?all', [t('All issues'), icon('arrow', 15)]))));
-  if (fixes.length) {
-    const list = el('ol', { class: 'report-priority-list' });
-    const rows = new Map(entries.map(({ id, row }) => [id, row]));
-    for (const [index, fix] of fixes.slice(0, 3).entries()) {
-      const distribution = severityBreakdown(rows.get(fix.ruleId) ?? {}, fix);
-      const summary = needsReview(fix) ? t('Needs verification') : t(fix.priorityReason || fix.categoryName || '');
-      list.append(el('li', {}, link(fixHash(fix.ruleId), [
-        el('span', { class: 'report-issue-rank', 'aria-label': t('Priority ') + (index + 1) }, index + 1),
-        el('span', {}, el('strong', {}, t(repairName(fix))), el('small', {}, summary)),
-        el('span', {}, !needsReview(fix) && (distribution ? el('small', {}, distribution) : statusChip(fix.status)),
-          el('small', {}, affectedReach(fix))),
-        icon('chevron', 16),
-      ])));
-    }
-    actions.append(list);
-  } else actions.append(el('p', { class: 'muted' },
-    'No fixes are prioritized for this audit. ', link('#report-findings', t('Review all checks'))));
-  return el('section', { class: 'report-summary-block report-triage' }, actions, categoryIssues(entries));
+  const block = el('section', { class: 'report-summary-block report-triage' });
+  const first = fixes.slice(0, 5);
+  const rows = first.map(fix => ({
+    symbol: fix.ruleId.startsWith('links-') ? 'link' : fix.ruleId.startsWith('core-') ? 'reports'
+      : fix.ruleId.startsWith('images-') ? 'book' : needsReview(fix) ? 'help' : 'issues',
+    href: fixHash(fix.ruleId), name: t(repairName(fix)), status: needsReview(fix) ? 'verify' : fix.status,
+    label: needsReview(fix) ? t('Needs verification') : t(statusLabels[fix.status]),
+    reason: needsReview(fix) ? t('Needs verification') : t(fix.priorityReason ?? ''),
+    distribution: needsReview(fix) ? null : severityBreakdown(entries.find(entry => entry.id === fix.ruleId)?.row ?? {}, fix),
+    reach: affectedReach(fix),
+  }));
+  mount(Priorities, { target: block, props: {
+    heading: first.some(needsReview) ? t('Start here') : t('Start with these fixes'), rows,
+  } });
+  return block;
 }
 
-function summaryLayout(host, widgets) {
+// Search only evidence loaded for this audit. No provider, network request or saved prompt.
+function askReport(entries, fixes) {
+  const target = el('section', { class: 'report-ask' });
+  function answer(question) {
+    const query = searchable(question).replace(/[?؟？]+$/u, '');
+    const matches = text => query === searchable(text).replace(/[?؟？]+$/u, '');
+    if (matches(t('What should I fix first?')) || matches(t('Priority fixes'))) {
+      return fixes.length ? fixes.slice(0, 3).map(fix => ({
+        href: fixHash(fix.ruleId), title: t(repairName(fix)),
+        detail: [needsReview(fix) && t('Needs verification'), affectedReach(fix), t(fix.priorityReason)].filter(Boolean).join(' · '),
+      })) : [{ title: t('No prioritized fixes'), href: '#report-findings' }];
+    }
+    const missing = matches(t('What was not measured?')) || matches(t('Not measured'));
+    const rows = missing ? entries.filter(entry => entry.status === 'not-measured')
+      : entries.filter(entry => query && (entry.haystack.includes(query) || entry.pageText.includes(query)));
+    return rows.slice(0, 5).map(entry => ({
+      href: findingHash(entry.id), title: entry.name,
+      detail: [t(statusLabels[entry.status]), findingMessage(entry.row) || reasons[entry.row.reason]].filter(Boolean).join(' · '),
+    }));
+  }
+  mount(Ask, { target, props: { answer } });
+  return target;
+}
+
+function summaryLayout(host, widgets, ask) {
   const key = 'sonjoo.summary.layout';
   const defaults = Object.keys(widgets);
   let order = defaults.slice();
@@ -714,8 +735,12 @@ function summaryLayout(host, widgets) {
       if (!node || hidden.has(id)) continue;
       node.dataset.widget = id;
       layout.append(node);
-      if (id === 'repairs' && support) layout.append(support);
+      if (id === 'repairs') {
+        if (support) layout.append(support);
+        layout.append(ask);
+      }
     }
+    if (hidden.has('repairs')) layout.append(ask);
     if (hidden.has('coverage') && widgets.coverage[1]) layout.append(disclosure('Review rule coverage', widgets.coverage[1]));
     if (!message) return;
     status.textContent = message;
@@ -740,30 +765,23 @@ function reportSummary(host, context, entries, fixes) {
   const insufficient = withheld || (reliability?.state === 'unavailable' && bounds != null) || bounds?.uninformative || provisional && !bounds;
   const measured = !withheld && !provisional && !bounds && Number.isFinite(score);
   const lowerScore = insufficient ? null : bounds?.lower;
-  const scoreLabel = t('Audit score');
   const status = result.completionState === 'completed-with-gaps' ? t('Completed with gaps') : null;
   const overview = el('section', { class: 'report-snapshot' });
-  const scoreLine = el('div', { class: 'report-score-main', title: lowerScore != null ? t('Minimum audit score') : null },
-    el('span', { class: 'report-fact-label' }, scoreLabel),
-    measured || lowerScore != null
-      ? el('div', { dir: 'ltr' }, el('strong', { class: 'report-score' }, lowerScore ?? score), ' / 100')
-      : el('strong', { class: 'score-state' }, insufficient ? t('Insufficient evidence') : t('No score')));
-  if (measured) {
-    const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': scoreLabel });
-    scoreLine.append(meter);
-  }
   const failures = recordedOutcomeCount(result, 'measured', 'fail');
   const warnings = recordedOutcomeCount(result, 'measured', 'warn');
   const attempted = result.coverage?.attempted;
-  const metrics = [[t('Pages checked'), [pages ?? '—', Number.isFinite(attempted) && el('small', {}, t('{count} attempted', { count: attempted }))]]];
-  for (const [label, outcome, scored] of [[t('Failed rules'), 'fail', failures], [t('Rules with warnings'), 'warn', warnings]]) {
-    const total = count(outcome);
+  const metrics = [{
+    name: t('Pages checked'), value: pages, href: context.architectureAvailable ? '#crawl-explorer' : null,
+    detail: Number.isFinite(attempted) && attempted !== pages ? t('{count} attempted', { count: attempted }) : null,
+  }];
+  for (const [name, outcome, scored] of [[t('Failed rules'), 'fail', failures], [t('Rules with warnings'), 'warn', warnings]]) {
     const diagnostic = recordedOutcomeCount(result, 'diagnostic', outcome);
-    const value = total ? el('a', { class: 'rule-total', href: '#report-findings?status=' + outcome,
-      'aria-label': `Review ${total} ${label.toLowerCase()}` }, total) : total;
-    metrics.push([label, [value, scored != null && el('small', {}, t('Page results · {scored} scored · {diagnostic} diagnostic', { scored, diagnostic }))]]);
+    metrics.push({ name, value: count(outcome), href: '#report-findings?status=' + outcome,
+      detail: scored != null ? t('Page results · {scored} scored · {diagnostic} diagnostic', { scored, diagnostic }) : null });
   }
-  overview.append(scoreLine, descriptionList(metrics, 'report-metrics'));
+  mount(Overview, { target: overview, props: {
+    score: measured ? score : lowerScore ?? null, minimum: lowerScore != null, insufficient, metrics,
+  } });
   if (lowerScore != null && bounds.lower !== bounds.upper) {
     const details = disclosure(t('Score details'),
       el('strong', {}, t('Estimated range'), ' ', el('bdi', { dir: 'ltr' }, `${bounds.lower}–${bounds.upper} / 100`), '.'),
@@ -803,7 +821,7 @@ function reportSummary(host, context, entries, fixes) {
     http.append(el('p', { class: 'muted' }, t('A link check can record a response even if the page itself was not crawled.'),
       broken && ' ', broken && link(findingHash(broken.id), t('Review broken links'))));
   }
-  const severity = el('div', { class: 'report-summary-column' });
+  const severity = el('div', { class: 'report-summary-column' }, categoryIssues(entries));
   if (entries.some(entry => entry.classification)) {
     const classes = Object.entries(classificationLabels).map(([value, name]) => {
       const count = entries.filter(entry => entry.classification === value).length;
@@ -905,12 +923,16 @@ function reportSummary(host, context, entries, fixes) {
     indexability: [t('Indexability'), inventoryBreakdown(inventory, 'indexability', t('Indexability'), indexabilityNames)],
     severity: ['Issue severity and focus areas', severity.childElementCount ? severity : null],
     coverage: [t('Rule coverage'), coverage.childElementCount ? coverage : null],
-  });
+  }, askReport(entries, fixes));
   if (layout.contains(priorities) && context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
       && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0) {
     offerSupport(pages, priorities);
   }
-  if (!context.retained) host.append(historyPanel(context));
+  if (!context.retained) {
+    const history = historyPanel(context);
+    history.classList.add('report-disclosure');
+    host.append(history);
+  }
   if (!context.retained && safeAddress(result.url)) host.append(rankHistory(result.url));
   if (setup.childElementCount) host.append(disclosure(t('Audit setup'), setup));
   const simulation = result.extras?.crawl?.robotsSimulation;
@@ -1759,15 +1781,16 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   }
   const field = (label, input) => el('label', { class: 'field' }, el('span', {}, label), input);
   filter.append(field(fixQueue ? t('Search ') + priorityTitle(fixes).toLowerCase() : t('Search findings'), search),
-    field(t('Category'), category), field(t('Status'), status), field(t('Classification'), classification), clear);
+    field(t('Category'), category), field(t('Status'), status), field(t('Classification'), classification));
   search.addEventListener('input', applyFilters);
   category.addEventListener('change', applyFilters);
   classification.addEventListener('change', applyFilters);
   status.addEventListener('change', applyFilters);
   if (fixQueue && fixes.length) {
     sort.onchange = sortRepairs;
-    filter.append(field(t('Sort repairs by'), sort), searchNote);
+    filter.append(field(t('Sort repairs by'), sort));
   }
+  filter.append(clear, searchNote);
   index.append(count, items, pages);
   if (matrix) filter.append(matrix.panel);
   workbench.append(filter, index, inspector);
@@ -1883,7 +1906,7 @@ function decodeHash() {
 }
 
 function reportSection(hash) {
-  if (['', 'report', 'report-overview'].includes(hash)) return ['report', ''];
+  if (['', 'report', 'report-overview', 'ask-sonjoo'].includes(hash)) return ['report', ''];
   if (hash === 'fix-queue' || hash === 'fix-queue?all') return ['fix-queue', ''];
   if (hash === 'fix-validation') return ['fix-validation', ''];
   if (hash.startsWith('fix-')) return ['fix-queue', hash.slice(4)];
@@ -1944,8 +1967,7 @@ export async function renderReport(main, route) {
   const date = context.audit?.completedAt ?? context.result.timestamp;
   const header = el('header', { class: 'report-header' },
     el('div', { class: 'report-heading' },
-      el('h1', { class: site ? 'sr-only' : null }, t('Audit report')),
-      el('div', { class: 'report-identity' }, site && el('bdi', { class: 'report-site' }, site),
+      el('div', { class: 'report-identity' }, el('h1', {}, t('Audit report')),
         site ? auditPicker(context, site, date) : date && el('time', { datetime: date }, formatDate(date))),
       titleAddress && el('div', { class: 'report-address', title: titleAddress }, address(titleAddress))),
     reportTools(context, site));
@@ -2085,6 +2107,7 @@ export async function renderReport(main, route) {
       hash = key;
       history.replaceState(null, '', '#' + key);
     }
+    page.dataset.section = key;
     const target = sections.get(key);
     const restoreOpener = focus && activeSection === 'crawl-explorer' && urlOpener?.from === hash
       && urlOpener.element.isConnected;
@@ -2103,7 +2126,7 @@ export async function renderReport(main, route) {
     if (key === 'fix-queue') issueViews.firstChild.setAttribute('aria-current', 'location');
     else issueViews.firstChild.removeAttribute('aria-current');
     for (const [id, section] of sections) {
-      section.host.hidden = id !== key;
+      section.host.hidden = id !== key && !(origin && id === parent && section.mounted);
       if (id === parent || id === 'fix-queue' && parent === 'report-findings' || id === 'audit-comparison' && parent === 'crawl-comparison') section.anchor.setAttribute('aria-current', 'location');
       else section.anchor.removeAttribute('aria-current');
     }
@@ -2142,7 +2165,11 @@ export async function renderReport(main, route) {
       urlOpener = undefined;
       return;
     }
-    if (focus) moveFocus(target, hash);
+    if (hash === 'ask-sonjoo') {
+      const input = document.getElementById('ask-sonjoo');
+      input.focus({ preventScroll: true });
+      input.scrollIntoView({ block: 'center' });
+    } else if (focus) moveFocus(target, hash);
   }
 
   function moveFocus(section, hash = '') {
@@ -2154,14 +2181,16 @@ export async function renderReport(main, route) {
     window.scrollTo(0, 0);
   }
 
-  page.addEventListener('click', (event) => {
+  document.addEventListener('click', (event) => {
     const anchor = event.target.closest('a[href^="#"]');
     const destination = anchor && urlDetailRoute(anchor.hash);
     if (destination?.from && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
       && ['fix-queue', 'report-findings', 'site-architecture', 'search-console'].includes(activeSection)) {
       urlOpener = { from: destination.from, element: anchor };
     }
-    if (anchor?.hash === location.hash) show(decodeHash(), true);
+    if (anchor?.hash === location.hash && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      show(decodeHash(), true);
+    }
   });
   window.addEventListener('hashchange', () => show(decodeHash(), true));
   const initialHash = decodeHash() || (validation ? 'fix-validation' : '');

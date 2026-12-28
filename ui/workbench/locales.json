@@ -9,6 +9,12 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "Clear": {"fa": "پاک کردن", "ar": "مسح", "zh-CN": "清除", "ru": "Очистить", "tr": "Temizle"},
+    "Review {count} {label}": {"fa": "بررسی {label} ({count})", "ar": "مراجعة {label} ({count})", "zh-CN": "查看{label}（{count}）", "ru": "Просмотр · {label} ({count})", "tr": "İncele · {label} ({count})"},
+    "Local search · This audit only": {"fa": "جست‌وجوی محلی · فقط همین ممیزی", "ar": "بحث محلي · هذا التدقيق فقط", "zh-CN": "本地搜索 · 仅限本次审核", "ru": "Локальный поиск · Только эта проверка", "tr": "Yerel arama · Yalnızca bu denetim"},
+    "What was not measured?": {"fa": "چه چیزهایی اندازه‌گیری نشدند؟", "ar": "ما الذي لم يُقَس؟", "zh-CN": "哪些项目未测量？", "ru": "Что не удалось измерить?", "tr": "Neler ölçülmedi?"},
+    "What should I fix first?": {"fa": "اول چه چیزی را اصلاح کنم؟", "ar": "ما الذي يجب إصلاحه أولًا؟", "zh-CN": "应该优先修复哪些问题？", "ru": "Что исправить в первую очередь?", "tr": "Önce neyi düzeltmeliyim?"},
+    "Ask about this audit…": {"fa": "دربارهٔ این ممیزی بپرس…", "ar": "اسأل عن هذا التدقيق…", "zh-CN": "询问本次审核的结果…", "ru": "Спросите об этой проверке…", "tr": "Bu denetim hakkında soru sorun…"},
     "Replace localhost and development URLs with production URLs before deploying.": {"fa": "پیش از انتشار، نشانی‌های localhost و محیط توسعه را با نشانی‌های سایت اصلی جایگزین کنید.", "ar": "قبل النشر، استبدل عناوين localhost وبيئة التطوير بعناوين الموقع الفعلي.", "zh-CN": "部署前，将 localhost 和开发环境的网址替换为正式环境的网址。", "ru": "Перед публикацией замените адреса localhost и среды разработки адресами рабочего сайта.", "tr": "Yayımlamadan önce localhost ve geliştirme adreslerini canlı site adresleriyle değiştirin."},
     "{time} elapsed": {"fa": "زمان سپری‌شده {time}", "ar": "الوقت المنقضي {time}", "zh-CN": "已用时 {time}", "ru": "Прошло {time}", "tr": "Geçen süre {time}"},
     "Priority issues": {"fa": "مشکلات اولویت‌دار", "ar": "المشكلات ذات الأولوية", "zh-CN": "优先处理的问题", "ru": "Приоритетные проблемы", "tr": "Öncelikli sorunlar"},
