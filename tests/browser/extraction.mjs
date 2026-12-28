@@ -309,6 +309,10 @@ try {
   assert.equal(await evidence.locator('.product-markup').count(), 0, 'URL detail renders markup as literal text');
   await checkAxe('.url-detail-sections');
   await capture('saved-url-detail', evidence);
+  await page.keyboard.press('Escape');
+  await main.locator('#crawl-url-view').waitFor({ state: 'hidden' });
+  assert(await catalogLink().evaluate(link => link === document.activeElement),
+    'Closing URL evidence returns focus to the selected inventory row before exporting');
 
   const exports = () => main.getByText('Export report', { exact: true });
   const reportJson = async (label) => {
