@@ -266,6 +266,41 @@ mod tests {
     }
 
     #[test]
+    fn indexed_search_preserves_unicode_literal_substrings_and_field_boundaries() -> Result<()> {
+        let source = saved_inventory(&[
+            json!({"url":"https://example.test/Docs/A","title":"ÉCHO فارسی","h1":"مراجعة","status":200}),
+            json!({"url":"https://example.test/Docs/B","title":"İSTANBUL","metaDescription":"رقم 50%_","status":200}),
+            json!({"url":"https://example.test/Docs/C","canonical":"https://example.test/СТРАНИЦА","finalUrl":"https://example.test/网页"}),
+            json!({"url":"https://example.test/other","title":"echo","h1":"فارسی"}),
+        ])?;
+        for term in [
+            "DOCS/a",
+            "écho",
+            "  فارسی ",
+            "مراجعة",
+            "i\u{307}stanbul",
+            "50%_",
+            "страница",
+            "网页",
+            "echoفارسی",
+            "' OR 1=1 --",
+        ] {
+            check_windows(&source, &[("q", term)], 1)?;
+            check_windows(
+                &source,
+                &[
+                    ("q", term),
+                    ("path", "/Docs/"),
+                    ("sort", "title"),
+                    ("order", "desc"),
+                ],
+                1,
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn graph_projection_matches_staged_rows_and_rolls_back_on_edge_error() -> Result<()> {
         let root = "https://example.test/";
         let next = "https://example.test/next";

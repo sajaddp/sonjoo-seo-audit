@@ -1527,7 +1527,6 @@ impl<'a> InventoryQuery<'a> {
             || self.extraction.is_some()
             || self.source.is_some()
             || self.status_class.is_some()
-            || self.search.is_some()
         {
             return None;
         }
@@ -1538,6 +1537,15 @@ impl<'a> InventoryQuery<'a> {
             sql.push_str(predicate);
             args.push(value);
         };
+        // Bind once after the audit ID. Each key was lowercased in Rust, including
+        // Unicode. Keep fields separate and treat SQL wildcard characters literally.
+        if let Some(search) = &self.search {
+            add(
+                "(instr(foldedUrl, ?2) OR instr(title, ?2) OR instr(metaDescription, ?2)
+                  OR instr(h1, ?2) OR instr(canonical, ?2) OR instr(finalUrl, ?2))",
+                rusqlite::types::Value::Text(search.clone()),
+            );
+        }
         for (predicate, value) in [
             ("instr(path, ?)", self.path),
             ("instr(canonical, ?)", self.canonical.as_deref()),

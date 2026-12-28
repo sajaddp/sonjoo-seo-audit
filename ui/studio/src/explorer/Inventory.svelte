@@ -191,9 +191,9 @@
     load(query);
   }
 
-  function scheduleSearch() {
+  function scheduleSearch(event) {
     clearTimeout(timer);
-    timer = setTimeout(() => load(withSearch()), 220);
+    timer = setTimeout(() => load(withSearch()), event.currentTarget.value.trim() ? 220 : 0);
   }
 
   export function restore(query, start = 0, size = limit, saved, force = false) {

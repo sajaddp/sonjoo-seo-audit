@@ -115,34 +115,44 @@ temporary workspace when finished.
 
 ### Reference results
 
-[Raw timings](inventory-benchmark.csv) for `c7f48189add1bb53afa29a07c25c2087178aeda8`
-on shared Linux x86-64 (AMD EPYC 9V74, 4 CPU quota, 16 GiB cgroup,
-Automatic memory, Rust 1.100.1, Chromium 156.0.8078.79, Playwright 1.57.0).
-These medians describe a newly saved report with an existing dashboard
-index. They do not measure a first read that builds an older report's index.
+[Raw timings](inventory-benchmark.csv) from one saved crawl on shared Linux
+x86-64 (AMD EPYC 9V74, 4 CPU quota, 16 GiB cgroup, Automatic memory,
+Rust 1.100.1, Chromium 156.0.8078.79, Playwright 1.57.0). Each column
+shows the median in milliseconds across ten runs after warm-up. The
+baseline was rerun on this dataset with `6cbf721`. The next columns
+show cumulative changes for sorting (`76b214c`), filters (`835e5af`) and
+search. The first four CSV columns contain the final run in the script's
+output format. The remaining columns contain the three earlier runs.
 
-| Interaction | Browser (ms) | API (ms) |
-| --- | ---: | ---: |
-| Open summary | 279.7 | 97.1 |
-| Open Pages | 190.9 | 51.3 |
-| Next page, default URL order | 125.7 | 49.0 |
-| Jump to row 25,000 | 140.4 | 66.4 |
-| Jump to row 50,000 | 161.1 | 87.8 |
-| Inspect the last URL | 191.0 | 104.4 |
-| Search for `/article/49999` | 967.5 | 704.5 |
-| Clear search | 340.9 | 51.8 |
-| Filter by `/article/` (12,500 URLs) | 709.6 | 663.3 |
-| Next filtered page | 728.2 | 657.9 |
-| Filter by missing title (one URL) | 677.0 | 630.8 |
-| Clear filters | 121.0 | 51.2 |
-| Sort by title, ascending | 1,511.2 | 1,446.8 |
-| Sort by title, descending | 1,371.7 | 1,310.4 |
-| Next page, descending titles | 1,402.2 | 1,345.5 |
+| Interaction | Baseline | After sorting | After filters | Final | Final API |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open summary | 265.0 | 327.5 | 295.2 | 277.0 | 95.8 |
+| Open Pages | 197.2 | 185.4 | 179.5 | 181.4 | 50.9 |
+| Next page, default URL order | 115.9 | 122.9 | 115.3 | 111.7 | 48.9 |
+| Jump to row 25,000 | 152.8 | 153.0 | 140.3 | 145.3 | 70.3 |
+| Jump to row 50,000 | 174.2 | 171.4 | 161.8 | 160.8 | 90.0 |
+| Inspect the last URL | 194.4 | 184.2 | 193.6 | 185.8 | 104.2 |
+| Search for `/article/49999` | 950.4 | 924.8 | 943.5 | 367.4 | 101.2 |
+| Clear search | 330.8 | 334.9 | 327.2 | 112.7 | 49.2 |
+| Filter by `/article/` (12,500 URLs) | 761.2 | 714.0 | 109.8 | 110.5 | 65.2 |
+| Next filtered page | 718.9 | 725.1 | 134.8 | 127.6 | 66.4 |
+| Filter by missing title (one URL) | 701.8 | 709.4 | 121.1 | 117.8 | 73.0 |
+| Clear filters | 118.1 | 113.2 | 112.0 | 112.8 | 49.5 |
+| Sort by title, ascending | 1,539.0 | 127.6 | 120.9 | 112.5 | 53.0 |
+| Sort by title, descending | 1,419.8 | 114.8 | 113.2 | 111.7 | 55.8 |
+| Next page, descending titles | 1,444.7 | 125.0 | 111.5 | 118.5 | 53.3 |
 
-The default view reads a window of indexed URLs. Applying a filter scans the
-inventory again on each page. Explicit sorting also builds a temporary SQLite
-table for each request. Search and clear-search timings include the 220 ms
-input delay. Treat these results as a baseline, not a CI threshold.
+The saved index stores sort keys and filter values alongside the report.
+Only the requested window needs full row decoding for supported queries.
+Search matches literal substrings in each field using Unicode lowercasing.
+Typing includes a 220 ms delay. Clearing the search skips that delay.
+Regex, extraction, discovery source and HTTP status class filters still
+use the original evidence scan.
+
+The index added 30.2 MiB to this database. The first summary load on
+the previous format took 9.21 s while rebuilding the dashboard projection
+once (the sorting run's warm-up). New audits build the keys when saved.
+These figures describe one local fixture and are not CI thresholds.
 
 ## Audit verification
 
