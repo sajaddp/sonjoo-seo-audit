@@ -64,6 +64,86 @@ Keep the JSON and diagnostics for failed, blocked, or inconclusive runs
 as well. The manual **Crawl Benchmark Lab** workflow uses the same profile
 selection and uploads the output even when execution fails.
 
+## Audit Studio interactions on 50,000 saved URLs
+
+Use an isolated workspace and the release binary. The healthy fixture and
+core checks reproduce the dashboard workload without timing crawl or export.
+Start the fixture in one terminal and use its printed origin in another.
+
+```sh
+python3 tests/fixtures/crawl_benchmark/generator.py serve healthy 50000
+```
+
+```sh
+cargo build --locked --release --bin sonjoo
+work=$(mktemp -d)
+export SONJOO_HOME="$work/home"
+cat > "$work/sonjoo.toml" <<'EOF'
+[crawler]
+concurrency = 20
+per_host_concurrency = 5
+delay_ms = 0
+per_host_delay_ms = 0
+[external_links]
+enabled = false
+EOF
+target/release/sonjoo audit "${ORIGIN:?Set ORIGIN to the fixture origin}/" \
+  --max-pages 50000 --crawl --no-render --save --no-discover-sitemaps \
+  --config "$work/sonjoo.toml" --categories core --fail-under 0 \
+  --format json.gz -o "$work/report.json.gz"
+target/release/sonjoo serve --port 19466 --no-open
+```
+
+Once the audit is saved, stop the fixture. With the dashboard running,
+use Node 24 and a local Chromium installation in a third terminal.
+
+```sh
+npm ci --prefix tests/browser
+BASE_URL=http://127.0.0.1:19466 CHROMIUM_PATH="$(command -v chromium)" \
+  node tests/browser/inventory-benchmark.mjs > inventory.csv
+```
+
+The script checks the expected URL windows and counts at 100 rows per page.
+It records one warm-up and ten sequential rounds in a 1440 × 900 viewport.
+`elapsedMs` starts at navigation for the summary and at the triggering input
+for interactions. It includes the search delay and allows two animation
+frames after the expected DOM change. This approximates visible readiness.
+`apiMs` is the corresponding browser resource duration, including transfer.
+Exclude the warm-up when comparing medians. Keep the same build profile,
+machine and fixture across comparisons. Stop the dashboard and remove the
+temporary workspace when finished.
+
+### Reference results
+
+[Raw timings](inventory-benchmark.csv) for `c7f48189add1bb53afa29a07c25c2087178aeda8`
+on shared Linux x86-64 (AMD EPYC 9V74, 4 CPU quota, 16 GiB cgroup,
+Automatic memory, Rust 1.100.1, Chromium 156.0.8078.79, Playwright 1.57.0).
+These medians describe a newly saved report with an existing dashboard
+index. They do not measure a first read that builds an older report's index.
+
+| Interaction | Browser (ms) | API (ms) |
+| --- | ---: | ---: |
+| Open summary | 279.7 | 97.1 |
+| Open Pages | 190.9 | 51.3 |
+| Next page, default URL order | 125.7 | 49.0 |
+| Jump to row 25,000 | 140.4 | 66.4 |
+| Jump to row 50,000 | 161.1 | 87.8 |
+| Inspect the last URL | 191.0 | 104.4 |
+| Search for `/article/49999` | 967.5 | 704.5 |
+| Clear search | 340.9 | 51.8 |
+| Filter by `/article/` (12,500 URLs) | 709.6 | 663.3 |
+| Next filtered page | 728.2 | 657.9 |
+| Filter by missing title (one URL) | 677.0 | 630.8 |
+| Clear filters | 121.0 | 51.2 |
+| Sort by title, ascending | 1,511.2 | 1,446.8 |
+| Sort by title, descending | 1,371.7 | 1,310.4 |
+| Next page, descending titles | 1,402.2 | 1,345.5 |
+
+The default view reads a window of indexed URLs. Applying a filter scans the
+inventory again on each page. Explicit sorting also builds a temporary SQLite
+table for each request. Search and clear-search timings include the 220 ms
+input delay. Treat these results as a baseline, not a CI threshold.
+
 ## Audit verification
 
 The [verification driver](../tests/fixtures/crawl_benchmark/verify_audit.py)
