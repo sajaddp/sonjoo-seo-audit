@@ -3,6 +3,7 @@ match path {
     "/workbench/LatestAudit.js" => (include_bytes!("LatestAudit.js"), JS),
     "/workbench/ScoreRing.js" => (include_bytes!("ScoreRing.js"), JS),
     "/workbench/Settings.js" => (include_bytes!("Settings.js"), JS),
+    "/workbench/SiteMark.js" => (include_bytes!("SiteMark.js"), JS),
     "/workbench/Tools2.js" => (include_bytes!("Tools2.js"), JS),
     "/workbench/app.js" => (include_bytes!("app.js"), JS),
     "/workbench/architecture.js" => (include_bytes!("architecture.js"), JS),

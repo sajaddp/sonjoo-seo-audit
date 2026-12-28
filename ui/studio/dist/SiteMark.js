@@ -1,0 +1,1 @@
+import{$ as e,D as t,K as n,L as r,V as i,et as a,j as o,k as s,tt as c,u}from"./preload-helper.js";import{L as l}from"./core.js";var d=o(`<span class="site-mark" aria-hidden="true"> </span>`);function f(o,f){c(f,!0);let p=e(()=>l(f.value));var m=d(),h=n(m,!0);i(()=>{u(m,`data-color`,r(p).color),t(h,r(p).initial)}),s(o,m),a()}export{f as t};

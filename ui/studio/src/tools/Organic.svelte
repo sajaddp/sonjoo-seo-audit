@@ -9,7 +9,8 @@
   let status = $state('');
   let busy = $state(false);
   let topics = $state.raw(null);
-  let file, search;
+  let file;
+  let search = $state.raw(null);
 
   const example = { query: 'bike care', engine: 'Google', date: '2026-01-01', device: 'mobile', location: 'US',
     language: 'en', intent: 'guide', target: { url: 'https://example.org/care' },
