@@ -165,7 +165,7 @@ async function initializeRoute() {
     render = async () => (await import('./logs.js')).renderLogs(main);
   } else if (path === '/tools' || path.startsWith('/tools/')) {
     tab = '/tools';
-    render = async () => (await import('./tools.js')).renderTools(main, path);
+    render = async () => mount((await import('../studio/src/tools/Tools.svelte')).default, { target: main, props: { path } });
   } else if (path === '/settings') {
     render = async () => (await import('./settings.js')).renderSettings(main);
   } else if (path === '/donate') {
