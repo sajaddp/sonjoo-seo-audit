@@ -37,61 +37,6 @@ export function el(tag, attributes = {}, ...children) {
   return element;
 }
 
-export async function startAudit(body, endpoint = '/api/runs', signal) {
-  const { temporaryRunId } = await api('/api/runs/current');
-  if (temporaryRunId) {
-    const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, t('Cancel'));
-    const dialog = el('dialog', { class: 'panel deletion-dialog',
-      'aria-labelledby': 'replace-title', 'aria-describedby': 'replace-description' },
-      el('div', { class: 'stack' },
-        el('h2', { id: 'replace-title' }, t('Replace the unsaved report?')),
-        el('p', { id: 'replace-description' }, t('Starting this audit will replace your temporary report. Save or export it first if you need a copy.')),
-        el('a', { href: reportHref(temporaryRunId, true), target: '_blank', rel: 'noopener', onclick: () => dialog.close() },
-          t('Review or export report in a new tab')),
-        el('div', { class: 'row deletion-dialog-actions' }, cancel,
-          el('button', { type: 'button', class: 'danger', onclick: () => dialog.close('replace') }, t('Replace and run')))));
-    document.querySelector('main').append(dialog);
-    dialog.showModal();
-    cancel.focus();
-    await new Promise(resolve => { dialog.onclose = resolve; });
-    dialog.remove();
-    if (dialog.returnValue !== 'replace') return null;
-  }
-  return api(endpoint, {
-    method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-Sonjoo-Temporary': temporaryRunId ?? 'none' }, body,
-  });
-}
-
-export function confirmDeletion(title, description, label, action) {
-  const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, t('Cancel'));
-  const confirm = el('button', { type: 'button', class: 'danger' }, label);
-  const error = el('p', { class: 'deletion-error', role: 'alert' });
-  const dialog = el('dialog', { class: 'panel deletion-dialog',
-    'aria-labelledby': 'delete-title', 'aria-describedby': 'delete-description' },
-    el('div', { class: 'stack' }, el('h2', { id: 'delete-title' }, title),
-      el('p', { id: 'delete-description' }, description + t(' This cannot be undone.')),
-      error, el('div', { class: 'row deletion-dialog-actions' }, cancel, confirm)));
-  dialog.onclose = () => dialog.remove();
-  dialog.oncancel = event => { if (confirm.disabled) event.preventDefault(); };
-  confirm.onclick = async () => {
-    confirm.disabled = cancel.disabled = true;
-    confirm.textContent = t('Deleting…');
-    error.textContent = '';
-    try {
-      await action();
-      dialog.close();
-    } catch (failure) {
-      error.textContent = failure.message || t('Could not delete the data. Try again.');
-      confirm.disabled = cancel.disabled = false;
-      confirm.textContent = label;
-      cancel.focus();
-    }
-  };
-  document.querySelector('main').append(dialog);
-  dialog.showModal();
-  cancel.focus();
-}
-
 export const iconPaths = {
   compose: 'M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7 M9 15l1-4 9-9 3 3-9 9-4 1Z',
   folder: 'M3 5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11H3Z',
@@ -158,11 +103,6 @@ export function siteIdentity(value) {
   return { color, initial: host.slice(0, 1).toUpperCase() };
 }
 
-export function siteMark(value) {
-  const {color, initial} = siteIdentity(value);
-  return el('span', { class: 'site-mark', 'aria-hidden': 'true', dataset: { color } }, initial);
-}
-
 export function pageHeader({ title, description, actions, breadcrumb }) {
   return el('header', { class: 'page-header' },
     el('div', { class: 'page-heading' }, breadcrumb,
@@ -177,12 +117,6 @@ export function emptyState(title, message, action) {
 const dateFormat = new Intl.DateTimeFormat(translated ? language : undefined, { calendar: 'gregory', dateStyle: 'medium', timeStyle: 'short' });
 export function formatDate(value) {
   return value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : '—';
-}
-
-export function auditStamp(auditId, value) {
-  return el('span', { class: 'audit-stamp' },
-    el('time', { datetime: value }, formatDate(value)),
-    auditId && el('small', { dir: 'ltr', title: auditId }, '#' + auditId.split('-').at(-1)));
 }
 
 export function scoringModelLabel(version) {
@@ -287,19 +221,6 @@ export function affectedReach(fix, formatCount = counted) {
   return formatCount(destinations.observed, 'broken destination') + (destinations.sampled ? label(' in sample') : '') + ' · ' + pages;
 }
 
-export function sharedDestination(fix) {
-  const cause = sharedTarget(fix);
-  const paths = fix.affectedUrlExamples?.slice(0, 3);
-  if (!cause?.url || !paths?.length) return null;
-  const path = value => safeAddress(value) ? new URL(value).pathname : value;
-  const sources = el('div', { class: 'source-paths' }, paths.map(value =>
-    el('span', { title: value }, icon('reports', 15), el('bdi', {}, path(value)))));
-  return el('div', { class: 'link-map' }, sources,
-    el('div', { class: 'link-target', title: cause.url },
-      el('strong', {}, cause.finalUrl ? t('Redirect') : 'HTTP ' + cause.statusCode), el('bdi', {}, path(cause.url))),
-    el('small', { class: 'muted' }, affectedReach(fix)));
-}
-
 export function boundLabel(report, bounds) {
   if (scoreHeadlineWithheld(report) || bounds.uninformative) return t('Insufficient evidence');
   return provisionalScore(report) ? t('Provisional') : t('Score unavailable');
@@ -385,24 +306,6 @@ export function urlDetailRoute(fragment) {
   }
 }
 
-export function table(labels, rows, { label } = {}) {
-  return el('div', { class: 'table-scroll', 'data-scroll-hint': t('Scroll for more columns →'), role: label ? 'region' : null, 'aria-label': label, tabindex: label ? 0 : null },
-    el('table', {}, el('thead', {}, el('tr', {}, labels.map((name) => el('th', { scope: 'col' }, name)))),
-      el('tbody', {}, rows.map((row) => el('tr', {}, row.map((field) => el('td', {}, field ?? '—')))))));
-}
-
-export function collectionDetails(evidence) {
-  const samples = Object.entries(evidence.samples ?? {});
-  const describe = value => typeof value === 'string' ? value : Object.entries(value ?? {})
-    .map(([key, item]) => key.replace(/([A-Z])/g, ' $1').toLowerCase() + ' ' + (Array.isArray(item) ? item.join(' → ') : item)).join(' · ');
-  return el('div', {},
-    el('p', {}, [evidence.maxPages && `Page budget ${evidence.maxPages}`, evidence.stopReason?.replaceAll('-', ' '), evidence.httpStatus && `HTTP ${evidence.httpStatus}`].filter(Boolean).join(' · ')),
-    ...(evidence.pacing ? [el('p', {}, `Latest pacing change · ${evidence.pacing.host} · ${evidence.pacing.state} · ${evidence.pacing.reason.replaceAll('-', ' ')} · Host concurrency ${evidence.pacing.hostConcurrency}`)] : []),
-    ...(evidence.coverage ? [el('p', {}, describe(evidence.coverage))] : []),
-    ...(evidence.nextAction ? [el('p', {}, evidence.nextAction)] : []),
-    ...samples.map(([kind, sample]) => el('p', {}, [kind, sample.url, describe(sample.observed), sample.nextAction].filter(Boolean).join(' · '))));
-}
-
 export function savedSegments(key) {
   try {
     const entries = JSON.parse(localStorage.getItem(key));
@@ -427,47 +330,4 @@ export const statusClasses = { '1xx': t('1xx Informational'), '2xx': t('2xx Succ
 export function chartPoints(history) {
   return latestModelHistory(history).filter(point => !historyScoreNote(point)
     && Number.isFinite(Date.parse(point.date)) && Number.isFinite(point.score));
-}
-
-export function scoreChart(points) {
-  const view = el('div', { class: 'lib-history-plot' });
-  const namespace = 'http://www.w3.org/2000/svg';
-  const draw = (tag, attributes) => {
-    const element = document.createElementNS(namespace, tag);
-    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
-    return element;
-  };
-  const captions = points.map(point => t('{date} · {score} / 100', {
-    date: formatDate(point.date), score: point.score,
-  }));
-  const axis = draw('svg', { viewBox: '0 0 640 160', role: 'img', preserveAspectRatio: 'none',
-    'aria-label': t('Audit score over time on a scale from 0 to 100. {points}', { points: captions.join(' · ') }) });
-  const span = 626;
-  const firstTime = Date.parse(points[0].date);
-  const duration = Date.parse(points.at(-1).date) - firstTime;
-  const coordinates = points.map((point, index) => ({
-    x: points.length === 1 ? 320 : 7 + (duration > 0 ? (Date.parse(point.date) - firstTime) / duration : index / (points.length - 1)) * span,
-    y: 138 - Math.min(100, Math.max(0, point.score)) * 1.24,
-  }));
-  for (const value of [100, 50, 0]) {
-    const y = 138 - value * 1.24;
-    axis.append(draw('line', { x1: 7, x2: 633, y1: y, y2: y, class: 'lib-grid-line' }));
-  }
-  if (coordinates.length > 1) {
-    axis.append(draw('polyline', { points: coordinates.map(({ x, y }) => x + ',' + y).join(' '), class: 'lib-chart-line' }));
-  }
-  coordinates.forEach(({ x, y }, i) => {
-    const point = draw('circle', { cx: x, cy: y, r: coordinates.length > 40 ? 2 : 4, class: 'lib-chart-point' });
-    const label = draw('title', {});
-    label.textContent = captions[i];
-    point.append(label);
-    axis.append(point);
-  });
-  const labels = el('div', { class: 'lib-chart-labels', 'aria-hidden': 'true' }, el('span', {}, '100'), el('span', {}, '50'), el('span', {}, '0'));
-  const times = el('div', { class: 'lib-chart-times', dir: 'ltr' }, el('span', { dir: 'auto' }, formatDate(points[0].date)),
-    points.length > 1 && el('span', { dir: 'auto' }, formatDate(points.at(-1).date)));
-  view.append(el('div', { class: 'lib-chart-axes', dir: 'ltr' }, labels, axis), times,
-    points.length > 1 && el('p', { class: 'muted lib-meta' },
-      t('Each point is a saved audit. Check scope and measurement settings before comparing scores.')));
-  return view;
 }

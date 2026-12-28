@@ -1,9 +1,11 @@
 <script>
+  import Trend from './Trend.svelte';
+  import SiteSchedule from './SiteSchedule.svelte';
   import { t } from '../../../workbench/locale.js';
   import { api, formatDate, counted, reportHref } from '../../../workbench/core.js';
-  import { checklist } from '../../../workbench/tools.js';
+  import Checklist from './Checklist.svelte';
   import { profileHref } from '../../../workbench/profiles.js';
-  import { loadTrend, pathFor, websiteOrigin, siteMenu, siteSchedule } from '../../../workbench/library.js';
+  import { pathFor, websiteOrigin, siteMenu } from '../../../workbench/library.js';
   import LatestAudit from '../start/LatestAudit.svelte';
   import Icon from '../Icon.svelte';
 
@@ -52,13 +54,13 @@
       <div><LatestAudit audit={site.latest}/></div>
       <section class="lib-trend">
         <div class="lib-panel-head"><h2>{t('Score history')}</h2><a href={pathFor('/history',{domain})}>{counted(site.auditCount,'audit')}</a></div>
-        <div {@attach node => { loadTrend(domain,node); }}></div>
+        <Trend {domain} overview />
       </section>
       <div class="lib-panel-head">
-        <span class="lib-meta" role="status" {@attach node => { siteSchedule(node,domain); }}>{t('Checking schedule…')}</span>
+        <SiteSchedule {domain} />
         <a class="button" href={pathFor('/schedules',{domain})}>{t('Manage schedules')}</a>
       </div>
-      <div {@attach node => { node.replaceChildren(checklist(domain)); }}></div>
+      <Checklist {domain} />
       <div class="project-settings">
         <a class="button" href={profileHref(origin || '')}>{t('Crawl profiles')}</a>
         <a class="button" href="/logs">{t('Open log projects')}</a>

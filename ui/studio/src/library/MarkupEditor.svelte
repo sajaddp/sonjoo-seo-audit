@@ -1,0 +1,60 @@
+<script>
+  import { api } from '../../../workbench/core.js';
+  import { schemaDraft, scriptBlock, download } from '../../../workbench/tools.js';
+  import CopyButton from './CopyButton.svelte';
+
+  let { row, evidence } = $props();
+  let kind = $state('Article');
+  const authors = $derived(evidence?.authors || []);
+  const types = $derived(evidence?.structuredData?.types || []);
+  let text = $derived(JSON.stringify(schemaDraft(kind, row, authors), null, 2));
+  let response = $state.raw(null);
+  let error = $state('');
+  let serial = 0;
+
+  function reset() {
+    serial++;
+    response = null;
+    error = '';
+  }
+
+  async function validate() {
+    reset();
+    const token = serial;
+    const draft = text;
+    try {
+      const value = JSON.parse(draft);
+      if (value?.['@type'] !== kind) throw Error('Match @type to the selected template.');
+      const data = await api('/api/markup', {method:'POST', headers:{'Content-Type':'application/json'}, body:draft});
+      if (token === serial && draft === text) response = { ...data, script: scriptBlock(value) };
+    } catch (failure) {
+      if (token === serial && draft === text) error = 'Cannot validate · ' + failure.message;
+    }
+  }
+</script>
+
+<div class="stack">
+  <label class="field">Template · changing resets the draft
+    <select bind:value={kind} onchange={reset}>
+      {#each ['Article','Product','Organization','LocalBusiness','Event','BreadcrumbList'] as item}<option>{item}</option>{/each}
+    </select>
+  </label>
+  <p>Suggestions use the recorded URL, H1 or title and meta description. Confirm facts before publishing. Field checks do not guarantee rich results.</p>
+  {#each authors as author}<p>{author.source} · {author.name}</p>{/each}
+  {#if new Set(authors.map(a => a.name)).size > 1}<strong>Conflicting authors. Choose the correct author.</strong>{/if}
+  {#if types.length}<strong>Existing entities · {types.join(', ')}. Check for conflicts before adding a second entity.</strong>{/if}
+  <label class="field">Edit JSON-LD<textarea rows="12" spellcheck="false" maxlength="32768" bind:value={text} oninput={reset}></textarea></label>
+  <button type="button" onclick={validate}>Validate and preview</button>
+  <div role="status">
+    {#if error}{error}
+    {:else if response}
+      <p>Missing required fields · {response.missing.join(', ') || 'None'}</p>
+      <p>Recommended · {response.recommended.join(', ') || 'None'}</p>
+      <textarea readonly rows="10" aria-label="Script preview" value={response.script}></textarea>
+      <div class="row">
+        <CopyButton text={response.script} />
+        <button type="button" onclick={() => download('schema.html', response.script)}>Download script</button>
+      </div>
+    {/if}
+  </div>
+</div>

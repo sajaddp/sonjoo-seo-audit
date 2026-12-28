@@ -3,15 +3,15 @@
   import { api } from '../../../workbench/core.js';
   import { siteMenu, pathFor, websiteOrigin } from '../../../workbench/library.js';
 
-  let { domain, schedule = false, state: status = '' } = $props();
+  let { domain, initialSchedules = null, schedule = false, state: status = '' } = $props();
   let picker;
   let failure = $state(null);
   let choices = $state.raw([]);
   let pending = $state(true);
-  async function load() {
+  async function load(initial = initialSchedules) {
     pending = true;
     failure = null;
-    const [portfolio,monitoring] = await Promise.allSettled([api('/api/domains'),schedule ? api('/api/schedules') : null]);
+    const [portfolio,monitoring] = await Promise.allSettled([api('/api/domains'),schedule ? initial ?? api('/api/schedules') : null]);
     const domains = portfolio.value ?? [];
     const items = new Set([...domains,...(monitoring.value ?? [])].map(item => item.domain));
     if (domain) {
@@ -44,5 +44,5 @@
   {/if}
 </div>
 {#if failure}
-  <div class="lib-state lib-state-error"><p role="alert">{t('Could not load domains.')} {failure.message}</p><button onclick={load}>{t('Try again')}</button></div>
+  <div class="lib-state lib-state-error"><p role="alert">{t('Could not load domains.')} {failure.message}</p><button onclick={() => load(null)}>{t('Try again')}</button></div>
 {/if}

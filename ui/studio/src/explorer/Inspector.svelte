@@ -1,18 +1,20 @@
 <script lang="ts">
   import { t } from '../../../workbench/locale.js';
 
-  let { evidence }: { evidence: HTMLElement } = $props();
+  import type { Snippet } from 'svelte';
+  let { children }: { children: Snippet } = $props();
   let dialog: HTMLDialogElement;
   let back: HTMLAnchorElement;
   let href = $state('#crawl-explorer');
   let label = $state('');
 
-  function attachEvidence(node: HTMLElement) { node.append(evidence); }
+  let viewport: HTMLDivElement;
 
   export function show(returnUrl: string, returnLabel: string) {
     href = returnUrl;
     label = returnLabel;
     if (!dialog.open) dialog.showModal();
+    viewport.scrollTop = 0;
   }
 
   export function close() {
@@ -29,7 +31,7 @@
         stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
   </header>
-  <div class="min-w-0 overflow-auto overscroll-contain" {@attach attachEvidence}></div>
+  <div class="min-w-0 overflow-auto overscroll-contain" bind:this={viewport}>{@render children()}</div>
 </dialog>
 
 <style>

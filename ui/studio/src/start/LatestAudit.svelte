@@ -1,7 +1,8 @@
 <script lang="ts">
+  import SharedDestination from "../SharedDestination.svelte";
   import { getAbortSignal } from 'svelte';
   import { affectedReach, api, conservativeScoreBounds, historyScoreNote, icon, issueAdvice,
-    provisionalScore, repairName, reportHref, scoreHeadlineWithheld, sharedDestination } from '../../../workbench/core.js';
+    provisionalScore, repairName, reportHref, scoreHeadlineWithheld } from '../../../workbench/core.js';
   import { language, t } from '../../../workbench/locale.js';
   import ScoreRing from './ScoreRing.svelte';
 
@@ -91,7 +92,7 @@
           <small class="affected muted">{unverified ? t('Needs verification') : affectedReach(fix)}</small>
           <span class="muted" {@attach symbol('chevron')}></span>
         </a>
-        {#if i === 0}<div {@attach node => node.replaceChildren(sharedDestination(fix) ?? '')}></div>{/if}
+        {#if i === 0}<SharedDestination {fix}/>{/if}
       {/each}
     {:else}
       <h2>{t('No prioritized fixes')}</h2>

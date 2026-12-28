@@ -2,13 +2,14 @@
   import { flushSync, onMount, untrack } from 'svelte';
   import { t, isolateLtr } from '../../../workbench/locale.js';
   import { api, affectedReach, classificationLabels, repairName } from '../../../workbench/core.js';
-  import { repairMatrix } from '../../../workbench/planning.js';
+  import Detail from './Detail.svelte';
+  import RepairMatrix from './RepairMatrix.svelte';
   import { repairExposure } from '../../../workbench/search-insights.js';
   import { statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, decodeHash, reportSection } from './rules.js';
 
   // Each tab belongs to one immutable audit.
   let props = $props();
-  const { context, entries, fixes, fixQueue, linkFix, issueDetails } = untrack(() => props);
+  const { context, entries, fixes, fixQueue, linkFix, evidence } = untrack(() => props);
   const pageSize = 16;
   const redirects = context.result.extras?.crawlIndex?.coverage?.redirects;
   const caps = (context.result.scoreCap ?? context.result.extras?.scoreCap)?.caps ?? [];
@@ -31,17 +32,19 @@
       ...['pass','not-measured','not-applicable','unknown-applicability','advisory'].map(value => [value,t(statusLabels[value])])];
   const narrow = matchMedia('(max-width: 920px)');
   const defaultStatus = 'all';
-  const matrix = fixQueue && fixes.length ? repairMatrix(fixes, context.estimates, fixHash, findingHash) : null;
+  let matrix = $state();
   let search = $state(''), category = $state(''), status = $state('all'), classification = $state('');
   let sort = $state(''), loading = $state(false), note = $state(''), filterNote = $state(false);
   let exposure = $state.raw(), performance;
   let offset = $state(0), selected = $state(''), missing = $state(false), active = $state(false);
   let matching = $state.raw([]);
-  let items, inspector, searchInput, back = $state(), selectedHeading;
+  let items, inspector, searchInput, back = $state();
   const showing = $derived(matching.slice(offset,offset+pageSize));
   const clearDisabled = $derived(!sort && !searchable(search) && !category && !classification && status === defaultStatus);
   const label = fixQueue ? fixes.some(needsReview) ? 'issues' : 'fixes' : 'rules';
   const noun = $derived(matching.length === 1 ? label === 'issues' ? 'issue' : 'fix' : label);
+
+  const currentTab = () => reportSection(decodeHash())[0] === (fixQueue ? 'fix-queue' : 'report-findings');
 
   async function sortRepairs(value) {
     sort = value;
@@ -51,6 +54,7 @@
       note = t('Opening Search Console data…');
       try {
         performance ??= (await api(context.base + '/crawl?view=search-repairs')).performance;
+        if (sort !== value) return;
         if (!performance?.repairs) {
           sort = '';
           note = t('Search Console and full page evidence are required.');
@@ -59,20 +63,20 @@
           note = [performance.source, t('Critical issues stay first. Unmatched pages have unknown traffic.'), performance.note].join(' ');
         }
       } catch (error) {
+        if (sort !== value) return;
         sort = '';
         note = error.message;
-      }
-    }
-    loading = false;
+      } finally { loading = false; }
+    } else loading = false;
     applyFilters();
   }
   function rememberFilters() {
+    if (!currentTab()) return;
     // Keep searches scoped to this history entry and out of shared URLs.
     const hash = decodeHash();
     const detail = fixQueue ? hash.startsWith('fix-') && hash !== 'fix-queue' : hash.startsWith('finding-');
     const href = detail && selected ? (fixQueue ? fixHash(selected) : findingHash(selected)) : location.hash;
-    history.replaceState({ investigation: { search: search, category: category, classification: classification,
-      status: status, offset, selected } }, '', href);
+    history.replaceState({ investigation: { search, category, classification, status, offset, selected } }, '', href);
   }
   function changePage(step) {
     offset += step * pageSize;
@@ -104,7 +108,7 @@
     offset = 0;
     if (!matching.some((entry) => entry.id === selected)) {
       selected = '';
-      if (decodeHash().startsWith(fixQueue ? 'fix-' : 'finding-')) history.replaceState(null, '', fixQueue ? '#fix-queue' : '#report-findings');
+      if (currentTab() && decodeHash().startsWith(fixQueue ? 'fix-' : 'finding-')) history.replaceState(null, '', fixQueue ? '#fix-queue' : '#report-findings');
     }
     renderList();
     rememberFilters();
@@ -133,26 +137,13 @@
       const critical = entry => Number(Boolean(fixesByRule.get(entry.id)?.priorityReason));
       matching.sort((a, b) => critical(b) - critical(a) || traffic(b) - traffic(a));
     }
-    matrix?.update(matching.map(entry => fixesByRule.get(entry.id)));
+    matrix?.reset();
   }
 
   function renderList() {
     if (!showing.some(entry => entry.id === selected)) selected = showing[0]?.id ?? '';
     if (!fixQueue) linkFix(fixesByRule.has(selected) ? fixHash(fixesByRule.get(selected).ruleId) : '#fix-queue');
     if (!selected) active = false;
-  }
-
-  function detail(node) {
-    const current = untrack(() => showing.find(entry => entry.id === selected));
-    const fix = fixesByRule.get(current.id);
-    const { panel, heading } = issueDetails(context, current, fixQueue || needsReview(fix) ? fix : null, fixQueue);
-    node.append(panel);
-    if (sort && exposure && fix) {
-      const traffic = exposure.detail(fix, sort);
-      if (traffic) heading.after(traffic);
-    }
-    selectedHeading = heading;
-    return () => { panel.remove(); selectedHeading = null; };
   }
 
   function restoreFilters(saved) {
@@ -170,7 +161,7 @@
   restoreFilters(history.state?.investigation);
   function restore(event) {
     const saved = event.state?.investigation;
-    if (saved && reportSection(decodeHash())[0] === (fixQueue ? 'fix-queue' : 'report-findings')) restoreFilters(saved);
+    if (saved && currentTab()) restoreFilters(saved);
   }
   onMount(() => {
     function resize({ matches }) {
@@ -236,6 +227,7 @@
     active = true;
     rememberFilters();
     flushSync();
+    const selectedHeading = inspector.querySelector('.report-issue-details > h3');
     if (focus && selectedHeading && (changed || !inspector.contains(document.activeElement))) {
       selectedHeading.focus({ preventScroll: true });
       (narrow.matches ? back : selectedHeading).scrollIntoView({
@@ -283,7 +275,9 @@
     {/if}
     <button class="inline-action" disabled={clearDisabled} onclick={reset}>{t('Reset filters')}</button>
     {#if note}<p class="muted" role="status">{note}</p>{/if}
-    {#if matrix}<div class="contents" {@attach node => { node.append(matrix.panel); }}></div>{/if}
+    {#if fixQueue && fixes.length}
+      <RepairMatrix bind:this={matrix} {fixes} estimates={context.estimates} rows={matching.map(entry=>fixesByRule.get(entry.id))}/>
+    {/if}
   </section>
   <section class="report-issue-index" aria-label={t(fixQueue?'Priority fixes':'Rules')}>
     <p class="muted report-list-count" role="status">{matching.length > pageSize
@@ -317,7 +311,12 @@
   <section class="report-inspector" bind:this={inspector} aria-label={t('Rule evidence')}>
     {#if selected}
       <a class="button report-issue-back" bind:this={back} href={fixQueue?'#fix-queue':'#report-findings'}>{t(fixQueue?'Back to fixes':'Back to all checks')}</a>
-      {#key selected}<div class="contents" {@attach detail}></div>{/key}
+      {#key selected}
+        {const entry = $derived(showing.find(item=>item.id===selected))}
+        {const fix = $derived(fixesByRule.get(selected))}
+        <Detail {context} {entry} {fixQueue} {evidence} fix={fixQueue || needsReview(fix) ? fix : null}
+          traffic={()=>sort && exposure && fix ? exposure.detail(fix,sort) : null}/>
+      {/key}
     {:else}
       <div class="empty-state"><h3>{t(fixQueue ? clearDisabled ? 'No prioritized fixes' : 'No matching fixes' : 'No findings match these filters')}</h3>
         <p>{t(fixQueue && clearDisabled?'Review All checks for everything Sonjoo measured.':'Change the search or reset your filters.')}</p>

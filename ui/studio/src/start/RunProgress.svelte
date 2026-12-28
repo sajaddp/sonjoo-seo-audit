@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from '../../../workbench/locale.js';
-  import { icon } from '../../../workbench/core.js';
+  import Icon from '../Icon.svelte';
 
   interface Progress {
     status: string;
@@ -15,17 +15,9 @@
   }
 
   let message: HTMLParagraphElement;
-  let run = $state.raw<Progress>({ status: '' });
-  let text = $state('');
-  let finalizing = $state(false);
-  let cancelling = $state(false);
-
-  export function update(next: Progress, status: string, finishing: boolean, cancel: boolean) {
-    run = next;
-    text = status;
-    finalizing = finishing;
-    cancelling = cancel || !!next.activity?.startsWith('Cancelling');
-  }
+  let { run, text, finalizing, cancelling }: {
+    run: Progress; text: string; finalizing: boolean; cancelling: boolean;
+  } = $props();
   export function focus() { message.focus(); }
 
   const active = $derived(run.status === 'running');
@@ -43,7 +35,7 @@
   {#each phases as label, i}
     <li aria-current={(active || done) && i === stage ? 'step' : undefined} data-finished={done || (active && i < stage) || undefined}>
       {#if done || (active && i < stage)}
-        <span aria-hidden="true" {@attach node => node.replaceChildren(icon('check', 15))}></span>
+        <span aria-hidden="true"><Icon name="check" size={15} /></span>
       {:else}
         <span aria-hidden="true">{i + 1}</span>
       {/if}

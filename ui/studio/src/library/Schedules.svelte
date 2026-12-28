@@ -1,7 +1,10 @@
 <script>
   import { t } from '../../../workbench/locale.js';
-  import { pathFor, renderScheduleManager } from '../../../workbench/library.js';
+  import { api } from '../../../workbench/core.js';
+  import { pathFor } from '../../../workbench/library.js';
+  import ScheduleManager from './ScheduleManager.svelte';
   import DomainFilter from './DomainFilter.svelte';
+  const initialSchedules = api('/api/schedules');
   const params = new URLSearchParams(location.search);
   const domain = params.get('domain') || '';
   const state = ['active','paused'].includes(params.get('state')) ? params.get('state') : '';
@@ -17,6 +20,6 @@
     <a href={pathFor('/history',{domain})}>{t('Browse reports')}</a>
   </div>
   <p class="lib-monitor-description muted">{t('Sonjoo must be running when a crawl is due. A run delayed by five minutes or more is recorded as missed.')}</p>
-  <DomainFilter {domain} {state} schedule/>
-  <div {@attach node => { renderScheduleManager(node,{domain,state}); }}></div>
+  <DomainFilter {domain} {state} {initialSchedules} schedule/>
+  <div><ScheduleManager {domain} {state} {initialSchedules} /></div>
 </section>

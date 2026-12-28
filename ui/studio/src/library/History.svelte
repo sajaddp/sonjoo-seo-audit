@@ -1,8 +1,11 @@
 <script>
   import { isolateLtr, t } from '../../../workbench/locale.js';
-  import { api, auditStamp, counted, reportHref, scoringModelLabel } from '../../../workbench/core.js';
-  import { replayButton } from '../../../workbench/replay.js';
-  import { loadTrend, PAGE_SIZE, pathFor } from '../../../workbench/library.js';
+  import { api, counted, reportHref, scoringModelLabel } from '../../../workbench/core.js';
+  import Replay from '../start/Replay.svelte';
+  import Trend from './Trend.svelte';
+  import AuditStamp from './AuditStamp.svelte';
+  let replay = $state('');
+  import { PAGE_SIZE, pathFor } from '../../../workbench/library.js';
   import Table from './Table.svelte';
   import Score from './Score.svelte';
   import Icon from '../Icon.svelte';
@@ -44,7 +47,7 @@
     <div class="lib-panel-head"><h2 id="history-trend-title">{t('Score history')}</h2>
       <a href="/history" class="lib-subtle-link">{t('All audit reports')}</a>
     </div>
-    <div {@attach node => { loadTrend(domain,node); }}></div>
+    <Trend {domain} />
   </section>
 {/if}
 <section class="panel lib-panel" aria-labelledby="saved-audits-title">
@@ -68,14 +71,14 @@
             <td class="lib-primary-cell"><div class="lib-identity lib-report-identity">
               <span class="lib-site-icon" aria-hidden="true"><Icon name="reports" size={17}/></span>
               <div><a href={row.href} class="lib-strong-link">{row.startUrl || row.domain || row.auditId}</a>
-                {#if row.hasCaptures}<span {@attach node => { node.replaceChildren(replayButton('/api'+reportHref(row.auditId)+'/captures')); }}></span>{/if}
+                {#if row.hasCaptures}<button type="button" onclick={() => replay = '/api'+reportHref(row.auditId)+'/captures'}>Replay crawl</button>{/if}
                 {#if row.projectName && row.projectName!=='default'}<div class="lib-meta">{row.projectName}</div>{/if}
                 <div class="lib-meta lib-archive-compact">{row.pages} · {row.sourceLabel}
                   <div>{t('Scored checks')} · {row.failures}, {row.warnings}</div>
                 </div>
               </div>
             </div></td>
-            <td {@attach node => { node.replaceChildren(auditStamp(row.auditId,row.startedAt)); }}></td>
+            <td><AuditStamp id={row.auditId} date={row.startedAt} /></td>
             <td>
               {#if row.source === 'validation'}<span class="muted" title={t('The result covers the selected checks.')}>{t('Scoped')}</span>
               {:else}<Score audit={row} value={row.overallScore}/><span class="lib-meta">{scoringModelLabel(row.scoringVersion)}</span>{/if}
@@ -101,3 +104,4 @@
     <div class="lib-state lib-state-error"><p role="alert">{t('Could not load saved audits.')} {error.message}</p><button onclick={() => pending=load()}>{t('Try again')}</button></div>
   {/await}
 </section>
+{#if replay}<Replay endpoint={replay} close={() => replay = ''} />{/if}

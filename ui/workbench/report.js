@@ -1,20 +1,16 @@
+import { brokenTargets } from '../studio/src/report/evidence.js';
 import Issues from '../studio/src/report/Issues.svelte';
 import { statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, decodeHash, reportSection } from '../studio/src/report/rules.js';
-import IssueExports from '../studio/src/report/IssueExports.svelte';
 import Header from '../studio/src/report/Header.svelte';
 import Navigation from '../studio/src/report/Navigation.svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import { mount } from 'svelte';
-import Overview from '../studio/src/report/Overview.svelte';
-import Priorities from '../studio/src/report/Priorities.svelte';
-import Ask from '../studio/src/report/Ask.svelte';
-import { isolateLtr, language, translated, t } from './locale.js';
-import { citations, narrativeEditor } from './planning.js';
+import Summary from '../studio/src/report/Summary.svelte';
+import { language, t } from './locale.js';
+import { citations } from './planning.js';
 import { renderSearchConsole } from './search-console.js';
-import { looker, rankHistory } from './enrichment.js';
-import { historyPanel } from './history-metrics.js';
-import { api, affectedReach, classificationLabels, counted, destinationCounts, statusClasses, indexabilityNames, sharedDestination, sharedTarget, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, icon, issueAction, issueAdvice, pageHeader, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
-import { fixValidationAction, renderFixValidation } from './validation.js';
-import { extractionEvidence } from './extraction-results.js';
+import { api, affectedReach, classificationLabels, counted, destinationCounts, statusClasses, indexabilityNames, sharedTarget, conservativeScoreBounds, el, emptyState, formatDate, getInfo, issueAction, issueAdvice, pageHeader, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld, urlDetailRoute } from './core.js';
+import Validation from '../studio/src/explorer/Validation.svelte';
 
 const reasons = {
   'needs-browser': t('Browser rendering required'),
@@ -65,33 +61,10 @@ const architectureIssues = {
 };
 const priorityLabels = { high: t('Higher priority'), low: t('Lower priority') };
 const countFormat = new Intl.NumberFormat(language);
-function statusChip(status) {
-  return el('span', { class: 'report-chip', 'data-tone': status }, t(statusLabels[status]) ?? status ?? '—');
-}
-
-function address(value) {
-  const url = safeAddress(value);
-  return url ? el('a', { href: url, dir: 'ltr', rel: 'noopener noreferrer', target: '_blank' }, value)
-    : el('span', {}, value || '—');
-}
-
-function descriptionList(values, className) {
-  const list = el('dl', { class: className });
-  for (const [label, value] of values) {
-    if (value == null || value === '') continue;
-    list.append(el('div', {}, el('dt', {}, label), el('dd', {}, value)));
-  }
-  return list;
-}
-
 function sectionHeading(title, caption) {
   const wrapper = el('header', { class: 'report-section-heading' }, el('h2', { tabindex: '-1' }, title));
   if (caption) wrapper.append(el('p', {}, caption));
   return wrapper;
-}
-
-function disclosure(title, ...content) {
-  return el('details', { class: 'report-disclosure' }, el('summary', {}, title), ...content);
 }
 
 function showError(container, message) {
@@ -124,125 +97,6 @@ function rerunLink({ base, result, audit, retained }) {
   return '/run?' + query;
 }
 
-function brandingDialog(context, restoreFocus) {
-  const narrative = narrativeEditor(() => context.citations());
-  const agency = el('input', { id: 'pdf-agency', type: 'text', maxlength: 100 });
-  const client = el('input', { id: 'pdf-client', type: 'text', maxlength: 100 });
-  const logo = el('input', { id: 'pdf-logo', type: 'file', accept: 'image/png,.png', 'aria-describedby': 'pdf-logo-hint' });
-  const feedback = el('p', { class: 'report-feedback', role: 'status' });
-  const download = el('button', { type: 'submit', class: 'button primary' });
-  const heading = el('h2', { id: 'report-branding-title' });
-  const legend = el('legend');
-  let format;
-  const close = button(t('Cancel'), () => dialog.close());
-  const whiteLabel = el('input', { type: 'checkbox' });
-  const sections = [['findings', t('Prioritized findings')], ['categories', t('Category scores and coverage')],
-    ['advisory', 'E-E-A-T and GEO evidence']].map(([value, name]) =>
-    el('label', {}, el('input', { type: 'checkbox', name: 'sections', value, checked: true }), name));
-  const preview = el('button', { type: 'submit' }, t('Preview PDF'));
-  const openPreview = el('a', { target: '_blank', rel: 'noopener', hidden: true }, t('Open PDF preview'));
-  function clearPreview() {
-    if (openPreview.href) URL.revokeObjectURL(openPreview.href);
-    openPreview.removeAttribute('href');
-    openPreview.hidden = true;
-    feedback.textContent = '';
-  }
-  const field = (label, input) => el('div', { class: 'field' }, el('label', { for: input.id }, label), input);
-  const form = el('form', { class: 'report-branding-form' },
-    field(t('Agency name'), agency), field(t('Client name'), client), field(t('Agency logo'), logo),
-    el('p', { id: 'pdf-logo-hint', class: 'muted' }, t('PNG, up to 256 KB. Branding applies to this download.')),
-    el('label', { class: 'pdf-choice' }, whiteLabel, t('White label · Remove Sonjoo branding')),
-    el('fieldset', { class: 'pdf-sections' }, legend, sections,
-      [['coverage', t('Rule coverage')], ['outcomes', t('Check outcomes')]].map(([key, title]) =>
-        el('div', { class: 'pdf-distribution' }, el('span', {}, title),
-          ['Chart', 'Table'].map(part => el('label', {}, el('input', {
-            type: 'checkbox', name: 'sections', value: key + part, 'aria-label': title + ' ' + t(part),
-          }), t(part))))),
-      el('p', { class: 'muted' }, t('Summary, scope and score limits are always included. Sections without data are omitted.'))),
-    narrative.element, feedback, openPreview, el('div', { class: 'row' }, download, preview, close));
-  const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },
-    heading, form);
-  form.addEventListener('input', clearPreview);
-  dialog.addEventListener('close', () => { clearPreview(); restoreFocus.focus(); });
-  dialog.addEventListener('cancel', (event) => { if (download.disabled) event.preventDefault(); });
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const selected = new FormData(form).getAll('sections');
-    if (!selected.length) {
-      feedback.textContent = 'Choose at least one report section.';
-      sections[0].querySelector('input').focus();
-      return;
-    }
-    if (!narrative.check()) {
-      narrative.element.open = true;
-      narrative.draft.focus();
-      return;
-    }
-    const file = logo.files[0];
-    if (file?.size > 256 * 1024) {
-      feedback.textContent = 'Choose a PNG logo no larger than 256 KB.';
-      logo.focus();
-      return;
-    }
-    download.disabled = preview.disabled = close.disabled = true;
-    const body = { agency: agency.value, client: client.value, whiteLabel: whiteLabel.checked, sections: selected };
-    if (narrative.draft.value.trim()) body.narrative = narrative.draft.value;
-    for (const input of form.querySelectorAll('input, textarea, select')) input.disabled = true;
-    const html = format === 'client-html';
-    const failure = html ? t('Could not generate the HTML. Try again.') : t('Could not generate the PDF. Try again.');
-    feedback.textContent = html ? t('Preparing HTML…') : t('Preparing PDF…');
-    try {
-      if (file) {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let binary = '';
-        for (const byte of bytes) binary += String.fromCharCode(byte);
-        body.logo = btoa(binary);
-      }
-      const response = await fetch(`${context.base}/export?format=${format}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      });
-      if (!response.ok) {
-        const error = await response.json().catch(() => null);
-        throw new Error(error?.error?.message ?? failure);
-      }
-      const url = URL.createObjectURL(await response.blob());
-      if (event.submitter === preview) {
-        clearPreview();
-        openPreview.href = url;
-        openPreview.hidden = false;
-        feedback.textContent = t('Preview ready. Opens in a new tab.');
-        return;
-      }
-      const filename = response.headers.get('Content-Disposition')?.match(/filename="([a-z0-9.-]+)"/i)?.[1];
-      const attachment = el('a', { href: url, download: filename ?? (html ? 'seo-report-client.html' : 'seo-report.pdf') });
-      form.append(attachment);
-      attachment.click();
-      attachment.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      form.reset();
-      feedback.textContent = '';
-      dialog.close();
-    } catch (error) {
-      feedback.textContent = error.message || failure;
-    } finally {
-      for (const input of form.querySelectorAll('input, textarea, select')) input.disabled = false;
-      download.disabled = preview.disabled = close.disabled = false;
-      if (!openPreview.hidden && event.submitter === preview) openPreview.focus();
-    }
-  });
-  function open(type) {
-    format = type;
-    const html = type === 'client-html';
-    heading.textContent = html ? t('Brand the HTML report') : t('Brand the PDF report');
-    legend.textContent = html ? t('Include in the HTML') : t('Include in the PDF');
-    download.textContent = html ? t('Download HTML') : t('Download PDF');
-    preview.hidden = html;
-    narrative.refresh();
-    dialog.showModal();
-  }
-  return { dialog, open };
-}
-
 // Transfer only filters, never page offsets, selected URLs or audit IDs from the old result.
 function switchedFilters(section) {
   const state = history.state;
@@ -271,174 +125,20 @@ function restoreSwitchedFilters(site) {
   } catch { /* Private browsing can disable tab storage. */ }
 }
 
-function scheduleControl(context) {
-  const cadence = el('select', { name: 'intervalHours', id: 'report-schedule-interval' },
-    el('option', { value: '24' }, t('Daily')), el('option', { value: '168' }, t('Weekly')));
-  const status = el('p', { role: 'status', class: 'report-inline-status' });
-  const create = button('Create schedule', async () => {
-    const intervalHours = Number(cadence.value);
-    create.disabled = true;
-    cadence.disabled = true;
-    status.textContent = 'Creating schedule…';
-    try {
-      await api('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ auditId: context.id, intervalHours }) });
-      create.textContent = 'Scheduled';
-      status.textContent = intervalHours === 24 ? 'The first crawl is scheduled for tomorrow.'
-        : 'The first crawl is scheduled for one week from now.';
-    } catch (error) {
-      status.textContent = error.message;
-      create.disabled = false;
-      cadence.disabled = false;
-      create.focus();
-    }
-  }, 'button primary');
-  const schedule = disclosure(t('Schedule this crawl'),
-    el('p', {}, 'The schedule follows an available linked-page default or starts with settings from this audit. Keep Sonjoo open at the scheduled time.'),
-    el('div', { class: 'report-schedule-controls' },
-      el('label', { class: 'field', for: 'report-schedule-interval' }, el('span', {}, 'Repeat'), cadence),
-      create, link('/schedules', t('Manage schedules'))), status, looker(context.id));
-  schedule.id = 'report-schedule';
-  return schedule;
-}
-
-function coverageBlock(context) {
-  const { result } = context;
-  const coverage = result.ruleCoverage;
-  if (!coverage) return null;
-  const entries = [
-    [t('Scored'), coverage.measuredResults, 'measured'],
-    [t('Advisory'), coverage.advisoryResults, 'advisory'],
-    [t('Diagnostic'), coverage.diagnosticResults, 'advisory'],
-    [t('Not measured'), coverage.notMeasuredResults, 'unmeasured'],
-    [t('Not applicable'), coverage.notApplicableResults, 'unmeasured'],
-    [t('Unknown applicability'), coverage.unknownApplicabilityResults, 'unmeasured'],
-  ].filter(([, count]) => Number.isFinite(count));
-  const total = entries.reduce((sum, [, count]) => sum + count, 0);
-  const description = el('dl', { class: 'report-coverage-legend' });
-  for (const [label, value, tone] of entries) {
-    const bar = el('span', { 'data-tone': tone });
-    bar.style.width = (total ? 100 * value / total : 0) + '%';
-    description.append(el('div', {}, el('dt', {}, label), el('dd', {},
-      el('span', { class: 'bucket-track', 'aria-hidden': 'true' }, bar), el('strong', {}, value.toLocaleString()))));
-  }
-  const metadata = descriptionList([['Rules in catalog', coverage.catalogSize], ['Rules selected', coverage.selectedRules]],
-    'report-small-facts');
-  const explanation = el('div', {},
-    el('p', { class: 'muted' }, 'Totals count individual rule results from each checked page.'), metadata);
-  if (coverage.inferred) explanation.append(el('p', { class: 'muted' }, 'Rule selection is inferred from saved results.'));
-  const reasonList = el('ul', { class: 'report-line-list' });
-  for (const [id, count] of Object.entries(coverage.unmeasuredReasons ?? {})) {
-    reasonList.append(el('li', {}, el('span', {}, reasons[id] ?? id.replaceAll('-', ' ')), el('strong', {}, count)));
-  }
-  if (reasonList.childElementCount) explanation.append(reasonList);
-  return el('section', { class: 'report-summary-block' }, el('h3', {}, t('Rule coverage')),
-    el('p', { class: 'muted' }, counted(total, 'page result')), description, disclosure(t('Coverage details'), explanation));
-}
-
 function recordedOutcomeCount(result, role, status) {
   const categories = (result.categoryResults ?? []).filter((category) => category.outcomes);
   if (!categories.length) return null;
   return categories.reduce((total, category) => total + (category.outcomes[role]?.[status] ?? 0), 0);
 }
 
-function capBlock({ result }) {
-  const cap = result.scoreCap ?? result.extras?.scoreCap;
-  const waived = result.waivedCaps ?? result.extras?.waivedCaps;
-  if (!cap?.caps?.length && !waived?.length) return null;
-  const block = el('section', { class: 'report-summary-block report-score-note' }, el('h3', {}, 'Foundational score limits'));
-  if (cap?.caps?.length) {
-    const list = el('ul', {});
-    for (const entry of cap.caps) {
-      const ceiling = Number.isFinite(entry.ceiling) ? `Ceiling of ${entry.ceiling}/100` : 'Eligibility blocker';
-      list.append(el('li', {}, el('strong', {}, ceiling), entry.reason ? ' · ' + entry.reason : ''));
-    }
-    block.append(list);
-  }
-  if (waived?.length) {
-    const list = el('ul', {});
-    for (const entry of waived) {
-      const label = typeof entry === 'string' ? entry : entry.reason ?? entry.id;
-      if (label) list.append(el('li', {}, label));
-    }
-    if (list.childElementCount) block.append(disclosure('Waived penalties', list));
-  }
-  return block;
-}
-
-function answerBlock(aeo) {
-  if (!aeo?.state) return null;
-  const status = ({ 'answer-found': 'Answer passage found', inconclusive: 'Inconclusive', unavailable: t('Unavailable') })[aeo.state];
-  const section = el('section', { class: 'report-summary-block report-answer' }, el('h3', {}, 'Local answer check (AEO)'),
-    descriptionList([[t('Question'), aeo.question], [t('Result'), status],
-      [t('Page'), aeo.evidenceUrl || aeo.pageUrl ? address(aeo.evidenceUrl || aeo.pageUrl) : null]], 'report-small-facts'));
-  if (aeo.passage) section.append(el('blockquote', {}, aeo.passage));
-  if (aeo.reason) section.append(el('p', {}, aeo.reason));
-  if (aeo.missing?.length) section.append(el('p', { class: 'muted' }, 'Missing terms · ' + aeo.missing.join(', ')));
-  if (aeo.sources?.length) {
-    const list = el('ul', {});
-    for (const source of aeo.sources) list.append(el('li', {}, source.label ? source.label + ' · ' : '', address(source.url)));
-    section.append(el('h4', {}, 'Sources in the passage'), list);
-  }
-  if (aeo.method) section.append(el('p', { class: 'muted' }, aeo.method));
-  return section;
-}
-
-function offerSupport(pages, priorities) {
-  const key = 'sonjoo-donation-prompt';
-  const cooldown = 30 * 24 * 60 * 60 * 1000;
-  try {
-    const next = localStorage.getItem(key);
-    if (next === 'never' || Number(next) > Date.now()) return;
-    localStorage.setItem(key, String(Date.now() + cooldown));
-  } catch {
-    return;
-  }
-
-  function dismiss() {
-    prompt.remove();
-    priorities.querySelector('h3').focus();
-  }
-
-  function optOut() {
-    try {
-      localStorage.setItem(key, 'never');
-    } catch {
-      if (!prompt.querySelector('[role="alert"]')) {
-        showError(prompt, 'Could not save this preference. Choose “Maybe later” to dismiss this message.');
-      }
-      return;
-    }
-    dismiss();
-  }
-
-  const prompt = el('aside', { class: 'report-support', 'aria-labelledby': 'support-title' },
-    el('div', {},
-      el('h2', { id: 'support-title' }, `You just audited ${counted(pages, 'page')} for free!`),
-      el('p', {}, 'Professional SEO crawlers can cost over $200 a year. Help keep Sonjoo free and open source.'),
-      el('p', {}, 'Join other supporters and ', el('strong', {}, 'donate $1 today'), ' from your wallet.')),
-    el('div', { class: 'support-actions' },
-      link('/donate', [icon('heart', 18), t('Donate to Sonjoo')], 'button primary'),
-      el('div', {}, button('Maybe later', dismiss), button('Don’t show again', optOut))));
-  priorities.after(prompt);
-}
-
-function inventoryBreakdown(coverage, key, title, labels) {
+function inventoryBreakdown(coverage, key, labels) {
   const values = coverage?.[key];
   if (!values || Object.entries(values).some(([id, count]) =>
     !Object.hasOwn(labels, id) || !Number.isSafeInteger(count) || count < 0)) return null;
   const buckets = Object.entries(labels).filter(([id]) => values[id] > 0);
   if (!buckets.length) return null;
   const total = buckets.reduce((sum, [id]) => sum + values[id], 0);
-  const links = buckets.map(([id, label]) => {
-    const bar = el('span', { class: 'bucket-line', 'data-value': id });
-    bar.style.width = (100 * values[id] / total) + '%';
-    return link('#crawl-explorer?' + new URLSearchParams({ [key]: id }),
-      [el('span', {}, label), el('span', { class: 'bucket-track', 'aria-hidden': 'true' }, bar),
-        el('strong', {}, values[id].toLocaleString()), icon('chevron', 14)], 'inventory-bucket');
-  });
-  return el('section', { class: 'report-summary-block' }, el('h3', {}, title),
-    el('p', { class: 'muted' }, counted(total, 'inventory URL'), key === 'statusClass' && ' · ' + t('Initial response')), links);
+  return { key, values, buckets, total };
 }
 
 // The chart and All checks use the same rule outcomes. Page-level occurrences
@@ -454,28 +154,12 @@ function categoryIssues(entries) {
   const rows = [...groups.values()].sort((a, b) => total(b) - total(a) || b.fail - a.fail);
   if (!rows.length) return null;
   const scale = total(rows[0]);
-  const chart = el('section', { class: 'report-category-chart' },
-    el('h3', {}, t('Rules by category')),
-    el('div', { class: 'category-key' },
-      el('span', {}, rows.length > 5 ? t('Top 5 of {count} with issues', { count: countFormat.format(rows.length) }) : t('Categories with issues')),
-      el('span', {}, t('Failed')), el('span', {}, t('Warnings'))));
-  for (const { id, name, fail, warn } of rows.slice(0, 5)) {
-    const bar = el('span', { class: 'category-distribution', 'aria-hidden': 'true' });
-    for (const [status, value] of [['fail', fail], ['warn', warn]]) {
-      const part = el('span', { 'data-tone': status });
-      part.style.width = (100 * value / scale) + '%';
-      bar.append(part);
-    }
-    const href = '#report-findings?' + new URLSearchParams({ status: 'issues', category: id });
-    chart.append(el('a', { href }, el('span', {}, name), bar,
-      el('strong', {}, fail, el('span', { class: 'sr-only' }, t(' failed'))),
-      el('strong', {}, warn, el('span', { class: 'sr-only' }, t(warn === 1 ? ' warning' : ' warnings')))));
-  }
-  return chart;
+  const caption = rows.length > 5
+    ? t('Top 5 of {count} with issues', { count: countFormat.format(rows.length) }) : t('Categories with issues');
+  return { scale, caption, rows: rows.slice(0, 5) };
 }
 
 function reportPriorities(entries, fixes) {
-  const block = el('section', { class: 'report-summary-block report-triage' });
   const first = fixes.slice(0, 5);
   const rows = first.map(fix => ({
     symbol: fix.ruleId.startsWith('links-') ? 'link' : fix.ruleId.startsWith('core-') ? 'reports'
@@ -486,15 +170,11 @@ function reportPriorities(entries, fixes) {
     distribution: needsReview(fix) ? null : severityBreakdown(entries.find(entry => entry.id === fix.ruleId)?.row ?? {}, fix),
     reach: affectedReach(fix),
   }));
-  mount(Priorities, { target: block, props: {
-    heading: first.some(needsReview) ? t('Start here') : t('Start with these fixes'), rows,
-  } });
-  return block;
+  return { heading: first.some(needsReview) ? t('Start here') : t('Start with these fixes'), rows };
 }
 
 // Search only evidence loaded for this audit. No provider, network request or saved prompt.
 function askReport(entries, fixes) {
-  const target = el('section', { class: 'report-ask' });
   function preview(results, total, href) {
     if (total > results.length) results.push({
       title: t('First {count} of {total}', { count: countFormat.format(results.length), total: countFormat.format(total) }),
@@ -519,83 +199,7 @@ function askReport(entries, fixes) {
       detail: [t(statusLabels[entry.status]), findingMessage(entry.row) || reasons[entry.row.reason]].filter(Boolean).join(' · '),
     })), rows.length, missing ? '#report-findings?status=not-measured' : '#report-findings');
   }
-  mount(Ask, { target, props: { answer } });
-  return target;
-}
-
-function summaryLayout(host, widgets, ask) {
-  const key = 'sonjoo.summary.layout';
-  const defaults = Object.keys(widgets);
-  let order = defaults.slice();
-  const hidden = new Set();
-  try {
-    const saved = JSON.parse(localStorage.getItem(key));
-    if (Array.isArray(saved?.order) && Array.isArray(saved.hidden)) {
-      order = [...new Set([...saved.order.filter(id => defaults.includes(id)), ...defaults])];
-      for (const id of saved.hidden) if (defaults.includes(id)) hidden.add(id);
-    }
-  } catch { /* The standard layout also works without storage. */ }
-
-  const layout = el('div', { class: 'summary-layout' });
-  const list = el('ol', { class: 'summary-options' });
-  const status = el('p', { class: 'muted', role: 'status' });
-  const reset = button(t('Reset layout'), () => {
-    order = defaults.slice();
-    hidden.clear();
-    render(t('Default layout restored.'), true);
-  });
-  const editor = disclosure(t('Customize summary'),
-    el('p', { class: 'muted' }, t('Show or move sections across reports in this browser. Exports stay the same.')),
-    list, el('div', { class: 'row' }, reset, status));
-  host.append(el('h2', { tabindex: '-1', class: 'sr-only' }, t('Summary')), editor, layout);
-
-  function render(message, restore = false) {
-    const support = layout.querySelector('.report-support');
-    list.replaceChildren();
-    layout.replaceChildren();
-    for (const [index, id] of order.entries()) {
-      const [label, node] = widgets[id];
-      const show = el('input', { type: 'checkbox', checked: !hidden.has(id), 'aria-label': t('Show {label}', { label }) });
-      show.onchange = () => {
-        if (show.checked) hidden.delete(id);
-        else hidden.add(id);
-        render(t(show.checked ? '{label} added.' : '{label} hidden.', { label }));
-        list.children[index].querySelector('input').focus();
-      };
-      const move = (delta, name) => {
-        const target = index + delta;
-        const control = button(t(name), () => {
-          order.splice(target, 0, ...order.splice(index, 1));
-          render(t('{label} moved to position {position}.', { label, position: target + 1 }));
-          const row = list.children[target];
-          const next = row.querySelectorAll('button')[delta < 0 ? 0 : 1];
-          (next.disabled ? row.querySelector('button:enabled') : next).focus();
-        });
-        control.setAttribute('aria-label', t(delta < 0 ? 'Move {label} up' : 'Move {label} down', { label }));
-        control.disabled = target < 0 || target >= order.length;
-        return control;
-      };
-      list.append(el('li', {}, el('label', {}, show, el('span', {}, label,
-        !node && el('small', { class: 'muted' }, t('Unavailable in this audit')))), move(-1, 'Up'), move(1, 'Down')));
-      if (!node || hidden.has(id)) continue;
-      node.dataset.widget = id;
-      layout.append(node);
-      if (id === 'repairs') {
-        if (support) layout.append(support);
-        layout.append(ask);
-      }
-    }
-    if (hidden.has('repairs')) layout.append(ask);
-    if (hidden.has('coverage') && widgets.coverage[1]) layout.append(disclosure(t('Review rule coverage'), widgets.coverage[1]));
-    if (!message) return;
-    status.textContent = message;
-    try {
-      if (restore) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify({ order, hidden: [...hidden] }));
-    } catch { status.textContent = t('Layout changed for this page only. Browser storage unavailable.'); }
-  }
-  render();
-  return layout;
+  return answer;
 }
 
 function reportSummary(host, context, entries, fixes) {
@@ -611,7 +215,6 @@ function reportSummary(host, context, entries, fixes) {
   const measured = !withheld && !provisional && !bounds && Number.isFinite(score);
   const lowerScore = insufficient ? null : bounds?.lower;
   const status = result.completionState === 'completed-with-gaps' ? t('Completed with gaps') : null;
-  const overview = el('section', { class: 'report-snapshot' });
   const failures = recordedOutcomeCount(result, 'measured', 'fail');
   const warnings = recordedOutcomeCount(result, 'measured', 'warn');
   const attempted = result.coverage?.attempted;
@@ -624,66 +227,39 @@ function reportSummary(host, context, entries, fixes) {
     metrics.push({ name, value: count(outcome), href: '#report-findings?status=' + outcome,
       detail: scored != null ? t('Page results · {scored} scored · {diagnostic} diagnostic', { scored, diagnostic }) : null });
   }
-  mount(Overview, { target: overview, props: {
-    score: measured ? score : lowerScore ?? null, minimum: lowerScore != null, insufficient, metrics,
-  } });
-  if (lowerScore != null && bounds.lower !== bounds.upper) {
-    const details = disclosure(t('Score details'),
-      el('strong', {}, t('Estimated range'), ' ', el('bdi', { dir: 'ltr' }, `${bounds.lower}–${bounds.upper} / 100`), '.'),
-      el('p', { class: 'muted' }, t('The summary shows the minimum score supported by this audit. Missing measurements may raise it.')));
-    const links = el('div', { class: 'row' });
-    for (const status of ['not-measured', 'unknown-applicability']) {
-      const total = count(status);
-      if (total) links.append(link('#report-findings?status=' + status, t(statusLabels[status]) + ' (' + total + ')'));
-    }
-    if (links.childElementCount) details.append(links);
-    overview.append(details);
-  }
-  const mobile = result.coverage?.mobile;
-  if (mobile?.enabled) {
-    overview.append(el('p', { class: 'report-snapshot-note' },
-      t('Mobile: {eligible} eligible pages · {attempted} attempts · {usable} usable · {failed} failed · {skipped} skipped', mobile),
-      mobile.skipped > 0 && ' ' + t('(limit: {budget}, deadline: {deadline}, unavailable: {unavailable})', mobile.skippedByReason)));
-  }
+  const overview = { score: measured ? score : lowerScore ?? null, minimum: lowerScore != null, insufficient, metrics };
   const browser = result.coverage?.browser;
-  if (browser?.notice) {
-    overview.append(el('p', { class: 'report-snapshot-note' }, browser.notice,
-      browser.state === 'partial' && ' ',
-      browser.state === 'partial' && link('#report-findings', t('Review all checks'))));
-  }
-  if (status) {
-    const gap = result.coverage?.failed ?? result.coverage?.notFetched;
-    overview.append(el('p', { class: 'report-snapshot-note' },
-      Number.isFinite(attempted) && Number.isFinite(pages) ? `${pages} of ${attempted} attempted pages were checked.`
-        : Number.isFinite(gap) ? `${gap} pages could not be checked.` : status));
-  }
-
-  const priorities = reportPriorities(entries, fixes);
   const inventory = context.architectureAvailable && result.extras.crawlIndex.coverage;
-  const http = inventoryBreakdown(inventory, 'statusClass', t('HTTP status'), statusClasses);
-  if (http && inventory.statusClass.none) {
-    const broken = entries.find(entry => entry.id === 'links-broken-internal' && entry.status === 'fail');
-    http.append(el('p', { class: 'muted' }, t('A link check can record a response even if the page itself was not crawled.'),
-      broken && ' ', broken && link(findingHash(broken.id), t('Review broken links'))));
-  }
-  const severity = el('div', { class: 'report-summary-column' }, categoryIssues(entries));
-  if (entries.some(entry => entry.classification)) {
-    const classes = Object.entries(classificationLabels).map(([value, name]) => {
-      const count = entries.filter(entry => entry.classification === value).length;
-      return [name, count ? el('a', { href: '#report-findings?classification=' + value,
-        'aria-label': name + ' · ' + countFormat.format(count) }, countFormat.format(count)) : 0];
-    });
-    severity.append(el('section', { class: 'report-summary-block' }, el('h3', {}, t('Checks by classification')),
-      descriptionList(classes, 'report-small-facts')));
-  }
-  const coverage = el('div', { class: 'report-summary-column' }, coverageBlock(context));
-  if (failures != null && warnings != null) {
-    const breakdown = (role) => `${counted(recordedOutcomeCount(result, role, 'fail'), 'failure')} · ${counted(recordedOutcomeCount(result, role, 'warn'), 'warning')}`;
-    severity.append(el('section', { class: 'report-summary-block' }, el('h3', {}, t('Recorded outcomes')),
-      (result.run?.scoringVersion ?? result.scoringVersion) >= 11
-        ? el('p', { class: 'muted' }, t('These counts show finding severity. Scoring uses the evidence verified for each criterion.')) : null,
-      descriptionList([[t('Scored checks'), breakdown('measured')], [t('Diagnostic checks'), breakdown('diagnostic')]], 'report-small-facts')));
-  }
+  const broken = entries.some(entry => entry.id === 'links-broken-internal' && entry.status === 'fail');
+  const issues = categoryIssues(entries);
+  const classes = entries.some(entry => entry.classification) ? Object.entries(classificationLabels).map(([value, name]) => {
+    const count = entries.filter(entry => entry.classification === value).length;
+    const label = countFormat.format(count);
+    return [name, label, count ? { href: '#report-findings?classification=' + value, label: name + ' · ' + label } : null];
+  }) : null;
+  const breakdown = role => [counted(recordedOutcomeCount(result, role, 'fail'), 'failure'),
+    counted(recordedOutcomeCount(result, role, 'warn'), 'warning')].join(' · ');
+  const outcomes = failures == null || warnings == null ? null
+    : [[t('Scored checks'), breakdown('measured')], [t('Diagnostic checks'), breakdown('diagnostic')]];
+  const explain = (result.run?.scoringVersion ?? result.scoringVersion) >= 11;
+  const focus = (result.reportSummary?.focusAreas ?? []).map((area) => {
+    const name = t(area.name);
+    if (Number.isFinite(area.score)) {
+      const label = area.state === 'incomplete' ? ' (provisional)' : '';
+      return [name, `${area.score}/100${label}`];
+    }
+    if (area.state === 'not-selected') return [name, t('Not selected')];
+    if (area.state === 'not-applicable') return [name, t('Not applicable')];
+    if (area.state !== 'evidence-only') return [name, t('Not measured')];
+    const finding = entries.find((entry) => entry.categoryId === area.categoryId);
+    return [name, t('Evidence only'), finding && {
+      href: findingHash(finding.id), label: `Evidence only. Review ${area.name} findings`,
+    }];
+  });
+  const severity = issues || classes || outcomes || focus.length
+    ? { categories: issues, classes, outcomes, explain, focus } : null;
+
+  let scoreCoverage;
   if (reliability?.state) {
     const qualifier = {
       incomplete: withheld ? t('The available evidence cannot support an overall headline score.')
@@ -695,11 +271,9 @@ function reportSummary(host, context, entries, fixes) {
     const categoryCoverage = (result.categoryResults ?? []).filter(({ scoreCoverage }) => Number.isFinite(scoreCoverage?.categoryWeight))
       .map(({ categoryName, categoryId, scoreCoverage }) =>
         [categoryName ?? context.categoryNames.get(categoryId) ?? categoryId, `Weight ${scoreCoverage.categoryWeight} · measured ${scoreCoverage.measuredWeight} of ${scoreCoverage.applicableWeight} applicable criterion weight (${scoreCoverage.nominalWeight} nominal)`]);
-    coverage.append(el('section', { class: 'report-summary-block' }, el('h3', {}, t('Score coverage')),
-      qualifier ? el('p', { class: 'muted' }, qualifier) : null,
-      reliability.crawlScopeLimited === true
-        ? el('p', { class: 'muted' }, 'Coverage is limited to the recorded crawl.') : null,
-      descriptionList([
+    scoreCoverage = {
+      qualifier, limited: reliability.crawlScopeLimited === true, categories: categoryCoverage,
+      facts: [
         [t('Pages measured for scoring'), reliability.measuredPages],
         [t('Pages with verified eligibility blockers'), reliability.blockedPages],
         [t('Pages missing required measurements'), reliability.unmeasuredPages],
@@ -709,36 +283,20 @@ function reportSummary(host, context, entries, fixes) {
         [t('Applicable category weight'), reliability.applicableCategoryWeight],
         [t('Nominal category weight'), reliability.nominalCategoryWeight],
         [t('Provisional measured subset'), provisional && Number.isFinite(score) ? `${score} / 100` : null],
-      ], 'report-small-facts'),
-      categoryCoverage.length ? disclosure(t('Coverage by category'), descriptionList(categoryCoverage, 'report-small-facts')) : null));
+      ],
+    };
   }
-  const focusAreas = result.reportSummary?.focusAreas ?? [];
-  if (focusAreas.length) {
-    const focus = focusAreas.map((area) => {
-      const name = t(area.name);
-      if (Number.isFinite(area.score)) {
-        const label = area.state === 'incomplete' ? ' (provisional)' : '';
-        return [name, `${area.score}/100${label}`];
-      }
-      if (area.state === 'not-selected') return [name, t('Not selected')];
-      if (area.state === 'not-applicable') return [name, t('Not applicable')];
-      if (area.state !== 'evidence-only') return [name, t('Not measured')];
-      const finding = entries.find((entry) => entry.categoryId === area.categoryId);
-      return [name, finding
-        ? el('a', { href: findingHash(finding.id), 'aria-label': `Evidence only. Review ${area.name} findings` }, 'Evidence only')
-        : 'Evidence only'];
-    });
-    severity.append(el('section', { class: 'report-summary-block' }, el('h3', {}, t('Focus areas')),
-      descriptionList(focus, 'report-small-facts')));
-  }
-  const cap = capBlock(context);
-  if (cap) coverage.append(cap);
+  const caps = (result.scoreCap ?? result.extras?.scoreCap)?.caps ?? [];
+  const waived = (result.waivedCaps ?? result.extras?.waivedCaps ?? [])
+    .map(entry => typeof entry === 'string' ? entry : entry.reason ?? entry.id).filter(Boolean);
+  const coverage = result.ruleCoverage || scoreCoverage || caps.length || waived.length
+    ? { coverage: result.ruleCoverage, score: scoreCoverage, caps, waived, reasons } : null;
 
   const scope = result.extras?.crawlIndex?.scope?.mode;
   const run = { ...audit?.run, ...result.run };
   const rendering = run.renderingProfile;
   const categories = (run.categories ?? []).map((id) => context.categoryNames.get(id) ?? id).join(', ');
-  const setup = descriptionList([
+  const setup = [
     [t('Scope'), scope === 'sitemap' ? t('XML sitemap') : scope === 'list' ? t('URL list') : typeof run.crawl === 'boolean' ? run.crawl ? t('Linked pages') : t('Single page') : null],
     [t('Crawl profile'), run.siteProfile?.name],
     [t('Page limit'), run.crawl ? run.maxPages : null], [t('Request timeout'), run.timeout ? `${run.timeout} ms` : null],
@@ -760,42 +318,12 @@ function reportSummary(host, context, entries, fixes) {
     [t('Mobile attempts'), run.mobile && run.crawl ? (run.mobileBudget === 'all' ? t('All eligible pages') : run.mobileBudget ?? 25) : null],
     [t('Mobile parity'), run.mobile ? t('Enabled') : null], ['Interaction simulation', run.simulateInteraction ? t('Enabled') : null],
     ['Staging mode', run.staging ? t('Enabled') : null], ['Categories', categories],
-  ], 'report-small-facts');
-  const layout = summaryLayout(host, {
-    score: [t('Score and totals'), overview],
-    repairs: [t('Repair priorities'), priorities],
-    http: [t('HTTP status'), http],
-    indexability: [t('Indexability'), inventoryBreakdown(inventory, 'indexability', t('Indexability'), indexabilityNames)],
-    severity: [t('Issue severity and focus areas'), severity.childElementCount ? severity : null],
-    coverage: [t('Rule coverage'), coverage.childElementCount ? coverage : null],
-  }, askReport(entries, fixes));
-  if (layout.contains(priorities) && context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
-      && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0) {
-    offerSupport(pages, priorities);
-  }
-  if (!context.retained) {
-    const history = historyPanel(context);
-    history.classList.add('report-disclosure');
-    host.append(history);
-  }
-  if (!context.retained && safeAddress(result.url)) host.append(rankHistory(result.url));
-  if (setup.childElementCount) host.append(disclosure(t('Audit setup'), setup));
-  const simulation = result.extras?.crawl?.robotsSimulation;
-  if (simulation) {
-    const policy = (name, text, group) => el('section', {}, el('h4', {}, name + ' · group ' + (group ?? 'unknown')),
-      el('pre', {}, text ?? t('Unavailable')));
-    const decision = row => row ? row.state + (row.directive ? ' · ' + row.directive.name + ' ' + row.directive.value : '') : 'unknown';
-    host.append(disclosure('Local robots.txt simulation',
-      el('p', {}, simulation.discovered + ' discovered URLs · ' + (simulation.newlyAllowed ?? 'unknown') + ' newly allowed · ' +
-        (simulation.newlyBlocked ?? 'unknown') + ' newly blocked'),
-      policy(simulation.originalTruncated ? 'Original (truncated)' : t('Original'), simulation.original, simulation.originalMatchedGroup),
-      policy('Simulated', simulation.simulated, simulation.simulatedMatchedGroup),
-      el('ul', {}, ...simulation.examples.map(row => el('li', {}, row.url + ' · ' + decision(row.original) + ' → ' + decision(row.simulated))))));
-  }
+  ].filter(([, value]) => value != null && value !== '');
   const policy = run.effectiveConfig;
+  let settings;
   if (policy?.ci) {
     const rules = policy.rules ?? {};
-    const settings = descriptionList([
+    settings = [
       ['Include rules', rules.enable?.join(', ') || t('All')],
       ['Exclude rules', rules.disable?.join(', ') || 'None'],
       ['Minimum score', policy.ci.fail_under],
@@ -806,139 +334,24 @@ function reportSummary(host, context, entries, fixes) {
         classificationLabels[value.classification],
         value.fail_ci && 'Required in CI',
       ].filter(Boolean).join(' · ')]),
-    ], 'report-small-facts');
-    host.append(disclosure(t('Recorded rule and CI settings'), settings));
+    ];
   }
-  const membership = result.extras?.crawl?.sitemapAudit;
-  if (membership) {
-    const sitemap = result.coverage?.discovery?.sitemap;
-    const dirs = sitemap?.directories;
-    host.append(el('section', { class: 'report-example' }, el('h3', {}, 'Sitemap audit'),
-      dirs && disclosure('Declared sitemap directories',
-        el('p', {}, [dirs.distinct + ' distinct URLs', dirs.duplicates + ' duplicate entries', dirs.invalid + ' invalid',
-          'Showing ' + dirs.groups.length + ' of ' + dirs.total + ' directories. Crawl outcomes are separate.'].join(' · ')),
-        dirs.groups.map(group => disclosure(group.folder + ' · ' + group.distinct + t(' URLs'),
-          el('p', {}, 'Estimated type · ' + group.estimatedType + ' · Duplicate entries · ' + group.duplicates),
-          el('p', {}, group.members.length+' of '+group.distinct+' declared URLs'+(group.membersLimited?' · Limited sample':'')),
-          el('pre', {}, group.members.join('\n')),
-          el('button', { onclick: () => {
-            const link = el('a', { download: 'sitemap-directory.json', href: URL.createObjectURL(new Blob([JSON.stringify(group,null,2)], { type:'application/json' })) });
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-          } }, group.membersLimited ? 'Export group sample' : 'Export directory URLs')))),
-      el('p', {}, 'Only listed URLs were scheduled. Link reachability and orphan status were not assessed.'),
-      descriptionList([['Sitemap collection', sitemap?.complete ? t('Complete') : 'Incomplete'],
-        [t('Indexable'), membership.indexable], ['Missing (404 or 410)', membership.missing],
-        [t('Redirects'), membership.redirected], ['Non-indexable', membership.nonIndexable],
-        ['Unknown or unmeasured', membership.unknown], ['Out-of-scope entries', sitemap?.outOfScopeEntries]], 'report-small-facts'),
-      sitemap?.gaps?.length || sitemap?.issues?.length ? disclosure('Sitemap collection details',
-        el('pre', {}, JSON.stringify({ gaps: sitemap.gaps, issues: sitemap.issues }, null, 2))) : null));
-  }
-  const collection = result.extras?.crawl?.diagnostics;
-  if (collection) host.append(disclosure(t('Collection details'), collectionDetails(collection)));
-  const amp = result.extras?.ampValidation;
-  if (amp?.samples?.length) host.append(disclosure('Official AMP validation',
-    el('p', {}, `Showing ${amp.samples.length} of ${amp.total} observations. These diagnostics do not affect scoring.`),
-    amp.samples.map(item => disclosure(`${item.status} · ${item.url}`,
-      descriptionList([
-        [t('HTTP status'), item.httpStatus], ['Validator revision', item.validatorRevision],
-        ['Specification revision', item.specFileRevision], ['Total diagnostics', item.totalDiagnostics],
-      ], 'report-small-facts'),
-      (item.diagnostics ?? []).map(error => el('p', {},
-        `${error.severity} · ${error.code} · Line ${error.line}, column ${error.column} · ${error.message}`))))));
-  const pairs = result.extras?.slashVariants;
-  if (pairs) host.append(disclosure('Trailing slash comparisons', el('div', {},
-    pairs.length ? pairs.map(pair => disclosure(pair.withoutSlash.url + ' · ' + pair.state.replaceAll('-', ' '),
-      el('pre', {}, JSON.stringify(pair, null, 2)))) : 'No eligible paths were observed.')));
-  const skipped = result.extras?.linkExclusions;
-  if (skipped) host.append(disclosure('Links excluded by selector', el('div', {},
-    el('p', {}, `${skipped.occurrences} matching links. These exclusions do not indicate broken links. Showing up to 25 examples.`),
-    skipped.missingRenderedPages > 0 && el('p', {}, `Partial count. Rendered HTML was unavailable for ${skipped.missingRenderedPages} pages.`),
-    descriptionList(skipped.examples.map(item => [item.selector, `${item.source} · ${item.from} → ${item.target}`]), 'report-small-facts'))));
-  const robots = result.extras?.robotsDiagnostics;
-  if (result.extras?.missingRoutes?.length) host.append(disclosure('Missing-page probes',result.extras.missingRoutes.map(item =>
-    disclosure((item.prefix || 'Probe') + ' · ' + (item.assessment || item.state),el('pre',{},JSON.stringify(item,null,2))))));
-  const comparison = result.extras?.crawlerResponseComparison;
-  if (robots || comparison) {
-    const formatState = (state) => state?.replaceAll('-', ' ') ?? 'unavailable';
-    const diagnostics = el('div', {});
-    if (robots) {
-      diagnostics.append(el('h3', {}, 'Robots.txt permissions'));
-      if (robots.state !== 'observed') diagnostics.append(el('p', {}, 'Robots.txt policy could not be verified.'));
-      if (robots.state === 'observed') diagnostics.append(el('p', {}, 'These rules describe crawl permissions. They do not confirm a visit or indexing.'));
-      const decision = ({ state, matchedGroup, directive }) => [
-        formatState(state), matchedGroup ? 'group ' + matchedGroup : 'no matching group',
-        directive && 'line ' + directive.line + ' · ' + directive.name + ' ' + directive.value,
-      ].filter(Boolean).join(' · ');
-      const permissions = (robots.crawlerAccess ?? []).map(({ crawler, root, page, siteWideRestriction, recommendation }) => [
-        crawler,
-        el('div', {}, el('div', {}, 'Site root · ' + decision(root)),
-          el('div', {}, 'Audited URL · ' + decision(page)),
-          siteWideRestriction ? 'Site-wide block. ' : page.state === 'disallowed' ? 'Path blocked. ' : '',
-          recommendation),
-      ]);
-      const notes = (robots.notes ?? []).map((note) => [
-        `Line ${note.line} · ${note.directive}`, `${note.interpretation} ${note.recommendation}`,
-      ]);
-      diagnostics.append(descriptionList([...permissions, ...notes], 'report-small-facts'));
-    }
-    if (comparison) {
-      diagnostics.append(el('h3', {}, 'Simulated crawler responses'),
-        el('p', {}, 'These requests change the User-Agent header. They describe responses from this audit and do not verify how a real crawler fetched or indexed a page.'));
-      const response = (sample) => [
-        formatState(sample?.state), sample?.challengeEvidence, (sample?.hops ?? []).map(hop => [hop.status, hop.url, hop.location && '→ ' + hop.location, hop.observedAt].filter(Boolean).join(' ')).join(' · '),
-        sample?.bodyState === 'unavailable' && 'response body unavailable',
-      ].filter(Boolean).join(' · ');
-      if (comparison.skippedReason) diagnostics.append(el('p', {}, `Some or all probes were skipped · ${formatState(comparison.skippedReason)}`));
-      for (const sample of comparison.pages ?? []) {
-        diagnostics.append(el('h4', {}, sample.url));
-        if (sample.state !== 'complete') {
-          diagnostics.append(el('p', {}, formatState(sample.state)));
-        }
-        if (!sample.browser) continue;
-        diagnostics.append(descriptionList([
-          ['Browser User-Agent', response(sample.browser)],
-          ...sample.crawlers.map(({ crawler, userAgentMode, robots, observed, indexComparison, challengeScope, differentHttpPath, contentState, primaryTextChanges, recommendation }) => [
-            userAgentMode === 'product-token-simulation' ? `${crawler} (product token)` : crawler,
-            [`Robots policy: ${formatState(robots.state)}`, response(observed),
-              indexComparison && 'Simulated indexing · ' + indexComparison,
-              indexComparison && 'Visitor · ' + (sample.browser.indexDeclarations ? sample.browser.indexDeclarations.join(', ') || 'None recorded' : 'Unavailable or incomplete'),
-              indexComparison && 'Crawler · ' + (observed.indexDeclarations ? observed.indexDeclarations.join(', ') || 'None recorded' : 'Unavailable or incomplete'),
-              challengeScope && 'Likely challenge · ' + formatState(challengeScope),
-              differentHttpPath && 'Observed HTTP path differs',
-              (primaryTextChanges?.addedBlocks || primaryTextChanges?.removedBlocks)
-                && `${primaryTextChanges.addedBlocks} text blocks added, ${primaryTextChanges.removedBlocks} removed`,
-              contentState && 'Initial HTML · ' + formatState(contentState),
-              ...(primaryTextChanges?.removedExamples ?? []).map(text => 'Removed: ' + text),
-              ...(primaryTextChanges?.addedExamples ?? []).map(text => 'Added: ' + text),
-              recommendation].filter(Boolean).join(' · '),
-          ]),
-        ], 'report-small-facts'));
-      }
-    }
-    host.append(disclosure(t('Crawler diagnostics'), diagnostics));
-  }
-  if (result.page?.openGraph) {
-    const row = { ...result.page, url: result.page.documentUrl ?? result.url, metaDescription: result.page.description };
-    const tools = el('div', { class: 'stack' }, el('p', {}, row.openGraph));
-    if (row.socialMeta) tools.append(button(t('Preview & edit'), async () => {
-      const { socialPreview } = await import('./social.js');
-      socialPreview(tools, { row, openGraph: row.openGraph, descriptionLimit: 300 });
-    }));
-    host.append(disclosure(t('Open Graph markup'), tools));
-  }
-  if (result.page?.customExtraction?.length) {
-    host.append(disclosure(t('Custom extraction'), extractionEvidence(result.page.customExtraction)));
-  }
-  const answer = answerBlock(result.extras?.aeo);
-  if (answer) host.append(answer);
-  if (!context.retained && scope !== 'list' && context.id && !result.extras?.fixValidation) host.append(scheduleControl(context));
+  const widgets = {
+    score: [t('Score and totals'), overview],
+    repairs: [t('Repair priorities'), reportPriorities(entries, fixes)],
+    http: [t('HTTP status'), inventoryBreakdown(inventory, 'statusClass', statusClasses)],
+    indexability: [t('Indexability'), inventoryBreakdown(inventory, 'indexability', indexabilityNames)],
+    severity: [t('Issue severity and focus areas'), severity],
+    coverage: [t('Rule coverage'), coverage],
+  };
+  const offer = context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
+      && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0;
+  mount(Summary, { target: host, props: {
+    widgets, pages, attempted, result, bounds, lowerScore, count, status, offer, broken, answer: askReport(entries, fixes),
+    context, setup, settings, scope,
+  } });
 }
 
-function brokenTargets(details) {
-  return Array.isArray(details?.brokenLinks)
-    ? details.brokenLinks.filter(target => target?.href && Number.isInteger(target.statusCode)) : [];
-}
 
 function reportEntries(context) {
   const entries = [];
@@ -965,305 +378,13 @@ function reportEntries(context) {
     || (b.row.priority ?? 0) - (a.row.priority ?? 0) || a.name.localeCompare(b.name));
 }
 
-function structuredEvidence(details, translate = t) {
-  const evidence = el('div', { class: 'report-evidence-facts' });
-  if (!details) return evidence;
-  const facts = descriptionList([
-    [translate('Page type'), details.pageType], [translate('Manual review'), details.manualReview], ['Credentials', details.credentialEvidence],
-    ['Google Search AI control', details.googleSearchAiControl], ['Direct /llms.txt', details.direct?.state],
-  ], 'report-small-facts');
-  if (facts.childElementCount) evidence.append(facts);
-  if (Array.isArray(details.review?.targets) && details.review.targets.length) {
-    evidence.append(el('h4', {}, translate('Elements to review')),
-      el('ul', {}, ...details.review.targets.slice(0, 5).map(target => el('li', {}, el('code', { dir: 'ltr' }, target)))));
-  }
-  const structured = details.structuredData;
-  if (structured) {
-    const { jsonParsed, jsonErrors } = structured.syntax;
-    evidence.append(el('section', {}, el('h4', {}, translate('Structured data')),
-      el('p', {}, 'Schema.org ' + structured.schemaOrg + ' · Google Search Central ' + structured.googleSearchCentral),
-      el('p', {}, 'JSON-LD scripts parsed ' + jsonParsed + ', errors ' + jsonErrors + '. HTML syntax unchecked. Actual search appearance is unknown.'),
-      ...structured.entities.map(({ format, type, id, knownType, unknownProperties, search, advisory = [] }) =>
-        disclosure([format, type, search.eligibility.replaceAll('-', ' ')].join(' · '), descriptionList([
-          ['Known type', knownType ? translate('Yes') : translate('No')], ['Unknown properties', unknownProperties.join(', ')],
-          ['Missing or invalid requirements', search.requiredIssues?.map(key => ({
-            'mainEntity.name': 'mainEntity must be a Person or Organization with a name',
-            recipeYield: 'Include a serving count in recipeYield when supplying calories (e.g. 4 or “4 servings”)',
-            image: 'image must be an HTTP(S) URL or an ImageObject with a URL',
-          })[key] ?? key).join(', ')],
-          ['Unresolved requirements', search.unresolved?.join(', ')],
-          ['Missing recommendations', search.missingRecommended?.join(', ')],
-          ['Google Search Central', search.reference && address(search.reference)],
-          ['@id', id && el('bdi', {}, id)],
-          ...advisory.map(check => [el('span', {}, el('code', { dir: 'ltr' }, check.path),
-            el('small', { class: 'muted' }, ' · Schema.org guidance')), el('div', {},
-            [check.observed, ...check.types].join(' · '),
-            el('p', {}, 'Domain (' + check.domain + ') · ' + check.expectedDomains.join(', ')),
-            el('p', {}, 'Range (' + check.range + ') · ' + check.expectedRanges.join(', ')),
-            address(check.reference))]),
-        ], 'report-small-facts'))),
-      structured.unsupported.length ? el('p', {}, structured.unsupported.join(', ')) : null,
-      structured.truncated ? el('p', {}, 'Evidence limit reached. Some items were omitted.') : null));
-  }
-  const broken = brokenTargets(details);
-  if (broken.length) {
-    const targets = broken.map(({ href, statusCode }) =>
-      el('li', {}, address(href), el('span', { class: 'muted' }, `HTTP ${statusCode}`)));
-    evidence.append(el('section', { class: 'report-broken-targets' }, el('h4', {}, 'Broken link targets'), el('ul', {}, targets)));
-  }
-  if (details.pageType && details.signals?.length) {
-    const list = el('ul', {});
-    for (const signal of details.signals) {
-      list.append(el('li', {}, typeof signal === 'string' ? signal : [signal.type, signal.value].filter(Boolean).join(' · ')));
-    }
-    evidence.append(list);
-  }
-  if (details.sources?.length) {
-    const sources = el('ul', {});
-    for (const source of details.sources) {
-      sources.append(el('li', {}, source.label ? source.label + ' · ' : '', address(source.url)));
-    }
-    evidence.append(sources);
-  }
-  if (Array.isArray(details.access) && details.access.length) {
-    const list = el('ul', { class: 'report-crawler-access' });
-    for (const bot of details.access) {
-      list.append(el('li', {}, el('strong', {}, [bot.provider, bot.token].filter(Boolean).join(' · ')),
-        el('span', {}, [bot.purpose, bot.state, bot.directive ?? 'No matching directive'].filter(Boolean).join(' · '))));
-    }
-    evidence.append(disclosure('Crawler access by provider', list));
-  }
-  if (details.references?.length) {
-    const list = el('ul', {});
-    for (const reference of details.references) {
-      list.append(el('li', {}, [reference.reference, reference.state].filter(Boolean).join(' · ')));
-    }
-    evidence.append(disclosure('/llms.txt references', list));
-  }
-  return evidence;
-}
-
-function inspectPageLink(context, entry, url, fixQueue) {
-  if (!context.result.extras?.crawlIndex?.available || !safeAddress(url)) return null;
-  const from = (fixQueue ? 'fix-' : 'finding-') + entry.id;
-  return el('a', { href: urlDetailHref(url, from), class: 'report-inspect-url',
-    'aria-label': t('Inspect URL') + ' ' + isolateLtr(url) }, t('Inspect URL'));
-}
-
-function evidencePages(context, entry, fixQueue, referring = false) {
-  const { row } = entry;
-  const wrapper = el('section', { class: 'report-evidence-pages' });
-  if (!row.totalPages && !row.samplePages?.length && !row.details?.pageUrl) return wrapper;
-  let offset = 0;
-  let retryOffset = 0;
-  let serial = 0;
-  const size = 10;
-  const pages = el('ul', { class: 'report-page-results', tabindex: '-1', 'aria-label': t('Page evidence') });
-  const status = el('p', { class: 'muted report-inline-status', role: 'status' });
-  const controls = el('div', { class: 'row report-pagination' });
-  controls.hidden = true;
-  const previous = loadButton(t('Previous pages'), () => Math.max(0, offset - size));
-  const next = loadButton(t('Next pages'), () => offset + size);
-  controls.append(previous, next);
-  const review = loadButton(t('Load page-level evidence'), () => retryOffset);
-  const loadButtons = [review, previous, next];
-  const heading = el('h4', { tabindex: '-1' }, t('Pages checked by this rule'));
-  const affected = el('input', { type: 'checkbox' });
-  const affectedLabel = el('label', { class: 'report-check' }, affected, t('Issues only'));
-  if (!['fail', 'warn'].includes(entry.status)) affectedLabel.hidden = true;
-  affected.addEventListener('change', () => load(0));
-
-  function loadButton(label, pageOffset) {
-    return button(label, (event) => {
-      if (!event.currentTarget.hasAttribute('aria-disabled')) load(pageOffset());
-    });
-  }
-
-  function renderPages(results) {
-    pages.replaceChildren();
-    for (const page of results) {
-      if (!page.pageUrl) continue;
-      const item = el('li', {}, el('div', {}, address(page.pageUrl), statusChip(ruleStatus(page)),
-        inspectPageLink(context, entry, page.pageUrl, fixQueue)));
-      const scoringRole = scoringRoleLabels[page.scoringRole];
-      if (scoringRole) item.append(el('small', { class: 'muted' }, scoringRole));
-      const message = findingMessage(page);
-      if (message) item.append(el('p', { class: 'muted', dir: 'auto' }, message));
-      if (page.reason) item.append(el('p', { class: 'muted' }, reasons[page.reason] ?? page.reason.replaceAll('-', ' ')));
-      const evidence = structuredEvidence(page.details);
-      if (evidence.childElementCount) item.append(evidence);
-      pages.append(item);
-    }
-  }
-
-  async function load(start) {
-    const request = ++serial;
-    status.textContent = t('Loading page evidence…');
-    for (const control of loadButtons) control.setAttribute('aria-disabled', 'true');
-    const query = new URLSearchParams({ limit: size, offset: start });
-    if (affected.checked) query.set('status', 'issues');
-    try {
-      const data = await api(`${context.base}/rules/${encodeURIComponent(entry.id)}/pages?${query}`);
-      if (request !== serial) return;
-      const moveFocus = loadButtons.includes(document.activeElement);
-      offset = start;
-      renderPages(data.pages ?? []);
-      const total = data.total ?? 0;
-      const end = offset + (data.pages?.length ?? 0);
-      status.textContent = total ? `${offset + 1}–${end} of ${total} ${total === 1 ? 'page' : 'pages'}` : t('No matching page results.');
-      previous.disabled = offset === 0;
-      next.disabled = end >= total;
-      controls.hidden = total <= size;
-      review.hidden = true;
-      if (moveFocus) (pages.childElementCount ? pages : heading).focus();
-    } catch (error) {
-      if (request !== serial) return;
-      status.textContent = error.message || t('Could not load page evidence.');
-      review.textContent = t('Retry loading page evidence');
-      review.hidden = false;
-      retryOffset = start;
-    } finally {
-      if (request === serial) {
-        for (const control of loadButtons) control.removeAttribute('aria-disabled');
-      }
-    }
-  }
-
-  if (referring) {
-    affected.checked = true;
-    review.hidden = true;
-    wrapper.append(review, status, pages, controls);
-    const list = disclosure(t('Inspect referring pages'), wrapper);
-    list.addEventListener('toggle', () => {
-      if (list.open && !serial) load(0);
-    });
-    return list;
-  }
-  const samples = row.samplePages?.length ? row.samplePages
-    : row.details?.pageUrl ? [{ pageUrl: row.details.pageUrl, status: row.status, scoringRole: row.scoringRole, advisory: row.advisory, reason: row.reason }] : [];
-  renderPages(samples);
-  if (samples.length) status.textContent = samples.length < (row.totalPages ?? samples.length)
-    ? t(samples.length === 1 ? '{count} example page' : '{count} example pages', { count: samples.length }) : t('Page results');
-  wrapper.append(heading, el('div', { class: 'row' }, review, affectedLabel),
-    status, pages, controls);
-  return wrapper;
-}
-
-// Keep the handoff independent of both dashboard and browser language.
-const briefCount = (count, label) => Number.isFinite(count)
-  ? `${count.toLocaleString('en-US')} ${label}${count === 1 ? '' : 's'}` : 'Count unavailable';
-
-function copyBrief(context, fix, examplePage, recommendation, row) {
-  const wrapper = el('div', { class: 'report-brief' });
-  const feedback = el('p', { class: 'report-inline-status', role: 'status' });
-  const output = el('pre', { tabindex: '0', lang: 'en', dir: 'ltr', 'aria-label': 'English brief' });
-  output.hidden = true;
-  const copy = button(t('Copy for writer or AI'), async () => {
-    copy.disabled = true;
-    feedback.textContent = t('Preparing English brief…');
-    try {
-      const rules = fix.affectedRuleIds ?? [fix.ruleId];
-      const pageLimit = 100;
-      const characterLimit = 64000;
-      output.hidden = true;
-      const shared = sharedTarget(fix);
-      const siteWide = fix.targetScope === 'site';
-      const title = repairName(fix);
-      const distribution = severityBreakdown(row, fix, briefCount);
-      const lines = [
-        title !== fix.ruleName && title,
-        `${fix.ruleName} (${fix.ruleId})`,
-        `${distribution ?? statusLabels[fix.status] ?? fix.status} · ${affectedReach(fix, briefCount)}`
-          + (Number.isFinite(fix.estimatedPoints) ? ` · ${fix.estimatedPoints} estimated points` : ''),
-        fix.priorityReason && 'Priority · ' + fix.priorityReason,
-        fix.whyItMatters && 'Why it matters · ' + fix.whyItMatters,
-        shared && `Verified shared destination · ${shared.url} ${shared.finalUrl ? '→ ' + shared.finalUrl : '(HTTP ' + shared.statusCode + ')'}`,
-        fix.hypothesis && 'Hypothesis · ' + fix.hypothesis,
-        rules.length > 1 && 'Affected rules · ' + rules.join(', '),
-        fix.evidence && (siteWide ? 'Site-wide evidence · ' : examplePage ? `Example from ${examplePage} · ` : 'Evidence · ') + fix.evidence,
-        recommendation && (needsReview(fix) ? 'Needs verification · ' : 'Suggested fix · ') + recommendation,
-        rules.length > 1 ? 'How to verify · Rerun the audit and check every affected rule against its original evidence.'
-          : 'How to verify · Rerun this rule against the recorded scope and compare the findings.',
-        !siteWide && 'Affected URLs and evidence',
-      ].filter(Boolean);
-      let characterCount = 0;
-      let truncated = false;
-      const seen = new Set();
-      collect: for (const id of siteWide ? [] : rules) {
-        for (let offset = 0; ;) {
-          if (seen.size >= pageLimit) {
-            truncated = true;
-            break collect;
-          }
-          feedback.textContent = t('Preparing English brief…') + ' (' + seen.size + ')';
-          const query = new URLSearchParams({ status: 'issues', limit: Math.min(50, pageLimit - seen.size), offset });
-          const data = await api(`${context.base}/rules/${encodeURIComponent(id)}/pages?${query}`);
-          for (const page of data.pages ?? []) {
-            const key = id + '\n' + page.pageUrl;
-            if (!page.pageUrl || seen.has(key)) continue;
-            const url = rules.length > 1 ? id + ' · ' + page.pageUrl : page.pageUrl;
-            const block = [`${url} · ${statusLabels[page.status] ?? page.status}${page.message ? ' · ' + page.message : ''}`];
-            const evidence = structuredEvidence(page.details, text => text);
-            for (const node of evidence.querySelectorAll('li, dd')) {
-              block.push('  ' + [...node.childNodes].map(part => part.textContent.trim()).filter(Boolean).join(' · '));
-            }
-            const text = block.join('\n');
-            characterCount += text.length + 1;
-            if (characterCount > characterLimit || seen.size >= pageLimit) {
-              truncated = true;
-              break collect;
-            }
-            seen.add(key);
-            lines.push(text);
-          }
-          const received = data.pages?.length ?? 0;
-          offset += received;
-          if (!received || offset >= data.total) break;
-        }
-      }
-      const limitNote = truncated
-        ? `Page evidence limited to ${pageLimit} rows or ${characterLimit.toLocaleString('en-US')} characters. ${briefCount(seen.size, 'row')} included. See the report for more.`
-        : '';
-      if (truncated) lines.push(limitNote);
-      output.textContent = lines.join('\n');
-      output.hidden = false;
-      try {
-        await navigator.clipboard.writeText(output.textContent);
-        feedback.textContent = t('English brief copied.');
-      } catch {
-        feedback.textContent = t('Select the English brief below to copy it.');
-      }
-      if (truncated) feedback.append(' ', limitNote);
-    } catch (error) {
-      feedback.textContent = error.message || t('Could not prepare the English brief.');
-    } finally {
-      copy.disabled = false;
-    }
-  }, 'inline-action');
-  wrapper.append(copy, feedback, output);
-  return wrapper;
-}
-
-function issueDetails(context, entry, fix, fixQueue) {
+function describe(context, entry, fix, fixQueue) {
   // Aggregates can retain a different page than the prioritized example.
   const example = needsReview(fix) || fix?.priorityReason ? fix.evidencePageUrl : null;
   const row = example && example !== entry.row.details?.pageUrl
     ? { ...entry.row, details: null, message: fix.evidence, reason: null } : entry.row;
   const reach = fix ?? context.fixesByRule.get(entry.id) ?? row;
   const distribution = reach.targetScope === 'site' ? null : severityBreakdown(row, fix);
-  const heading = el('h3', {
-    tabindex: '-1', id: (fixQueue ? 'fix-' : 'finding-') + entry.id,
-  }, entry.name);
-  const panel = el('div', { class: 'report-issue-details' }, heading,
-    el('div', { class: 'row report-issue-meta' },
-      needsReview(fix) ? el('strong', {}, t('Needs verification')) : distribution ? el('span', {}, distribution) : statusChip(entry.status),
-      entry.classification && entry.classification !== defaultClass[entry.status]
-        && el('span', {}, t('Classified as ') + classificationLabels[entry.classification]),
-      el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id),
-      fix && !issueAction(fix) && entry.name !== fix.ruleName && el('span', { class: 'muted' }, fix.ruleName),
-      fix && priorityLabels[fix.priority] && el('span', { class: 'muted' }, priorityLabels[fix.priority]),
-      scoringRoleLabels[fix?.scoringRole ?? row.scoringRole]
-        && el('span', { class: 'muted' }, scoringRoleLabels[fix?.scoringRole ?? row.scoringRole])));
   const evidenceOnly = context.evidenceCategories.has(entry.categoryId);
   const architectureIssue = architectureIssues[entry.id];
   let architectureFilter = architectureIssue ? { issue: architectureIssue } : null;
@@ -1292,100 +413,19 @@ function issueDetails(context, entry, fix, fixQueue) {
     [destinations?.sampled ? t('Broken destinations in sample') : t('Broken destinations'), destinations?.observed],
     [t('Pages measured'), row.measuredPages],
   ];
-  const metadata = descriptionList(evidenceOnly ? [[t('Pages with observations'), row.measuredPages]] : scoreMetadata,
-    'report-small-facts');
-  const actions = el('div', { class: 'row issue-actions' });
-  const related = el('div', { class: 'row issue-links' });
-  panel.append(actions);
-  if (metadata.childElementCount) panel.append(metadata);
-  if (!context.retained) panel.append(historyPanel(context,entry.id));
-  if (destinations?.sampled) panel.append(el('p', { class: 'muted' },
-    t('Only some link targets were recorded. The total number of broken destinations is unknown.')));
-  if (fix?.priorityReason) panel.append(el('p', { dir: 'auto' }, t(fix.priorityReason)));
-  if (recommendation && !['pass', 'not-applicable'].includes(entry.status)) {
-    panel.append(el('section', { class: 'report-recommendation suggested-fix' },
-      el('h4', {}, needsReview(fix) ? t('What to check') : evidenceOnly ? t('Guidance') : t('Suggested fix')), el('p', { dir: 'auto' }, t(recommendation))));
-  }
-  if (fix?.whyItMatters && !fix.whyItMatters.startsWith('This condition affects a technical check')) panel.append(el('section', { class: 'report-recommendation' },
-    el('h4', {}, t('Why it matters')), el('p', { dir: 'auto' }, t(fix.whyItMatters))));
-  const cause = sharedTarget(fix);
-  const referring = cause && fix.affectedRuleIds?.length === 1;
-  if (cause) {
-    panel.append(el('section', { class: 'report-example' }, el('h4', {}, t('Verified shared destination')),
-      sharedDestination(fix),
-      el('p', {}, address(cause.url), cause.finalUrl ? ' redirects to ' : ` returned HTTP ${cause.statusCode}.`, cause.finalUrl && address(cause.finalUrl)),
-      referring && evidencePages(context, entry, fixQueue, true)));
-  }
-  if (fix?.hypothesis) panel.append(el('p', { class: 'report-example' }, 'Hypothesis · ' + fix.hypothesis));
-  if (fix?.affectedRuleIds?.length > 1) {
-    panel.append(el('section', { class: 'report-example' }, el('h4', {}, t('Affected rules and evidence')),
-      el('ul', {}, ...fix.affectedRuleIds.map((id) => el('li', {}, link(findingHash(id), id)))),
-      el('ul', {}, ...(fix.affectedUrlExamples ?? []).map(url =>
-        el('li', {}, address(url), ' ', inspectPageLink(context, entry, url, fixQueue)))),
-      el('p', {}, t('These are sample source URLs. Check each affected rule after the repair. Estimated gains may overlap.'))));
-  }
-  const observation = examplePage ? el('section', { class: 'report-example' },
-    el('h4', {}, t('Evidence from one checked page')), el('div', { class: 'row' },
-      address(examplePage), inspectPageLink(context, entry, examplePage, fixQueue))) : panel;
-  if (translated) {
-    const explanation = {
+  const metadata = (evidenceOnly ? [[t('Pages with observations'), row.measuredPages]] : scoreMetadata)
+    .filter(([, value]) => value != null && value !== '');
+  const explanation = {
       fail: t('This check failed. Review the page evidence and affected URLs before making changes.'),
       warn: t('Review this warning against the purpose of the page.'),
       pass: t('The recorded evidence meets the criteria for this check.'),
       advisory: t('This observation alone does not confirm an error.'),
       'not-measured': t('There is insufficient evidence to assess this check.'),
     }[entry.status];
-    if (explanation) observation.append(el('p', {}, entry.name, ' — ', explanation));
-  }
-  if (message) observation.append(el('p', { class: 'report-issue-message', dir: 'auto' }, message));
-  if (row.reason) {
-    observation.append(el('p', { class: 'muted' }, reasons[row.reason] ?? row.reason.replaceAll('-', ' ')));
-  }
-  const evidence = structuredEvidence(row.details);
-  if (evidence.childElementCount) observation.append(evidence);
-  if (row.details && Object.keys(row.details).length) {
-    const technical = disclosure(t('Technical evidence'));
-    technical.addEventListener('toggle', () => {
-      if (!technical.open || technical.childElementCount > 1) return;
-      const json = JSON.stringify(row.details, null, 2);
-      technical.append(el('pre', { tabindex: '0', 'aria-label': t('Technical evidence') },
-        json.length > 20000 ? json.slice(0, 20000) + '\nFull evidence is available in the JSON export.' : json));
-    });
-    observation.append(technical);
-  }
-  if (observation !== panel) panel.append(observation);
-  panel.append(related);
-  const diagnosticIssue = row.scoringRole === 'diagnostic' && ['fail', 'warn'].includes(entry.status);
-  if (fixQueue ? fix : diagnosticIssue || context.fixesByRule.has(entry.id)) {
-    const validate = fixValidationAction(context, { ruleId: entry.id }, needsReview(fix) ? t('Recheck after changes') : t('Validate fix'));
-    if (validate) {
-      if (fix?.affectedRuleIds?.length > 1) panel.append(el('p', { class: 'muted' },
-        t('Validate fix checks only {rule}. Rerun the audit to verify the whole group.', { rule: entry.id })));
-      validate.querySelector('summary').after(el('p', { class: 'muted' },
-        t('After updating the site, review the scope and start validation to compare the new evidence with this report.')));
-      actions.append(validate);
-    }
-  }
-  if (row.advisory || ['fail', 'warn'].includes(entry.status)) {
-    mount(IssueExports, { target: actions, props: { context, id: entry.id, type: row.advisory ? 'Evidence' : t('Issue') } });
-  }
-  if (fixQueue && fix) {
-    if (Number.isFinite(fix.estimatedPoints)) panel.append(disclosure(t('Estimated score impact'),
-      el('p', {}, `The estimated score loss in this audit is ${counted(fix.estimatedPoints, 'point')}. The next score depends on the next audit’s measurements.`)));
-    actions.append(copyBrief(context, fix, fix.evidencePageUrl, recommendation, row));
-    related.append(link(findingHash(entry.id), [t('Review finding evidence'), icon('arrow', 14)]));
-  } else {
-    related.append(link(findingHash(entry.id), t('Link to this finding')));
-  }
-  if (context.architectureAvailable && architectureFilter && ['fail', 'warn'].includes(entry.status)) {
-    related.append(link(siteArchitectureHref(architectureFilter), [t('View in Site Architecture'), icon('arrow', 14)]));
-  }
-  if (!referring) {
-    const pages = evidencePages(context, entry, fixQueue);
-    if (pages.childElementCount) panel.append(pages);
-  }
-  return { panel, heading };
+  return { row, distribution, metadata, destinations, recommendation, examplePage, message, evidenceOnly, architectureFilter, explanation };
 }
+
+const evidence = { describe, scoringRoleLabels, priorityLabels, findingMessage, ruleStatus, reasons };
 
 export async function renderReport(main, route) {
   const { id, retained } = route;
@@ -1434,7 +474,7 @@ export async function renderReport(main, route) {
   restoreSwitchedFilters(site);
   const date = context.audit?.completedAt ?? context.result.timestamp;
   mount(Header, { target: page, props: {
-    context, site, date, titleAddress, rerun: rerunLink(context), brandingDialog,
+    context, site, date, titleAddress, rerun: rerunLink(context),
     section: () => reportSection(decodeHash())[0],
     remember(event, section) {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -1455,7 +495,7 @@ export async function renderReport(main, route) {
   const fixes = (summary?.repairQueue ?? summary?.fixQueue ?? []).map((fix) => ({
     ...fix, categoryName: categoriesByRule.get(fix.ruleId) ?? fix.categoryName,
   }));
-  context.estimates = new Map();
+  context.estimates = new SvelteMap();
   context.citations = () => citations(context.result, entries, fixes, context.estimates);
   context.fixesByRule = new Map(fixes.flatMap(fix => (fix.affectedRuleIds ?? [fix.ruleId]).map(id => [id, fix])));
   const findingRules = new Set(entries.map(({ id: ruleId }) => ruleId));
@@ -1570,10 +610,10 @@ export async function renderReport(main, route) {
           if (activeSection === key && document.activeElement === target.host) moveFocus(target, hash);
         });
       }
-      else if (key === 'fix-validation') target.openHash = renderFixValidation(target.host, context);
+      else if (key === 'fix-validation') target.openHash = mount(Validation, { target: target.host, props: { context } }).openHash;
       else if (['fix-queue', 'report-findings'].includes(key)) {
         target.select = mount(Issues, { target: target.host, props: {
-          context, entries, fixes, fixQueue: key === 'fix-queue', linkFix: navigation.linkFix, issueDetails,
+          context, entries, fixes, fixQueue: key === 'fix-queue', linkFix: navigation.linkFix, evidence,
         } }).select;
       } else {
         loadModule(target, key, focus);
@@ -1612,12 +652,17 @@ export async function renderReport(main, route) {
 
   document.addEventListener('click', (event) => {
     const anchor = event.target.closest('a[href^="#"]');
-    const destination = anchor && urlDetailRoute(anchor.hash);
-    if (destination?.from && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-      && ['fix-queue', 'report-findings', 'site-architecture', 'search-console'].includes(activeSection)) {
+    if (!anchor || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const destination = urlDetailRoute(anchor.hash);
+    if (destination?.from && ['fix-queue', 'report-findings', 'site-architecture', 'search-console'].includes(activeSection)) {
       urlOpener = { from: destination.from, element: anchor };
     }
-    if (anchor?.hash === location.hash && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    // Return focus in the same interaction, before the browser schedules hashchange.
+    if (anchor.id === 'crawl-return' && urlOpener?.from === anchor.hash.slice(1) && urlOpener.element.isConnected) {
+      sections.get('crawl-explorer').leave();
+      urlOpener.element.focus({ preventScroll: true });
+    }
+    if (anchor.hash === location.hash) {
       show(decodeHash(), true);
     }
   });

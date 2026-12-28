@@ -3,7 +3,8 @@
   import AiSettings from './explorer/AiSettings.svelte';
   import GoogleAccount from './integrations/GoogleAccount.svelte';
   import { t } from '../../workbench/locale.js';
-  import { api, confirmDeletion } from '../../workbench/core.js';
+  import { confirmDeletion } from './Confirm.svelte';
+  import { api } from '../../workbench/core.js';
   import { clearFieldCache } from '../../workbench/tools.js';
 
   function clearAuditData(local, session) {

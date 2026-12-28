@@ -80,6 +80,10 @@ export function subscribeRun(listener) {
   listeners.add(listener);
   listener(state);
   connect();
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) disconnect();
+  };
 }
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) disconnect(); else connect(); });

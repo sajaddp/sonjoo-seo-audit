@@ -1,28 +1,18 @@
 <script lang="ts">
   import { t } from '../../workbench/locale.js';
 
-  let { onchange }: { onchange: (mode: string) => void } = $props();
-  let active = $state('hierarchy');
-  let recorded = $state(false);
-  let network = $state(false);
-  let force = $state(false);
+  let { onchange, active, recorded, network, force }: {
+    onchange: (mode: string) => void;
+    active: string;
+    recorded: boolean;
+    network: boolean;
+    force: boolean;
+  } = $props();
   const views = $derived([
     ['hierarchy', t(recorded ? 'Recorded crawl depth' : 'Link distance')],
     ['network', t('Link network')], ['crawl', t('Crawl tree')], ['radial', t('Radial crawl')],
     ['directory', t('Directory tree')], ['sunburst', t('Sunburst')], ['force', t('Force diagram')]
   ]);
-
-  export function select(mode: string) {
-    if (!views.some(([key]) => key === mode)) return false;
-    active = mode;
-    return true;
-  }
-  export function coverage(hasGraph: boolean, hasNodes: boolean, hasDistance: boolean) {
-    network = hasGraph && hasNodes;
-    force = hasGraph;
-    recorded = !hasDistance;
-    return views[0][1];
-  }
 </script>
 
 <div class="architecture-mode flex flex-wrap items-center gap-1" role="group" aria-label={t('View by')}>

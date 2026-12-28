@@ -6,9 +6,10 @@
   import { sheetDialog } from '../../../workbench/sheets.js';
   import Icon from '../Icon.svelte';
   import CrawlReviewResults from '../explorer/CrawlReviewResults.svelte';
+  import Branding from './Branding.svelte';
   import Exports from './Exports.svelte';
 
-  let { context, site, date, titleAddress, rerun, brandingDialog, section, remember } = $props();
+  let { context, site, date, titleAddress, rerun, section, remember } = $props();
   const { audit, result, id, retained, saveFailed, base } = $derived(context);
   const validation = $derived(result.extras?.fixValidation);
   const review = $derived(result.run?.reviewRunId ?? audit?.run?.reviewRunId);
@@ -48,10 +49,6 @@
   }
   function brand(format) {
     formats.open = false;
-    if (!branding) {
-      branding = brandingDialog(context, toggle);
-      formats.before(branding.dialog);
-    }
     branding.open(format);
   }
   async function save() {
@@ -115,6 +112,7 @@
       <button class="button primary" id="save-audit-report" disabled={saving} bind:this={saveButton} onclick={save}>{t(saving?'Saving report…':'Save report')}</button>
     {/if}
     <a class="button" href={rerun}>{t('Audit again')}</a>
+    <Branding bind:this={branding} {context} restore={() => toggle.focus()}/>
     <details class="report-downloads" bind:this={formats} {@attach menu}>
       <summary class="button" bind:this={toggle}><Icon name="download" size={16}/>{t('Export report')}</summary>
       <ul class="report-download-menu"><Exports {base} pdf={context.pdfAvailable} {sheets} {brand}/></ul>
