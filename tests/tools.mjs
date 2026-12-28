@@ -136,3 +136,13 @@ assert.equal(performanceBand('largest-contentful-paint',2500),'Good');
 assert.equal(performanceBand('largest-contentful-paint',4000),'Needs improvement');
 assert.equal(performanceBand('cumulative-layout-shift',0.251),'Poor');
 assert.equal(performanceBand('interaction-to-next-paint',null),'Missing');
+
+const samplePage = { url: 'https://example.org', text: 'one two three four five six seven eight nine ten' };
+const comparePages = [1,2].map(position => ({ position, url: 'https://site' + position + '.example', text: 'one two three four five six seven eight tire pressure' }));
+const contentGap = tools.topicGaps(samplePage, comparePages, 'en').find(r => r.term === 'tire pressure');
+assert.equal(contentGap.support, 2);
+assert(Math.abs(contentGap.delta - (1 + Math.log(4 / 3)) / 10) < Number.EPSILON);
+assert.deepEqual(contentGap.sources.map(r => r.url), comparePages.map(r => r.url));
+assert.deepEqual(tools.topicGaps(samplePage, comparePages.slice(0, 1), 'en'), []);
+const spaced = { ...samplePage, text: samplePage.text + ' tire   pressure' };
+assert(!tools.topicGaps(spaced, comparePages, 'en').some(r => r.term === 'tire pressure' && r.missing));

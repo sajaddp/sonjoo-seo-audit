@@ -1,4 +1,5 @@
 //! Optional, user-initiated observations. Never write into audit evidence or scores.
+pub(super) mod automatic;
 pub(super) mod chatgpt;
 
 use super::*;
@@ -162,6 +163,25 @@ fn local_model(info: &Value) -> bool {
         && info.get("remote_host").is_none()
 }
 
+fn prompt_input(plan: &Plan, page: &Sample) -> String {
+    let questions: Vec<_> = plan
+        .questions
+        .iter()
+        .enumerate()
+        .map(|(i, q)| json!({"id":i+1,"question":q}))
+        .collect();
+    json!({"questions":questions,"sample":page.text}).to_string()
+}
+fn token_estimate(input: &str) -> usize {
+    SYSTEM.len() + input.len() + 256 + OUTPUT
+}
+fn estimate_cost(plan: &Plan, tokens: usize) -> u64 {
+    if plan.provider.metered() {
+        (tokens as u64 * plan.rate_per_million).div_ceil(10_000)
+    } else {
+        0
+    }
+}
 fn run(
     batch: Batch,
     cancel: &AtomicBool,
@@ -215,12 +235,6 @@ fn run(
                 .all(|q| !q.trim().is_empty() && q.len() <= 1024),
         "Enter one to four short questions."
     );
-    let questions: Vec<_> = plan
-        .questions
-        .iter()
-        .enumerate()
-        .map(|(i, q)| json!({"id":i+1,"question":q}))
-        .collect();
     // Reserve the entire batch before any transmission. One token per UTF-8 byte
     // plus framing and completion allowance. ChatGPT plan usage has no output cap parameter.
     let mut tokens = 0;
@@ -233,19 +247,15 @@ fn run(
                 && !page.source.is_empty(),
             "Select captured text or a matched extraction."
         );
-        let input = json!({"questions":questions,"sample":page.text}).to_string();
-        tokens += SYSTEM.len() + input.len() + 256 + OUTPUT;
+        let input = prompt_input(&plan, page);
+        tokens += token_estimate(&input);
         inputs.push(input);
     }
     ensure!(
         tokens <= plan.token_limit && plan.token_limit <= 100_000,
         "Token budget exceeded. Reduce the selection or increase the limit."
     );
-    let cost = if plan.provider.metered() {
-        (tokens as u64 * plan.rate_per_million).div_ceil(10_000)
-    } else {
-        0
-    };
+    let cost = estimate_cost(&plan, tokens);
     ensure!(
         cost <= plan.cost_cents,
         "Cost budget exceeded. Reduce the selection or increase the limit."
@@ -254,16 +264,7 @@ fn run(
     for (sample, input) in pages.iter().zip(inputs) {
         ensure!(!cancel.load(Ordering::Relaxed), "Review cancelled.");
         let reply = send(&plan, &input);
-        let (content, truncated) = reply
-            .as_ref()
-            .map(|value| completion(plan.provider, value))
-            .unwrap_or_default();
-        let rows = observations(content, sample, plan.questions.len());
-        results.push(json!({
-            "url":sample.url,"source":sample.source,"origin":sample.origin,"limited":sample.limited,
-            "inputBytes":sample.text.len(),"outputTruncated":truncated,
-            "observations":rows,"error":reply.as_ref().err().map(ToString::to_string)
-        }));
+        results.push(outcome(sample, &plan, reply.as_ref()));
         if reply.is_err() {
             break;
         }
@@ -273,6 +274,18 @@ fn run(
     )
 }
 
+fn outcome(sample: &Sample, plan: &Plan, reply: Result<&Value, &anyhow::Error>) -> Value {
+    let (content, truncated) = reply
+        .as_ref()
+        .map(|value| completion(plan.provider, value))
+        .unwrap_or_default();
+    let rows = observations(content, sample, plan.questions.len());
+    json!({
+        "url":sample.url,"source":sample.source,"origin":sample.origin,"limited":sample.limited,
+        "inputBytes":sample.text.len(),"outputTruncated":truncated,
+        "observations":rows,"error":reply.as_ref().err().map(ToString::to_string)
+    })
+}
 fn valid_model(provider: Provider, model: &str) -> bool {
     if provider == Provider::Lmstudio {
         return !model.trim().is_empty()
@@ -320,6 +333,7 @@ impl Provider {
 #[derive(Default)]
 pub(super) struct Session {
     connection: Option<Connection>,
+    review: Option<automatic::Review>,
     pending: Option<chatgpt::Pending>,
 }
 
@@ -559,15 +573,22 @@ pub(super) fn review(app: &App, input: Value, cancel: &AtomicBool) -> Result<Val
     let batch: Batch = serde_json::from_value(input)
         .ok()
         .context("Invalid review options.")?;
+    run(
+        batch,
+        cancel,
+        sender(app, connection_id, &|| cancel.load(Ordering::Acquire))?,
+    )
+}
+fn sender<'a>(
+    app: &'a App,
+    connection_id: Option<Value>,
+    stopped: &'a dyn Fn() -> bool,
+) -> Result<impl FnMut(&Plan, &str) -> Result<Value> + 'a> {
     let client = client(60)?;
     let mut checked_local = false;
-    run(batch, cancel, |plan, text| {
+    Ok(move |plan: &Plan, text: &str| {
         let key = if let Some(id) = &connection_id {
-            let mut session = app
-                .ai
-                .try_lock()
-                .ok()
-                .context("AI setup is busy. Try again shortly.")?;
+            let mut session = app.ai.blocking_lock();
             let connection = session
                 .connection
                 .as_mut()
@@ -592,7 +613,7 @@ pub(super) fn review(app: &App, input: Value, cancel: &AtomicBool) -> Result<Val
             check_local(&client, plan.provider, model)?;
             checked_local = true;
         }
-        ensure!(!cancel.load(Ordering::Relaxed), "Review cancelled.");
+        ensure!(!stopped(), "Review cancelled.");
         let request = match plan.provider {
             Provider::Chatgpt => return chatgpt::review(&client, &key, model, text),
             Provider::Lmstudio => client.post("http://127.0.0.1:1234/v1/chat/completions")

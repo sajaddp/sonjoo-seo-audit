@@ -23,6 +23,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/runs/:runId/export` | Download a retained report or an individual issue. |
 | `POST` | `/api/runs/:runId/export` | Download a branded HTML or PDF report or preview a retained report for Google Sheets. |
 | `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export its inventory. |
+| `POST` | `/api/runs/:runId/crawl` | Review text with a site dictionary and editorial exclusions. |
 | `POST` | `/api/runs/:runId/save` | Save a retained result that is still unsaved and return its `auditId`. |
 | `GET` | `/api/events` | Stream progress via server-sent events. |
 | `GET` | `/api/audits` | Return an array of saved audit summaries, newest first. Supports `domain`, `status`, `limit`, `offset`, and `includeValidation=false`. |
@@ -40,7 +41,8 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/audits/:id/search-console` | [Save Search Analytics or URL Inspection evidence](../evidence-and-exports/#google-search-console). |
 | `POST` | `/api/audits/:id/evidence` | Attach a local CSV or URL list to a saved inventory. |
 | `GET` | `/api/audits/:id/evidence` | [Filter, compare and export URL observations](../evidence-and-exports/#local-url-evidence). |
-| `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. |
+| `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. Use `view=link-ideas` for internal link suggestions. Add `queries=1` for saved Search Console evidence or `export=csv` for the ranked selection. |
+| `POST` | `/api/audits/:id/crawl` | Review text with a site dictionary and editorial exclusions. |
 | `GET` | `/api/audits/:id/validation` | Preview a scoped fix recheck or list recent validations for the original audit. |
 | `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
 | `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |
@@ -56,13 +58,14 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/robots/compare` | [Compare two local robots.txt policies](#local-robotstxt-comparison) for a URL without fetching it. |
 | `POST` | `/api/project-notes` | Read a checklist with `domain` and an empty `url`, or a target with the page URL. To save, include the returned `revision` and `data` (up to 500 tasks or a 180-character phrase). A stale revision cannot overwrite a newer edit. |
 | `POST` | `/api/measurements` | Request optional measurements. Explicit actions only. See [measurement options](../evidence-and-exports/#optional-measurements). |
+| `POST` | `/api/landing-pages/preview` | Provide `url`, `sourceAuditId` and up to 500 `urls`. Returns normalized addresses in order, or `null` for excluded entries. No network requests. Robots checks run during the crawl. |
 | `POST` | `/api/markup` | Check required and recommended fields on one proposed Schema.org JSON-LD entity locally. |
 | `POST` | `/api/draft` | Analyze unsaved `text` locally with `language` set to `en`, `fa` or `und`. Returns word counts, phrase groups and applicable checks. |
 | `POST` | `/api/crux` | Send a public page `url` without its query or fragment and a `device` (`PHONE`, `DESKTOP` or `TABLET`) to Google using `SONJOO_CRUX_API_KEY`. Returns field data at p75 or `scope: no-data`. Only `fallback: true` permits a second lookup for the origin when page data is absent. |
 | `POST` | `/api/extraction/preview` | Test one rule on sample HTML or an authorized same-origin URL. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
-| `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
-| `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
+| `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. For a [single-page monitor](../../features/history-scheduling/#monitor-a-single-page), add `monitorMinutes` (15–720). Returns `201` with `{ "created": true }`. |
+| `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours`, `monitorMinutes` or the crawl profile binding. |
 
 The rule-pages routes return `{ "total": number, "pages": [...] }`. Each row includes `pageUrl`, `status`, `score`, `message`, `details`, `advisory`, and `notMeasured`. Rows also include `scoringRole` and `reason` when recorded. Pagination defaults to `limit=100` and `offset=0`. Use `status=issues` to select recorded warnings and failures outside the advisory results. Omitting that filter includes diagnostic, advisory and unmeasured rows. Other `status` values leave the results unfiltered, and the HTTP routes ignore `url`. For an exact URL filter on per-rule evidence, use [MCP `get_rule_pages`](../../features/mcp-agent-skills/#mcp-tool-capabilities).
 
@@ -93,6 +96,7 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | JSON field | Meaning and default |
 | --- | --- |
 | `url` | Absolute HTTP(S) URL without credentials, up to 2,048 bytes. Required unless using `urlList`. |
+| `landingPages` | Optional map of up to 1,000 same-origin URLs to source arrays, e.g. `{"https://example.org/page":["gsc","ga4"]}`. Linked crawls only. These URLs share the page budget and require robots checks. |
 | `urlList`, `listFormat` | Up to 1,000 input rows of URL list text with `listFormat: "text"` by default or `"csv"`. Each seed must be an absolute HTTP(S) URL without credentials and at most 2,048 bytes. List mode enables crawl and uses the valid, distinct seeds as its page budget. |
 | `crawl` | Browse linked pages. Defaults to `false`. |
 | `sitemapOnly` | With `crawl: true`, use `url` as a sitemap or sitemap index. Omit `urlList`, `maxDepth` and `discoverSitemaps`. |

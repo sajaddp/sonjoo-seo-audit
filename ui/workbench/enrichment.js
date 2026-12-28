@@ -1,5 +1,5 @@
 import { t } from './locale.js';
-import { api, counted, el, table } from './core.js';
+import { api, counted, el, startAudit, table } from './core.js';
 import { download } from './tools.js';
 
 export const post = (body, signal) =>
@@ -35,7 +35,8 @@ export function matchLanding(urls, data) {
   const pages = new Map();
   for (const url of urls) pages.set(key(url), pages.has(key(url)) ? null : url);
   const seen = new Set();
-  const matches = (data.rows || []).map((row) => {
+  const unique = new Map((data.rows || []).map(row => [JSON.stringify(row.dimensionValues.map(v => v.value)), row]));
+  const matches = Array.from(unique.values(), (row) => {
     const [hostname, path] = row.dimensionValues.map((v) => v.value);
     const address = URL.parse('https://' + hostname + path);
     const k = path.startsWith('/') && address?.host === hostname.toLowerCase() ? key(address) : null;
@@ -51,6 +52,257 @@ export function matchLanding(urls, data) {
   return matches.concat(urls.filter((u) => !seen.has(key(u))).map((url) => ({ url, state: 'Missing' })));
 }
 
+async function landingCandidates(run, search, analytics) {
+  const { origin, host } = new URL(run.url);
+  const candidates = new Map();
+  let excluded = 0;
+  const inputs = [];
+  for (const [status, , , , , page] of search ?? []) {
+    if (status === 'matched' || status === 'unmatched') inputs.push([page, 'gsc', status]);
+  }
+  for (const row of analytics ?? []) {
+    const hostname = String(row?.dimensionValues?.[0]?.value ?? '');
+    const path = String(row?.dimensionValues?.[1]?.value ?? '');
+    if (hostname.toLowerCase() === host && path.startsWith('/')) inputs.push([origin + path, 'ga4']);
+    else excluded++;
+  }
+  for (let i = 0; i < inputs.length; i += 500) {
+    const batch = inputs.slice(i, i + 500);
+    const normalized = await api('/api/landing-pages/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...run, urls: batch.map(([url]) => url) }),
+    });
+    normalized.forEach((url, index) => {
+      if (!url) { excluded++; return; }
+      if (!candidates.has(url)) candidates.set(url, { sources: new Set() });
+      const item = candidates.get(url);
+      const [, source, match] = batch[index];
+      item.sources.add(source);
+      if (match && item.match !== 'matched') item.match = match;
+    });
+  }
+  return { candidates, excluded };
+}
+
+export function landingPageCrawl({ base, result, audit, id }) {
+  const url = result.url ?? audit?.startUrl;
+  const scope = { url, sourceAuditId: id, crawl: true, staging: false };
+  const status = el('p', { role: 'status' });
+  const preview = el('div', { class: 'stack' });
+  const load = action(t('Preview landing pages'), async () => {
+    load.disabled = true;
+    preview.replaceChildren();
+    status.textContent = t('Loading…');
+    try {
+      const warnings = [];
+      let performance, ga;
+      try {
+        performance = (await api(base + '/search-console'))?.performance;
+      } catch (error) { warnings.push('Search Console: ' + error.message); }
+      try {
+        ga = JSON.parse(localStorage.getItem('sonjoo.ga4.' + base + '/crawl'));
+        if (ga && !Array.isArray(ga.data?.rows)) throw Error(t('No snapshot saved.'));
+      } catch (error) { ga = null; warnings.push('GA4: ' + error.message); }
+      for (const warning of warnings) preview.append(el('p', {}, warning));
+      const { candidates, excluded } = await landingCandidates(scope, performance?.rows, ga?.data?.rows);
+      const rows = [...candidates].sort((a, b) => Number(b[1].match === 'unmatched') - Number(a[1].match === 'unmatched'));
+      status.textContent = t('Unique URLs: {count} · Excluded: {excluded}', { count: rows.length, excluded });
+      if (!rows.length) return;
+      const selected = new Map();
+      let starting = false;
+      const list = el('div', { class: 'stack' });
+      const budget = el('input', { type: 'number', min: 1, required: true,
+        value: result.run?.maxPages ?? 50 });
+      const submit = el('button', { type: 'submit', class: 'primary', disabled: true }, t('Start linked crawl'));
+      const count = el('span', { role: 'status' });
+      const refresh = () => {
+        count.textContent = t('{count} selected', { count: selected.size });
+        submit.disabled = starting || selected.size === 0 || selected.size > 1000;
+      };
+      function draw(offset) {
+        const batch = rows.slice(offset, offset + 25);
+        const checks = batch.map(([address, { sources, match }]) => {
+          const check = el('input', { type: 'checkbox', checked: selected.has(address), 'aria-label': address });
+          check.onchange = () => {
+            if (check.checked) selected.set(address, [...sources]);
+            else selected.delete(address);
+            refresh();
+          };
+          return [check, el('bdi', {}, address), [...sources].map(s => s === 'gsc' ? 'Search Console' : 'GA4').join(', '),
+            match ? t(match === 'matched' ? 'Matched' : 'Unmatched') : '—'];
+        });
+        const grid = table([t('Select'), t('URL'), t('Source'), t('Search Console match')], checks, { label: t('Landing pages') });
+        grid.classList.add('landing-preview');
+        list.replaceChildren(grid, el('div', { class: 'row' },
+          action(t('Select this page'), () => {
+            for (const [check] of checks) { check.checked = true; check.onchange(); }
+          }),
+          offset > 0 && action(t('Previous'), () => draw(offset - 25)),
+          offset + batch.length < rows.length && action(t('Next'), () => draw(offset + 25))));
+        if (list.isConnected) grid.focus();
+      }
+      draw(0);
+      refresh();
+      const form = el('form', { class: 'stack' }, list, el('div', { class: 'row' },
+        field(t('Page budget'), budget), count, submit));
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        starting = load.disabled = submit.disabled = true;
+        try {
+          const run = await startAudit(JSON.stringify({ ...scope, save: true,
+            maxPages: budget.valueAsNumber, landingPages: Object.fromEntries(selected) }));
+          if (run) location.assign('/activity?' + new URLSearchParams({ run: run.runId, open: 'report' }));
+        } catch (error) {
+          status.textContent = error.message;
+        } finally { starting = load.disabled = false; refresh(); }
+      };
+      if (performance) preview.append(el('p', {}, performance.source));
+      if (ga) preview.append(el('p', {}, 'GA4 · ' + ga.property + ' · ' + ga.start + ' – ' + ga.end));
+      preview.append(el('p', {}, t('Choose up to 1,000 URLs. The new saved crawl shares one page budget across links, sitemaps and selected URLs.')), form);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally { load.disabled = false; }
+  });
+  return el('div', { class: 'stack' },
+    el('p', {}, t('Use Search Console data from this audit or save a GA4 snapshot above. Preview only reads local data.')),
+    el('bdi', {}, url),
+    el('p', {}, t('Uses this audit’s filters. For a different origin, audit its final URL first. Robots rules are checked during the crawl.')),
+    el('div', { class: 'row' }, load, status), preview);
+}
+
+export function inspectionBatch(base, selection) {
+  const postLocal = (path, body) => api(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const property = el('select', { required: true });
+  const budget = el('input', { type: 'number', min: 1, max: 100, required: true, value: 10 });
+  const feedback = el('p', { role: 'status' });
+  const output = el('div', { class: 'stack' });
+  const settings = el('a', { href: '/settings', hidden: true }, t('Connect Google Search Console'));
+  const check = action(t('Load verified properties'), async () => {
+    reset();
+    check.disabled = true;
+    try {
+      let session = await postLocal('/api/search-console', { action: 'status' });
+      if (session.connected && !session.properties?.length) {
+        session = await postLocal('/api/search-console', { action: 'properties' });
+      }
+      const sites = session.properties ?? [];
+      property.replaceChildren(...sites.map(site => new Option(site, site)));
+      settings.hidden = Boolean(sites.length);
+      controls.hidden = !sites.length;
+      feedback.textContent = sites.length ? '' : session.connected
+        ? t('No verified properties available for this account.')
+        : t('Connect to Google and select a verified property, or choose another option.');
+    } catch (error) { feedback.textContent = error.message; }
+    finally { check.disabled = false; }
+  });
+  let revision = 0;
+  function reset() {
+    revision++;
+    output.replaceChildren();
+    feedback.textContent = '';
+    budget.disabled = preview.disabled = check.disabled = property.disabled = false;
+  }
+  property.onchange = reset;
+  const preview = action(t('Preview inspections'), async () => {
+    reset();
+    const version = revision;
+    const site = property.value;
+    if (!site || !property.reportValidity()) return;
+    preview.disabled = check.disabled = property.disabled = true;
+    feedback.textContent = t('Loading…');
+    try {
+      const { rows, total } = await selectionRows(base + '/crawl', selection, 100);
+      if (version !== revision) return;
+      const urls = [...new Set(rows.map(row => row.url))];
+      const data = await postLocal(base + '/search-console', { action: 'inspectionPreview', property: site, urls });
+      if (version !== revision) return;
+      const records = urls.map(url => {
+        const values = data.pages[url];
+        return { url, values, state: values ? 'Retained' : values === null ? 'Pending' : 'Excluded' };
+      });
+      const pending = records.filter(row => row.state === 'Pending');
+      const estimate = el('span', { role: 'status' });
+      const status = el('p', { role: 'status' });
+      const grid = el('div', { class: 'inspection-preview' });
+      const headers = ['URL', 'Lookup', 'Google verdict', 'Coverage', 'Indexing state', 'Google-selected canonical', 'Last Google crawl', 'Lookup time (UTC)'];
+      const cells = row => [row.url, row.state, ...(row.values ?? Array(6).fill(''))];
+      const save = action(t('Download results'), () => {
+        download('url-inspection.json', JSON.stringify({ property: site,
+          results: records.map(row => Object.fromEntries(cells(row).map((value, i) => [headers[i], value]))) }, null, 2));
+      });
+      let stopped = false;
+      const stop = action(t('Cancel'), () => {
+        stopped = true;
+        stop.disabled = true;
+        status.textContent = t('Stopping after the current request…');
+      });
+      stop.hidden = true;
+      const render = () => {
+        const next = new Set(pending.slice(0, budget.validity.valid ? budget.valueAsNumber : 0));
+        feedback.textContent = t('{selected} of {total} rows · {excluded} excluded · {count} new requests', {
+          selected: rows.length, total, excluded: data.excluded.length, count: pending.length,
+        });
+        estimate.textContent = t('Requests this run: {count}', { count: next.size });
+        grid.replaceChildren(table(headers.map(h => t(h)), records.map(row =>
+          cells(row).map((cell, index) => {
+            if (index === 1) return next.has(row) ? el('strong', {}, t('Next request')) : t(cell);
+            return el('bdi', {}, cell || '—');
+          })), { label: t('URL inspection') }));
+        run.disabled = !next.size;
+      };
+      budget.oninput = render;
+      const run = action(t('Send to Google'), async () => {
+        if (run.disabled || !budget.reportValidity() || !pending.length) return;
+        const limit = Math.min(budget.valueAsNumber, pending.length);
+        stopped = false;
+        run.disabled = preview.disabled = check.disabled = budget.disabled = property.disabled = true;
+        stop.hidden = stop.disabled = false;
+        let message = '';
+        for (let i = 0; i < limit; i++) {
+          if (version !== revision || !output.isConnected || stopped) break;
+          const row = pending[0];
+          status.textContent = t('Request {current} of {total}', { current: i + 1, total: limit });
+          try {
+            const result = await postLocal(base + '/search-console', { action: 'inspect', property: site, url: row.url, pendingOnly: true });
+            row.values = result.values;
+            row.state = result.retained ? 'Retained' : result.unavailable ? 'Unavailable' : 'Fresh';
+          } catch (error) {
+            if ([401, 409, 429].includes(error.status)) {
+              message = error.message;
+              break;
+            }
+            row.state = error.status === 403 ? 'Denied' : error.status === 422 ? 'Unavailable' : 'Failed';
+          }
+          pending.shift();
+          if (version !== revision || stopped || i + 1 === limit) break;
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+        if (version !== revision) return;
+        stop.hidden = true;
+        preview.disabled = check.disabled = budget.disabled = property.disabled = false;
+        status.textContent = [message, t('{count} pending', { count: pending.length })].filter(Boolean).join(' · ');
+        run.textContent = t('Resume inspections');
+        render();
+      });
+      render();
+      output.append(el('bdi', {}, site),
+        el('p', {}, t('Check Google’s recorded index status. Google receives the full URL, including query parameters.')),
+        field(t('Request limit per run'), budget),
+        el('div', { class: 'row' }, estimate, run, stop, save), status, grid);
+    } catch (error) { feedback.textContent = error.message; }
+    finally {
+      if (version === revision) check.disabled = property.disabled = preview.disabled = false;
+    }
+  });
+  const controls = el('div', { class: 'row', hidden: true }, field(t('Search Console property'), property), preview);
+  return { reset, form: el('div', { class: 'stack' },
+    el('p', {}, t('Preview the first 100 filtered URLs locally. Only pending URLs are sent to Google when you start. Results are index snapshots, not live tests.')),
+    el('div', { class: 'row' }, check, settings), controls, feedback, output) };
+}
+
 function analytics(endpoint, selection, urlLink) {
   const property = el('input', { inputmode: 'numeric', pattern: '[0-9]+', required: true });
   const start = el('input', { type: 'date', required: true });
@@ -59,6 +311,13 @@ function analytics(endpoint, selection, urlLink) {
   const status = el('p', { role: 'status' });
   const output = el('div', { class: 'stack' });
   const key = 'sonjoo.ga4.' + endpoint;
+  const budget = el('input', { type: 'number', min: 1, max: 20, value: 1, required: true });
+  let partial, stopped;
+  const cancel = action(t('Cancel'), () => {
+    stopped = cancel.disabled = true;
+    status.textContent = t('Stopping after the current request…');
+  });
+  cancel.hidden = true;
   const check = async () => {
     try {
       status.textContent = (await post({ action: 'status' })).connected
@@ -84,15 +343,17 @@ function analytics(endpoint, selection, urlLink) {
       file.value = '';
     }
   };
-  const display = async (snapshot) => {
-    const query = new URLSearchParams(selection());
-    const { rows, total } = await selectionRows(endpoint, () => query);
+  const display = async (snapshot, filters = selection().toString()) => {
+    const query = new URLSearchParams(filters);
+    const { rows, total } = await selectionRows(endpoint, () => query, 20000);
     if (query.toString() !== selection().toString()) throw Error('Page filters changed. Reload the Analytics data.');
     const data = snapshot.data;
     const matches = matchLanding(
       rows.map((r) => r.url),
       data
     );
+    const missing = matches.filter(row => row.state === 'Missing').length;
+    const duplicates = (data.rows?.length ?? 0) - (matches.length - missing);
     const list = el('div');
     const draw = (offset) => {
       const results = table(
@@ -124,10 +385,13 @@ function analytics(endpoint, selection, urlLink) {
           rows.length +
           ' of ' +
           total +
-          ' URLs in the selection at lookup time. ' +
+          ' URLs in the current selection. ' +
           (data.rows?.length
             ? data.rows.length + (data.total == null ? '' : ' of ' + data.total) + ' landing rows. '
             : 'GA4 returned no organic landing pages for this period. ') +
+          matches.filter(row => row.state === 'Matched').length + ' matched · ' +
+          missing + ' missing. ' + (duplicates ? duplicates + ' duplicate rows. ' : '') +
+          (data.incomplete || duplicates || rows.length < total ? 'Incomplete selection. ' : '') +
           'Exact host, path and query. Missing is unknown. ' +
           (data.thresholded ? 'Thresholding may apply. ' : '') +
           (data.loss ? 'Grouped rows may hide pages.' : '')
@@ -159,6 +423,8 @@ function analytics(endpoint, selection, urlLink) {
       action('Check access', check),
       action('Disconnect', async () => {
         try {
+          partial = null;
+          run.textContent = 'Read organic landing pages';
           await post({ action: 'disconnect' });
           await check();
         } catch (e) {
@@ -166,12 +432,12 @@ function analytics(endpoint, selection, urlLink) {
         }
       })
     ),
-    el('div', { class: 'row' }, field('GA4 property ID', property), field('From', start), field('Through', end)),
+    el('div', { class: 'row' }, field('GA4 property ID', property), field('From', start), field('Through', end), field(t('Request limit per run'), budget)),
     status,
     el(
       'div',
       { class: 'row' },
-      run,
+      run, cancel,
       action('Read saved snapshot', async () => {
         try {
           const saved = JSON.parse(localStorage.getItem(key));
@@ -191,17 +457,62 @@ function analytics(endpoint, selection, urlLink) {
   );
   form.onsubmit = async (e) => {
     e.preventDefault();
-    run.disabled = true;
-    output.replaceChildren();
-    status.textContent = t('Loading…');
+    if (run.disabled) return;
     const query = { action: 'analytics', property: property.value, start: start.value, end: end.value };
+    if (partial && Object.keys(query).some(key => query[key] !== partial[key])) {
+      partial = null;
+      run.textContent = 'Read organic landing pages';
+      status.textContent = 'Settings changed. Start a new GA4 request.';
+      return;
+    }
+    const controls = [...form.elements].filter(control => control !== cancel);
+    controls.forEach(control => { control.disabled = true; });
+    stopped = cancel.hidden = cancel.disabled = false;
+    output.replaceChildren();
+    const filters = selection().toString();
+    partial ??= { ...query, at: new Date().toISOString(), data: { rows: [] } };
+    const { data } = partial;
+    let message = '';
     try {
-      await display({ ...query, at: new Date().toISOString(), data: await post(query) });
-      status.textContent = '';
-    } catch (e) {
-      status.textContent = e.message;
+      for (let n = 0; n < budget.valueAsNumber && !stopped && data.rows.length < 20000; n++) {
+        if (!form.isConnected || filters !== selection().toString()) {
+          stopped = true;
+          break;
+        }
+        status.textContent = 'GA4 · ' + data.rows.length + ' rows · request ' + (n + 1);
+        const page = await post({ ...query, offset: data.rows.length });
+        const rows = page.rows ?? [];
+        if (!Array.isArray(rows) || rows.length > 1000) throw Error('Invalid GA4 response.');
+        data.rows.push(...rows);
+        data.total = page.total ?? data.total;
+        data.thresholded ||= page.thresholded;
+        data.loss ||= page.loss;
+        data.incomplete = data.total == null ? rows.length === 1000 : data.rows.length < data.total;
+        if (rows.length < 1000 || !data.incomplete) break;
+      }
+    } catch (error) {
+      data.incomplete = true;
+      message = error.message;
+    }
+    const resume = data.incomplete && data.rows.length < 20000 && data.rows.length % 1000 === 0;
+    try {
+      if (!form.isConnected) return;
+      if (filters !== selection().toString()) throw Error('Page filters changed. Reload the Analytics data.');
+      if (data.rows.length || !message) await display(partial, filters);
+      status.textContent = [message, stopped && 'Cancelled.', resume && 'Incomplete. Resume to continue from this offset.'].filter(Boolean).join(' ');
+    } catch (error) {
+      status.textContent = error.message;
     } finally {
-      run.disabled = false;
+      if (!resume) partial = null;
+      run.textContent = resume ? 'Resume GA4' : 'Read organic landing pages';
+      cancel.hidden = true;
+      controls.forEach(control => { control.disabled = false; });
+    }
+  };
+  form.oninput = event => {
+    if (event.target !== budget) {
+      partial = null;
+      run.textContent = 'Read organic landing pages';
     }
   };
   return form;

@@ -532,6 +532,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in client HTML and other formats"},
      {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded HTML or PDF report or preview a saved audit for Google Sheets"},
      {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
+     {"method":"POST","path":"/api/audits/:id/crawl","purpose":"Review selected text with a local site dictionary and editorial exclusions"},
      {"method":"GET","path":"/api/audits/:id/captures","purpose":"Inspect or export private crawl captures"},
      {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
      {"method":"GET","path":"/api/audits/:id/evidence","purpose":"Filter, compare or export local URL evidence for a saved crawl"},
@@ -548,6 +549,7 @@ fn routes() -> Value {
      {"method":"POST","path":"/api/crux","purpose":"Request optional field observations from Google CrUX"},
      {"method":"POST","path":"/api/draft","purpose":"Analyze unsaved draft text locally"},
      {"method":"POST","path":"/api/measurements","purpose":"Request optional external or local measurements"},
+     {"method":"POST","path":"/api/landing-pages/preview","purpose":"Normalize landing URLs with the saved crawl filters without fetching them"},
      {"method":"POST","path":"/api/markup","purpose":"Validate proposed JSON-LD"},
      {"method":"POST","path":"/api/logs","purpose":"Import access logs, manage log projects or inspect crawler activity"},
      {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
@@ -569,6 +571,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download a retained audit or issue, including client HTML, XLSX and PDF"},
      {"method":"POST","path":"/api/runs/:runId/export","purpose":"Download a branded HTML or PDF report or preview a retained audit for Google Sheets"},
      {"method":"GET","path":"/api/runs/:runId/crawl","purpose":"Inspect or export the crawl from a retained run"},
+     {"method":"POST","path":"/api/runs/:runId/crawl","purpose":"Review selected text with a local site dictionary and editorial exclusions"},
      {"method":"POST","path":"/api/runs/:runId/save","purpose":"Store a finished run that could not be saved the first time"},
      {"method":"GET","path":"/api/events","purpose":"Live run progress as Server-Sent Events"}
     ]);
@@ -789,6 +792,7 @@ mod request;
 use request::*;
 
 struct DashboardRun {
+    review: Option<prompts::automatic::Automatic>,
     search_console: Option<search_console::Snapshot>,
     options: AuditOptions,
     config: Value,
@@ -803,6 +807,7 @@ impl DashboardRun {
         Self {
             options,
             config,
+            review: None,
             search_console: None,
             site_profile: None,
             replayed_from: None,
@@ -1707,6 +1712,22 @@ async fn crawl_projection(
     };
     if field(&query, "view") != Some("architecture") {
         static ANALYSIS: Semaphore = Semaphore::const_new(1);
+        // Only one text projection can own the slot. Never expose text or URLs in progress.
+        static PROGRESS: Mutex<Option<(String, bool, &'static str, usize)>> = Mutex::new(None);
+        let semantic = field(&query, "view") == Some("semantic");
+        if semantic && field(&query, "progress") == Some("1") {
+            return good(
+                PROGRESS
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .filter(|(owner, temp, _, _)| owner == id && *temp == retained)
+                    .map_or(
+                        Value::Null,
+                        |(_, _, phase, count)| json!({"phase":phase,"pages":count}),
+                    ),
+            );
+        }
         let Ok(permit) = ANALYSIS.try_acquire() else {
             return fail(
                 StatusCode::CONFLICT,
@@ -1719,7 +1740,13 @@ async fn crawl_projection(
         return tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let start = std::time::Instant::now();
-            let expired = || start.elapsed() >= std::time::Duration::from_secs(180);
+            let expired =
+                || start.elapsed() >= Duration::from_secs(if semantic { 900 } else { 180 });
+            let progress = |phase, count| {
+                if count == 1 || count % 8 == 0 {
+                    *PROGRESS.lock().unwrap() = Some((id.clone(), retained, phase, count));
+                }
+            };
             if field(&query, "view") == Some("search-repairs") {
                 return source
                     .search_repairs(&app.store, &|| active.is_closed() || expired())
@@ -1731,9 +1758,15 @@ async fn crawl_projection(
                 &app.store,
                 &id,
                 &query,
-                Some(&|| active.is_closed() || expired()),
+                Some(&|| active.is_closed() || expired() || *app.stream_shutdown.borrow()),
+                &progress,
             );
-            if expired() {
+            if semantic {
+                *PROGRESS.lock().unwrap() = None;
+            }
+            if semantic && expired() {
+                option_error("Semantic analysis exceeded 15 minutes. Narrow the selection.")
+            } else if expired() {
                 option_error("Text analysis exceeded three minutes. Narrow the selection.")
             } else {
                 result
@@ -1926,6 +1959,7 @@ fn crawl_inventory(
     id: &str,
     query: &[(String, String)],
     cancelled: Option<&(dyn Fn() -> bool + Sync)>,
+    progress: &(dyn Fn(&'static str, usize) + Sync),
 ) -> Response {
     use crate::explorer::{InventoryExport, InventoryQuery};
     let budget = match report {
@@ -1951,6 +1985,7 @@ fn crawl_inventory(
             *v,
             "search-content"
                 | "search-links"
+                | "link-ideas"
                 | "anchors"
                 | "links"
                 | "redirects"
@@ -1965,7 +2000,7 @@ fn crawl_inventory(
         store,
         (url.is_some() && view != Some("search-content"))
             || kind == Some("broken-inlinks")
-            || matches!(view, Some("anchors" | "links" | "redirects"))
+            || matches!(view, Some("anchors" | "links" | "redirects" | "link-ideas"))
             || (view == Some("phrases") && field(query, "textSource") == Some("anchors")),
         cancelled.unwrap_or(&|| false),
     ) {
@@ -2030,8 +2065,15 @@ fn crawl_inventory(
         };
         if let Some(cancelled) = cancelled {
             filters.cancelled = cancelled;
-        } else if matches!(view, "semantic" | "editorial") {
+            filters.progress = progress;
+        } else if matches!(view, "semantic" | "editorial" | "link-ideas") {
             return option_error("Use GET on the crawl endpoint for text analysis.");
+        }
+        if view == "link-ideas" && field(query, "queries") == Some("1") {
+            match report.search_results(store) {
+                Ok(mut saved) => filters.queries = saved["performance"]["queries"].take(),
+                Err(e) => return error(e),
+            }
         }
         let data = match Insights::build(source, &selection, &filters, |visit| {
             report.visit_findings(store, visit)
@@ -2046,9 +2088,12 @@ fn crawl_inventory(
             }
         };
         if kind.is_none() {
-            return data.page(offset, limit).map(good).unwrap_or_else(error);
+            return data
+                .page_until(offset, limit, filters.cancelled)
+                .map(good)
+                .unwrap_or_else(error);
         }
-        return match report_file(|out| data.csv(out)) {
+        return match report_file(|out| data.csv_until(out, filters.cancelled)) {
             Ok(file) => (
                 [
                     (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
@@ -2718,6 +2763,10 @@ fn start_due_schedule(app: &App) -> Result<()> {
         return Ok(());
     };
     if let Some(claim) = schedule::claim_due(&app.store, schedule::now())? {
+        if claim.monitor {
+            drop(session);
+            return schedule::run_monitor(&app.store, &claim);
+        }
         let mut job = DashboardRun::new(claim.options, claim.config);
         job.scheduled = Some(claim.id);
         job.site_profile = claim.profile;
@@ -2733,9 +2782,10 @@ fn launch_run(
     lock: std::fs::File,
 ) -> Value {
     let DashboardRun {
+        review,
         search_console,
         options: opts,
-        config,
+        mut config,
         site_profile,
         replayed_from,
         scheduled,
@@ -2812,8 +2862,20 @@ fn launch_run(
         );
         let destination = (opts.save || scheduled.is_some() || validation.is_some())
             .then_some((app.store.path.as_path(), checkpoint_scope.as_str()));
+        let observer = review.and_then(|r| r.start(&app, &run_id, cancel.clone(), opts.save));
+        let reviewing = observer.is_some();
+        if reviewing {
+            progress(json!({"reviewRequested":true}));
+        }
         let outcome = crate::resource::telemetry::monitor(&progress, || {
-            engine::audit_for_store(&opts, &config, cancel.clone(), progress, destination)
+            engine::audit_observed(
+                &opts,
+                &config,
+                cancel.clone(),
+                progress,
+                destination,
+                observer,
+            )
         })
         .and_then(|mut report| {
             if validation.is_none() {
@@ -2853,8 +2915,14 @@ fn launch_run(
             match outcome {
                 Ok(mut report) => {
                     let result = &mut report.header;
+                    if reviewing {
+                        result["run"]["reviewRunId"] = json!(run_id);
+                    }
                     result["run"]["save"] = json!(opts.save);
                     result["run"]["effectiveOptions"] = serde_json::to_value(&opts).unwrap();
+                    if let Some(runtime) = config["_runtime"].as_object_mut() {
+                        runtime.remove("signIn");
+                    }
                     result["run"]["effectiveConfig"] = config.clone();
                     if let Some(profile) = site_profile {
                         result["run"]["siteProfile"] = profile;
@@ -2905,8 +2973,14 @@ fn launch_run(
                             RetainedReport::Spooled(Arc::new(report))
                         }
                     });
+                    if reviewing && session.state["status"] == "error" {
+                        cancel.store(true, Ordering::Release);
+                    }
                 }
                 Err(e) => {
+                    if reviewing {
+                        cancel.store(true, Ordering::Release);
+                    }
                     session.state["status"] = json!("error");
                     session.state["error"] = crate::errors::classify_message(&e.to_string());
                     if validation.is_some() {
@@ -2990,6 +3064,10 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/investigate.css" => (include_bytes!("../ui/workbench/investigate.css"), CSS),
         "/workbench/architecture.css" => (include_bytes!("../ui/workbench/architecture.css"), CSS),
         "/workbench/locale.js" => (include_bytes!("../ui/workbench/locale.js"), JS),
+        "/workbench/stopwords.json" => (
+            include_bytes!("rules/group2/stopwords.json"),
+            "application/json",
+        ),
         "/workbench/locales.json" => (
             include_bytes!("../ui/workbench/locales.json"),
             "application/json; charset=utf-8",
@@ -3315,7 +3393,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if audit.is_none()
                 && matches!(
                     action,
-                    search_console::Action::Analytics(_) | search_console::Action::Inspect { .. }
+                    search_console::Action::Analytics(_)
+                        | search_console::Action::Inspect { .. }
+                        | search_console::Action::InspectionPreview { .. }
                 )
             {
                 return option_error("Select a saved audit for this action.");
@@ -3387,6 +3467,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(response) => response,
                 Err(_) => option_error("Could not access project notes."),
             };
+        }
+        if path == "/api/landing-pages/preview" {
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Expected a JSON request.");
+            };
+            return landing_preview(&app.store, &input);
         }
         if path == "/api/markup" {
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
@@ -3474,6 +3560,23 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             return extraction_preview(&app, req).await;
         }
         if let ["api", source @ ("audits" | "runs"), id, section] = seg.as_slice() {
+            if *section == "crawl" && method == "POST" {
+                if field(&query, "view") != Some("editorial")
+                    || field(&query, "against").is_some()
+                    || field(&query, "reviewOptions").is_some()
+                {
+                    return option_error("Use view=editorial for a local dictionary.");
+                }
+                let Ok(bytes) = to_bytes(req.into_body(), 64 * 1024).await else {
+                    return option_error("Review settings exceed 64 KiB.");
+                };
+                let Ok(options) = String::from_utf8(bytes.to_vec()) else {
+                    return option_error("Use UTF-8 review settings.");
+                };
+                let mut query = query;
+                query.push(("reviewOptions".into(), options));
+                return crawl_projection(app, id, *source == "runs", query).await;
+            }
             if *section == "crawl"
                 && method == "GET"
                 && matches!(
@@ -3482,6 +3585,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         "architecture"
                             | "semantic"
                             | "editorial"
+                            | "link-ideas"
                             | "search-repairs"
                             | "search-content"
                             | "search-links"
@@ -3588,8 +3692,15 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(input) => input,
                 Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
             };
-            if !valid_id(&input.audit_id) || !matches!(input.interval_hours, 24 | 168) {
-                return option_error("Choose a saved audit and a daily or weekly schedule.");
+            if !valid_id(&input.audit_id)
+                || !matches!(input.interval_hours, 24 | 168)
+                || input
+                    .monitor_minutes
+                    .is_some_and(|m| !(15..=720).contains(&m))
+            {
+                return option_error(
+                    "Choose a saved audit and a daily, weekly or 15–720 minute page schedule.",
+                );
             }
             return match schedule::create(&app.store, input, schedule::now()) {
                 Ok(schedule::CreateOutcome::Created) => {
@@ -3631,9 +3742,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             };
             if (update.alerts.is_none()
                 && update.enabled.is_none()
+                && update.monitor_minutes.is_none()
                 && update.interval_hours.is_none()
                 && update.profile_mode.is_none()
                 && update.profile_id.is_none())
+                || update
+                    .monitor_minutes
+                    .is_some_and(|m| !(15..=720).contains(&m) || update.interval_hours.is_some())
                 || update
                     .interval_hours
                     .is_some_and(|hours| !matches!(hours, 24 | 168))
@@ -3729,6 +3844,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if let Err(error) = check_memory_minimum(&value, &bytes) {
                 return *error;
             }
+            let review = value.as_object_mut().and_then(|o| o.remove("auditReview"));
+            let sign_in = value
+                .as_object_mut()
+                .and_then(|o| o.remove("browserSignIn"));
             let search_console = value
                 .as_object_mut()
                 .and_then(|o| o.remove("searchConsole"));
@@ -3736,6 +3855,52 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
+            if let Some(sign_in) = sign_in {
+                let opts = &job.options;
+                let marker = sign_in["marker"].as_str().unwrap_or("");
+                let Ok(url) = crate::context::validate_url(&opts.url) else {
+                    return option_error("Enter an authorized website address.");
+                };
+                if sign_in["origin"] != url.origin().ascii_serialization()
+                    || sign_in["authorized"] != true
+                    || !(url.scheme() == "https"
+                        || matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+                    || !regex::Regex::new(r"^[.#][a-zA-Z_][a-zA-Z0-9_-]{0,79}$")
+                        .unwrap()
+                        .is_match(marker)
+                    || !opts.crawl
+                    || opts.staging
+                    || opts.sitemap_only
+                    || !opts.seed_urls.is_empty()
+                    || !opts.landing_pages.is_empty()
+                    || opts.measure_cwv
+                    || opts.concurrency != 1
+                    || opts.sitemap_discovery_enabled(&job.config)
+                    || job.config["crawler"]["respect_robots"] == false
+                    || !job.config["crawler"]["network_profile"].is_null()
+                    || !job.config["crawler"]["robots_simulation"].is_null()
+                    || job.config["_runtime"]["captureMiB"].is_number()
+                    || search_console.is_some()
+                {
+                    return option_error(
+                        "Authorize one HTTPS origin, a signed-in #id or .class, and a linked crawl with one worker, live robots and no rendering, sitemap imports, captures or other credentials.",
+                    );
+                }
+                job.config["_runtime"]["signIn"] = json!(marker);
+            }
+            if let Some(input) = review {
+                job.review = Some(
+                    match prompts::automatic::Automatic::parse(&app, input, &job) {
+                        Ok(review) => review,
+                        Err(error) => return option_error(error),
+                    },
+                );
+            }
+            if !job.options.landing_pages.is_empty()
+                && job.config["crawler"]["robots_simulation"].is_object()
+            {
+                return option_error("Choose a saved audit without a robots.txt simulation.");
+            }
             if let Some(input) = search_console {
                 use search_console::{Input, Snapshot};
                 let Ok(input) = serde_json::from_value::<Input>(input) else {
@@ -3925,7 +4090,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if seg.get(3) == Some(&"crawl") {
                 let report = report.clone();
                 drop(s);
-                return crawl_inventory(&report, &app.store, id, &query, None);
+                return crawl_inventory(&report, &app.store, id, &query, None, &|_, _| {});
             }
             if seg.get(3) == Some(&"export") && method == "GET" {
                 return invalid_export(export_format);
@@ -4076,6 +4241,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     id,
                     &query,
                     None,
+                    &|_, _| {},
                 );
             }
             let comparing = seg.get(3) == Some(&"compare") && method == "GET";
@@ -5098,6 +5264,20 @@ mod interface_tests {
             verbose: false,
             desktop: false,
         }
+    }
+    #[test]
+    fn automatic_review_requires_one_explicit_authorization_per_crawl() {
+        let app = app();
+        let opts = parse_run_args(&json!({"url":"https://example.test/","crawl":true})).unwrap();
+        let job = DashboardRun::new(opts, json!({"crawler":{"record_text":true}}));
+        assert!(job.review.is_none());
+        let input = json!({"authorized":false,"path":"/","connectionId":"fixture",
+            "plan":{"audit":"https://example.test/","provider":"lmstudio","model":"test","questions":["Intent?"],
+             "requestLimit":14,"tokenLimit":100000,"ratePerMillion":0,"costCents":0}});
+        let error = prompts::automatic::Automatic::parse(&app, input, &job)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("Authorize visible text"));
     }
     #[test]
     fn stale_confirmation_never_replaces_a_new_temporary_report() {

@@ -48,7 +48,8 @@ pub(super) fn bounded(
     }
     Ok(number as usize)
 }
-pub(super) const RUN_OPTIONS: [&str; 20] = [
+pub(super) const RUN_OPTIONS: [&str; 21] = [
+    "landingPages",
     "urlList",
     "listFormat",
     "question",
@@ -285,6 +286,41 @@ pub(super) fn check_memory_minimum(body: &Value, bytes: &[u8]) -> Result<(), Box
         ));
     }
     Ok(())
+}
+
+pub(super) fn landing_preview(store: &Store, input: &Value) -> Response {
+    use crate::url_filter::{UrlFilter, UrlFilterOptions};
+    let Some(urls) = input["urls"].as_array().filter(|urls| urls.len() <= 500) else {
+        return option_error("Preview at most 500 URLs per batch.");
+    };
+    let request = json!({"url":input["url"], "sourceAuditId":input["sourceAuditId"],
+        "crawl":true, "staging":false});
+    let job = match resolve_dashboard_run(store, &request) {
+        Ok(job) => job,
+        Err(error) => return *error,
+    };
+    if job.config["crawler"]["robots_simulation"].is_object() {
+        return option_error("Choose a saved audit without a robots.txt simulation.");
+    }
+    let Ok(start) = crate::context::validate_url(&job.options.url) else {
+        return option_error("Invalid start URL.");
+    };
+    let options = UrlFilterOptions::from_crawler_config(&job.config["crawler"]);
+    let filter = match UrlFilter::new(options) {
+        Ok(filter) => filter,
+        Err(error) => return option_error(error),
+    };
+    let normalized = urls.iter().map(|value| {
+        let raw = value.as_str()?;
+        let url = filter.normalize_url(raw);
+        let parsed = crate::context::validate_url(&url).ok()?;
+        (url.len() <= 2048
+            && parsed.origin() == start.origin()
+            && crate::crawler::eligible_resource(&url, start.host_str()?)
+            && filter.should_crawl(&url))
+        .then_some(url)
+    });
+    good(json!(normalized.collect::<Vec<_>>()))
 }
 
 pub(super) fn resolve_dashboard_run(
@@ -524,6 +560,7 @@ pub(super) fn resolve_dashboard_run(
             .filter(|(key, value)| RUN_OPTIONS.contains(&key.as_str()) && !value.is_null())
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
+        settings.remove("landingPages");
         settings.entry("measureCwv").or_insert(json!(false));
         if let Some(seeds) = recorded
             .get("seedUrls")

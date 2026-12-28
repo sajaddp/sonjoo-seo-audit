@@ -3166,6 +3166,97 @@ fn high_page_budget_is_exact_and_variants_need_corroboration() {
 }
 
 #[test]
+fn landing_pages_are_seeds_without_inventing_links() {
+    use sonjoo::{config, engine};
+    let fail = Arc::new(AtomicBool::new(false));
+    let unavailable = fail.clone();
+    let site = Server::new(move |r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked"),
+        "/" => Response::html("<title>Start</title><a class='skip' href='/parent'>Parent</a>"),
+        "/parent" if unavailable.load(Ordering::Relaxed) => Response::new(500, "unavailable"),
+        "/parent" => Response::html("<title>Parent</title><a href='/later'>Later</a>"),
+        "/alone" | "/later" => Response::html("<title>Landing</title>"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"delay_ms":0,"per_host_delay_ms":0},
+            "rules":{"enable":["core-title-present"]}}),
+    );
+    let audit = |max_pages, settings| {
+        engine::audit_configured(
+            &engine::AuditOptions {
+                url: site.url("/"),
+                crawl: true,
+                measure_cwv: false,
+                discover_sitemaps: Some(false),
+                concurrency: 1,
+                max_pages,
+                landing_pages: [
+                    (site.url("/alone"), vec!["ga4".into(), "gsc".into()]),
+                    (site.url("/later"), vec!["gsc".into()]),
+                    (site.url("/blocked"), vec!["ga4".into()]),
+                ]
+                .into(),
+                ..Default::default()
+            },
+            settings,
+            Arc::default(),
+            |_| {},
+        )
+        .unwrap()
+    };
+    let report = audit(10, &config);
+    let rows = report["extras"]["crawlIndex"]["rows"].as_array().unwrap();
+    let row = |path| rows.iter().find(|r| r["url"] == site.url(path)).unwrap();
+    let sources = &report["coverage"]["discovery"]["bySource"];
+    assert_eq!(sources["ga4"]["eligible"], 1);
+    assert_eq!(sources["gsc"]["measured"], 2);
+    assert_eq!(site.count("/alone"), 1);
+    assert_eq!(site.count("/blocked"), 0);
+    assert_eq!(row("/alone")["sources"], serde_json::json!(["ga4", "gsc"]));
+    assert_eq!(row("/alone")["inlinkCount"], 0);
+    assert_eq!(row("/alone")["orphanCandidate"], true);
+    assert_eq!(row("/later")["inlinkCount"], 1);
+    assert_eq!(row("/later")["orphanCandidate"], false);
+    assert_eq!(row("/blocked")["orphanCandidate"], false);
+    assert_eq!(row("/alone")["linkCoverage"], "complete");
+    let mut filtered = config.clone();
+    filtered["crawler"]["exclude_link_selectors"] = serde_json::json!([".skip"]);
+    let scoped = audit(10, &filtered);
+    let later = scoped["extras"]["crawlIndex"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["url"] == site.url("/later"))
+        .unwrap();
+    assert_eq!(later["linkCoverage"], "incomplete");
+    assert!(later["orphanCandidate"].is_null());
+    for limit in [2, 10] {
+        fail.store(limit == 10, Ordering::Relaxed);
+        let limited = audit(limit, &config);
+        let rows = limited["extras"]["crawlIndex"]["rows"].as_array().unwrap();
+        assert!(rows.iter().all(|r| r["orphanCandidate"] != true));
+        let alone = rows
+            .iter()
+            .find(|r| r["url"] == site.url("/alone"))
+            .unwrap();
+        assert_eq!(alone["linkCoverage"], "incomplete");
+        assert!(alone["orphanCandidate"].is_null());
+    }
+    assert!(
+        engine::AuditOptions {
+            url: site.url("/"),
+            crawl: true,
+            landing_pages: [("https://other.example/".into(), vec!["ga4".into()])].into(),
+            ..Default::default()
+        }
+        .validate()
+        .is_err()
+    );
+}
+
+#[test]
 fn explicit_sitemap_limits_collection_and_keeps_unmeasured_members_unknown() {
     use sonjoo::{config, engine};
     let site = Server::new(|r| {
@@ -3416,6 +3507,138 @@ fn product_alternatives_must_be_supported_and_cannot_borrow_a_foreign_offer() {
             "{product}"
         );
     }
+}
+
+#[test]
+fn appearance_checks_recipe_and_profile_in_all_three_formats() {
+    let report = appearance(
+        r#"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+          {"@type":"Recipe","name":"Tea","image":"https://example.com/t","nutrition":{"calories":"3"},"recipeYield":"4 servings"},
+          {"@type":"ProfilePage","mainEntity":{"@type":"Person","name":"Jo"}}
+        ]}</script>
+        <div itemscope itemtype="https://schema.org/Recipe">
+          <span itemprop="name">Tea</span><img itemprop="image" src="https://example.com/t">
+        </div>
+        <div itemscope itemtype="https://schema.org/ProfilePage">
+          <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Person">
+            <span itemprop="name">Jo</span>
+          </div>
+        </div>
+        <div vocab="https://schema.org" typeof="Recipe">
+          <span property="name">Tea</span><img property="image" src="https://example.com/t">
+        </div>
+        <div vocab="https://schema.org" typeof="ProfilePage">
+          <div property="mainEntity" typeof="Person"><span property="name">Jo</span></div>
+        </div>"#,
+    );
+    let rows = report["details"]["structuredData"]["entities"]
+        .as_array()
+        .unwrap();
+    for format in ["JSON-LD", "Microdata", "RDFa"] {
+        for kind in ["Recipe", "ProfilePage"] {
+            let row = rows
+                .iter()
+                .find(|r| r["format"] == format && r["type"] == kind)
+                .unwrap();
+            assert_eq!(row["search"]["eligibility"], "meets-checked-requirements");
+            assert_eq!(row["advisory"][0]["range"], "supported");
+        }
+    }
+}
+
+#[test]
+fn appearance_resolves_local_types_and_separates_advice_from_missing_fields() {
+    let report = appearance(
+        r##"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+          {"@type":"ProfilePage","mainEntity":{"@id":"#shop"}},
+          {"@type":"ProfilePage","mainEntity":{"@id":"#missing"}},
+          {"@type":"ProfilePage","mainEntity":{"@type":"Product","name":"Pen"}},
+          {"@type":"Recipe","name":"Tea","image":42,"nutrition":{"calories":"2 kcal"}},
+          {"@type":["Thing","NewsArticle"],"author":[{"@id":"#shop"},{"@type":"Person"}]},
+          {"@id":"#shop","@type":"Store","name":"Store","headline":5}
+        ]}</script>"##,
+    );
+    let details = &report["details"]["structuredData"];
+    assert_eq!(details["coverageVersion"], 2);
+    let rows = details["entities"].as_array().unwrap();
+    assert_eq!(
+        rows[0]["search"]["eligibility"],
+        "meets-checked-requirements"
+    );
+    assert_eq!(rows[1]["search"]["eligibility"], "incomplete");
+    assert_eq!(rows[1]["advisory"][0]["range"], "unresolved");
+    assert_eq!(rows[2]["search"]["eligibility"], "missing-or-invalid");
+    let recipe = rows.iter().find(|r| r["type"] == "Recipe").unwrap();
+    assert_eq!(
+        recipe["search"]["requiredIssues"],
+        serde_json::json!(["image", "recipeYield"])
+    );
+    let article = rows.iter().find(|r| r["type"] == "Thing").unwrap();
+    assert_eq!(article["advisory"][0]["domain"], "supported");
+    assert_eq!(article["advisory"][0]["range"], "supported");
+    assert_eq!(article["advisory"][1]["path"], "author[1]");
+    assert_eq!(article["advisory"][1]["range"], "supported");
+    let shop = rows.iter().find(|r| r["id"] == "#shop").unwrap();
+    assert_eq!(shop["advisory"][0]["domain"], "outside supported domains");
+    assert_eq!(shop["advisory"][0]["range"], "outside supported ranges");
+    let authors = [r#"{"@type":"Person"}"#; 33].join(",");
+    let limited = appearance(&format!(
+        r#"<script type="application/ld+json">{{"@context":"https://schema.org","@type":"Article","author":[{authors}]}}</script>"#
+    ));
+    assert_eq!(limited["details"]["structuredData"]["truncated"], true);
+}
+
+#[test]
+fn appearance_tracks_only_references_that_affect_the_requirement() {
+    let report = appearance(
+        r##"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+          {"@type":"Recipe","name":"Tea","image":"https://example.com/t","nutrition":{"@id":"#missing"}},
+          {"@type":"Recipe","name":"Tea","author":{"@id":"#missing"}},
+          {"@type":"BreadcrumbList","itemListElement":[{"@id":"#first"},{"@id":"#last"}]},
+          {"@id":"#first","@type":"ListItem","position":1,"name":"Home","item":"https://example.com"},
+          {"@id":"#last","@type":"ListItem","position":2,"name":"Tea"},
+          {"@type":"Recipe","name":"Soup","image":"https://example.com/s",
+            "nutrition":{"@context":"https://other.invalid","calories":"2"}},
+          {"@type":"Product","name":"Pen","offers":{"@type":"Offer",
+            "priceSpecification":{"@context":"https://other.invalid","price":"4"}}},
+          {"@type":"Product","name":"Pen","offers":{"@type":"Offer","price":"5",
+            "priceSpecification":{"@context":"https://other.invalid","priceCurrency":"USD"}}}
+        ]}</script>"##,
+    );
+    let rows = &report["details"]["structuredData"]["entities"];
+    assert_eq!(rows[0]["search"]["eligibility"], "incomplete");
+    assert_eq!(rows[0]["search"]["unresolved"][0], "nutrition.calories");
+    assert_eq!(rows[1]["search"]["eligibility"], "missing-or-invalid");
+    assert_eq!(
+        rows[2]["search"]["eligibility"],
+        "meets-checked-requirements"
+    );
+
+    assert_eq!(rows[5]["search"]["eligibility"], "incomplete");
+    assert_eq!(rows[6]["search"]["eligibility"], "incomplete");
+    let product = &rows[8]["search"];
+    assert_eq!(product["eligibility"], "meets-checked-requirements");
+    assert!(
+        product["missingRecommended"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|key| key == "offers.priceCurrency")
+    );
+
+    let mut graph = vec![serde_json::json!({"@type":"ProfilePage","mainEntity":{"@id":"#0"}})];
+    for i in 0..128 {
+        graph.push(serde_json::json!({"@id":format!("#{i}"),"@type":"Person","name":"Jo"}));
+    }
+    graph.push(serde_json::json!({"@id":"#0","@type":"Product"}));
+    let data = serde_json::json!({"@context":"https://schema.org","@graph":graph});
+    let report = appearance(&format!(
+        r#"<script type="application/ld+json">{data}</script>"#
+    ));
+    assert_eq!(
+        report["details"]["structuredData"]["entities"][0]["search"]["eligibility"],
+        "incomplete"
+    );
 }
 
 #[test]

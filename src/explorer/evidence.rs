@@ -336,7 +336,7 @@ impl Batch {
                 "Coverage may be incomplete. Google may omit pages."
             });
             if matches!(scope, Scope::Property(_)) && self.rows.len() == search_console::LIMIT {
-                note.push_str(" Import stopped at 10,000 rows. Results may be truncated.");
+                note.push_str(" Import stopped at 20,000 rows. Results may be truncated.");
             }
             let duplicates = self
                 .rows

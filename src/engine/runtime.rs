@@ -233,7 +233,9 @@ fn configure_fetcher(
     Ok(fetcher)
 }
 fn open_link_cache(config: &Value) -> Option<Arc<crate::external::LinkCache>> {
-    if config["crawler"].get("network_profile").is_some() {
+    if config["crawler"].get("network_profile").is_some()
+        || config["_runtime"]["signIn"].is_string()
+    {
         return None;
     }
     let ttl = number(config, "external_links", "cache_ttl_days", 7.);
@@ -368,11 +370,16 @@ fn collect_pages_impl(
         }
         fetcher.simulated_robots = Some(simulation.text.into());
     }
+    if let Some(marker) = config["_runtime"]["signIn"].as_str() {
+        progress(json!({"activity":"Opening a private sign-in window…"}));
+        fetcher = fetcher.signed_in(marker)?;
+    }
     let network_evidence = fetcher.network_evidence();
     if let Some(route) = &network_evidence {
         progress(json!({"activity":"Using a scoped local network profile","networkProfile":route}));
     }
-    if !opts.sitemap_only
+    if fetcher.login.is_none()
+        && !opts.sitemap_only
         && opts.seed_urls.is_empty()
         && !matches!(
             mode,
@@ -395,10 +402,12 @@ fn collect_pages_impl(
             concurrency: opts.concurrency,
             timeout_ms: opts.timeout,
             filter,
-            respect_robots: !opts.staging
-                && config["crawler"]["respect_robots"]
-                    .as_bool()
-                    .unwrap_or(true),
+            landing_pages: opts.landing_pages.clone(),
+            respect_robots: !opts.landing_pages.is_empty()
+                || !opts.staging
+                    && config["crawler"]["respect_robots"]
+                        .as_bool()
+                        .unwrap_or(true),
             delay_ms: number(config, "crawler", "delay_ms", 100.) as u64,
             per_host_delay_ms: number(config, "crawler", "per_host_delay_ms", 200.) as u64,
             per_host_concurrency: config["crawler"]["per_host_concurrency"]
@@ -425,7 +434,7 @@ fn collect_pages_impl(
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(crate::AUDIT_USER_AGENT)
                 .into(),
-            collect_sitemap: true,
+            collect_sitemap: fetcher.login.is_none(),
             discover_sitemaps: opts.sitemap_discovery_enabled(config),
             seed_urls: opts.seed_urls.clone(),
             sitemap_only: opts.sitemap_only,
@@ -534,6 +543,15 @@ fn collect_pages_impl(
             ),
             CollectionMode::Single => bail!("Single-page collection cannot crawl"),
         };
+        if transport
+            .login
+            .as_ref()
+            .is_some_and(|login| login.stopped.load(std::sync::atomic::Ordering::Acquire))
+        {
+            bail!(
+                "Private session closed or the signed-in page check failed. No login page was scored."
+            );
+        }
         transport.check_body_staging()?;
         for page in &mut outcome.pages {
             page.now = Some(started_at);
@@ -807,10 +825,23 @@ pub fn audit_for_store(
     opts: &AuditOptions,
     config: &Value,
     cancel: Arc<AtomicBool>,
-    mut progress: impl FnMut(Value),
+    progress: impl FnMut(Value),
     destination: Option<(&std::path::Path, &str)>,
 ) -> Result<SpooledAudit> {
-    let mut journal = if let Some((database, scope)) = destination.filter(|_| opts.crawl) {
+    audit_observed(opts, config, cancel, progress, destination, None)
+}
+
+pub(crate) fn audit_observed(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+    mut progress: impl FnMut(Value),
+    destination: Option<(&std::path::Path, &str)>,
+    observer: Option<pipeline::PageObserver>,
+) -> Result<SpooledAudit> {
+    let mut journal = if let Some((database, scope)) =
+        destination.filter(|_| opts.crawl && config["_runtime"]["signIn"].is_null())
+    {
         opts.validate()?;
         crate::config::assert_runnable_config(config, None, &opts.categories)?;
         aborted(&cancel)?;
@@ -832,6 +863,7 @@ pub fn audit_for_store(
         &mut progress,
         &mut journal,
         captures.clone(),
+        observer,
     )?;
     let mut report = analyze_contexts_with_rows(opts, config, collected, cancel, progress, true)?;
     report.captures = captures;
@@ -846,7 +878,7 @@ pub fn collect_spooled_audit(
     cancel: Arc<AtomicBool>,
     progress: impl FnMut(Value),
 ) -> Result<SpoolCollected> {
-    collect_spooled(opts, config, cancel, progress, &mut None, None)
+    collect_spooled(opts, config, cancel, progress, &mut None, None, None)
 }
 
 fn collect_spooled(
@@ -856,9 +888,11 @@ fn collect_spooled(
     progress: impl FnMut(Value),
     journal: &mut Option<CrawlJournal>,
     captures: Option<Arc<crate::captures::Capture>>,
+    observer: Option<pipeline::PageObserver>,
 ) -> Result<SpoolCollected> {
     anyhow::ensure!(opts.crawl, "A spooled collection requires crawl mode");
     let mut pages = PageSpool::new()?;
+    pages.observer = observer;
     let (collected, _, index) = collect_pages_impl(
         opts,
         config,
@@ -866,6 +900,7 @@ fn collect_spooled(
         CollectionMode::Spool(&mut pages, journal.as_ref(), captures),
         progress,
     )?;
+    pages.observer = None;
     if !opts.sitemap_only && opts.seed_urls.is_empty() {
         let target =
             crate::url_filter::UrlFilter::normalize_with_options(&opts.url, &pages.filters);
@@ -902,9 +937,10 @@ fn collect_audit(
     progress: &mut impl FnMut(Value),
     journal: &mut Option<CrawlJournal>,
     captures: Option<Arc<crate::captures::Capture>>,
+    observer: Option<pipeline::PageObserver>,
 ) -> Result<AuditInput> {
     if opts.crawl {
-        return collect_spooled(opts, config, cancel, progress, journal, captures)
+        return collect_spooled(opts, config, cancel, progress, journal, captures, observer)
             .map(AuditInput::from);
     }
     let (mut collected, _, _) = collect_pages_impl(
@@ -1079,7 +1115,13 @@ fn analyze_contexts_with_rows(
         {
             bail!("Cannot analyze live pages without the configured network profile");
         }
-        configure_fetcher(fetcher, opts, config, cancel.clone(), scoped_replay)
+        configure_fetcher(
+            fetcher,
+            opts,
+            config,
+            cancel.clone(),
+            scoped_replay || config["_runtime"]["signIn"].is_string(),
+        )
     })?;
     let mut external = None;
     let selected = crate::external::Selection {
@@ -1109,6 +1151,7 @@ fn analyze_contexts_with_rows(
     if opts.crawl && !stored_analysis {
         let mut last_inventory = crate::sitemap::LastInventory::default();
         let mut missing_url = false;
+        let mut server_error = false;
         let mut site = crate::peers::Peers::new()?;
         let filters = crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
         let rendered_discovery = crawl_report["discovery"]["javascript"]["enabled"] == true;
@@ -1148,6 +1191,7 @@ fn analyze_contexts_with_rows(
                 }
                 Ok(row)
             })??;
+            server_error |= row["statusCode"].as_u64().is_some_and(|s| s >= 500);
             site.append(&row, &filters)?;
         }
         for index in 0..pages.len() {
@@ -1192,8 +1236,10 @@ fn analyze_contexts_with_rows(
             let mut first = site.get(0)?;
             first["linkedGraphIncomplete"] = json!(
                 list_mode
+                    || server_error
                     || !filters.include.is_empty()
                     || !filters.exclude.is_empty()
+                    || !filters.exclude_link_selectors.is_empty()
                     || failures > 0
                     || crawl_report["stoppedByDeadline"] == true
                     || crawl_report["notFetched"]
@@ -1520,6 +1566,7 @@ fn analyze_contexts_with_rows(
         && page_count > 0
         && diagnostic_skip.is_none()
         && !config["crawler"]["network_profile"].is_string()
+        && config["_runtime"]["signIn"].is_null()
         && !comparisons.iter().any(|v| v["hostRateLimited"] == true)
     {
         missing_routes = pages.with_context(0, |page| {
@@ -1547,6 +1594,7 @@ fn analyze_contexts_with_rows(
                 diagnostic_skip.or_else(|| {
                     if stored_analysis
                         || list_mode
+                        || config["_runtime"]["signIn"].is_string()
                         || !entry.collect_tls
                         || config["crawler"]["network_profile"].is_string()
                     {

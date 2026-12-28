@@ -281,6 +281,8 @@ pub struct AuditOptions {
     pub question: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub seed_urls: Vec<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub landing_pages: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub invalid_seeds: Vec<Value>,
     pub crawl: bool,
@@ -311,6 +313,7 @@ impl Default for AuditOptions {
             url: String::new(),
             question: None,
             seed_urls: vec![],
+            landing_pages: Default::default(),
             invalid_seeds: vec![],
             crawl: false,
             sitemap_only: false,
@@ -348,7 +351,25 @@ impl AuditOptions {
         })
     }
     pub fn validate(&self) -> Result<()> {
-        validate_url(&self.url)?;
+        let entry = validate_url(&self.url)?;
+        if !self.landing_pages.is_empty() {
+            if !self.crawl || self.sitemap_only || !self.seed_urls.is_empty() || self.staging {
+                bail!("Landing pages require a linked website crawl with robots checks.");
+            }
+            if self.landing_pages.len() > 1000 {
+                bail!("Select at most 1,000 landing pages.");
+            }
+            for (url, sources) in &self.landing_pages {
+                if url.len() > 2048 || validate_url(url)?.origin() != entry.origin() {
+                    bail!("Landing pages must belong to the starting origin.");
+                }
+                if !(1..=2).contains(&sources.len())
+                    || !sources.iter().all(|s| matches!(s.as_str(), "gsc" | "ga4"))
+                {
+                    bail!("Choose Search Console or GA4 as the landing page source.");
+                }
+            }
+        }
         if self.sitemap_only
             && (!self.crawl
                 || !self.seed_urls.is_empty()
@@ -801,6 +822,7 @@ pub fn google_directives(c: &Context) -> Vec<String> {
 }
 pub(crate) mod pipeline;
 mod runtime;
+pub(crate) use runtime::audit_observed;
 mod scoring;
 mod scoring_policy;
 mod sections;

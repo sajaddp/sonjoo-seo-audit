@@ -1286,7 +1286,9 @@ fn cross_page(ctx: &Context, desc: &str, h1: &str, body: &str) -> Vec<Value> {
                 ));
             }
         }
-        out.push(near(ctx));
+        if ctx.rule_enabled("content-duplicate-near") {
+            out.push(near(ctx));
+        }
         if h1.is_empty() {
             out.push(not_measured(
                 "content-duplicate-h1",
@@ -1426,6 +1428,7 @@ fn near(ctx: &Context) -> Value {
     let build = || {
         let pages = ctx
             .peer_rows()
+            .take_while(|_| !ctx.fetcher.cancelled())
             .filter(|p| crate::config::page_eligibility(ctx, p, id).is_none())
             .filter_map(|p| {
                 let url = p["url"].as_str()?;
@@ -1438,40 +1441,45 @@ fn near(ctx: &Context) -> Value {
         near_duplicates::RuleAnalysis::build(
             pages,
             warn_above,
+            near_duplicates::MAX_STREAMED_PAIRS,
             near_duplicates::MAX_CANDIDATE_PAIRS,
+            || ctx.fetcher.cancelled(),
         )
     };
     let matches = if let Some(cache) = ctx.crawl_links.as_ref().filter(|cache| cache.matches(ctx)) {
         let key = format!("near:{}:{warn_above}", options);
-        cache.near_duplicates(key, build).for_url(&own_key)
+        cache
+            .near_duplicates(key, build)
+            .for_url(&own_key, || ctx.fetcher.cancelled())
     } else {
-        build().for_url(&own_key)
+        build().for_url(&own_key, || ctx.fetcher.cancelled())
     };
     let matches = match matches {
         Ok(matches) => matches,
-        Err(candidate_pairs) => {
-            let raw = candidate_pairs.to_string();
-            let grouped = raw
-                .chars()
-                .rev()
-                .enumerate()
-                .map(|(i, c)| {
-                    if i > 0 && i % 3 == 0 {
-                        format!("{c},")
-                    } else {
-                        c.to_string()
-                    }
-                })
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect::<String>();
+        Err((_, "interrupted")) => {
+            return not_measured(
+                id,
+                "Near-duplicate comparison interrupted",
+                json!({"url":ctx.url,"complete":false}),
+                "could-not-verify",
+            );
+        }
+        Err((candidate_pairs, budget)) => {
+            let unexamined = usize::from(budget == "comparison");
+            let evaluated = candidate_pairs - unexamined;
+            let gap = if unexamined == 1 {
+                "At least one pair remains unchecked."
+            } else {
+                "The last match could not be saved."
+            };
             return not_measured(
                 id,
                 format!(
-                    "Too many similar pages to compare ({grouped} candidate pairs); run a smaller crawl or narrow it with include/exclude"
+                    "Near-duplicate {budget} budget reached after {evaluated} completed comparisons. {gap}"
                 ),
-                json!({"url":ctx.url}),
+                json!({"url":ctx.url,"candidatePairsAtLeast":candidate_pairs,"budget":budget,
+                    "evaluatedPairs":evaluated,"unevaluatedPairsAtLeast":unexamined,
+                    "unretainedMatches":1-unexamined,"complete":false}),
                 "could-not-verify",
             );
         }
@@ -1479,6 +1487,10 @@ fn near(ctx: &Context) -> Value {
     let list = matches.first;
     let highest = list.first();
     let mut details = json!({"url":ctx.url,"highestSimilarity":highest.map(|p|(p.similarity*100.).round()/100.).unwrap_or(0.),"mostSimilarUrl":highest.map(|p|p.url.clone()),"similarUrls":list.iter().map(|p| &p.url).collect::<Vec<_>>(),"similarCount":matches.count,"thresholds":{"duplicate":fail_above,"similar":warn_above}});
+    if matches.candidates > near_duplicates::MAX_CANDIDATE_PAIRS {
+        details["evaluatedPairs"] = json!(matches.candidates);
+        details["complete"] = json!(true);
+    }
     if let Some(highest) = highest {
         if highest.similarity > fail_above {
             details["impact"] = json!(

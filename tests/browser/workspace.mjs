@@ -135,7 +135,21 @@ try {
   await main.locator('#audit-warc').check();
   await main.locator('#audit-text').check();
   await main.locator('.run-review').getByText('Page text, Private captures, WARC').waitFor();
+  await page.route('**/api/measurements', route => {
+    assert.equal(route.request().postDataJSON().action, 'prompt-status');
+    return route.fulfill({ json: { provider: 'gemini', model: 'review-test', connectionId: 'session', ratePerMillion: 5 } });
+  }, { times: 1 });
+  await main.getByText('Review matching pages with AI').click();
+  await main.getByLabel('Review text from this crawl').check();
+  await main.getByLabel('URL path starts with').fill('/guide');
+  await main.getByLabel(/For this crawl only/).check();
+  await main.locator('.run-options > summary').click();
+  const reviewPlan = main.locator('.run-review').getByText(/Gemini.*review-test.*guide.*20 requests.*100000 tokens.*0[.]50.*Authorized/);
+  await reviewPlan.waitFor();
+  await main.locator('.run-options > summary').click();
   await main.locator('#audit-capture').uncheck();
+  await main.locator('.run-review').getByText(/Approval required/).waitFor();
+  await main.getByLabel('Review text from this crawl').uncheck();
   await main.locator('#audit-text').uncheck();
   await main.locator('.run-review .run-plan > div').filter({ hasText: 'Keep evidence' }).getByText('Off', { exact: true }).waitFor();
   await main.getByLabel('Website URL').fill('ftp://example.com');
@@ -283,6 +297,13 @@ try {
   await main.getByRole('button', { name: /Switch to daily/ }).waitFor();
   await resume.click();
   await main.getByRole('button', { name: /Pause schedule/ }).waitFor();
+  await main.getByText('Monitor one page instead').click();
+  await main.getByLabel('Interval in minutes (15–720)').fill('15');
+  await main.getByText(/192 requests per day/).waitFor();
+  await main.getByRole('button', { name: 'Switch to page monitor' }).click();
+  await main.getByText('Awaiting first check', { exact: false }).waitFor();
+  await main.getByRole('button', { name: /Switch to daily crawl/ }).click();
+  await main.getByRole('button', { name: /Switch to weekly/ }).waitFor();
   await open(`/history?domain=${encodeURIComponent(domain)}`, 'Reports');
   await main.getByRole('link', { name: 'Schedules for this domain' }).click();
   await page.waitForURL(base + '/schedules?domain=' + encodeURIComponent(domain));

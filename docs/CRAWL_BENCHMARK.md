@@ -109,6 +109,44 @@ export the saved report.
 
 These results apply only to the sampled workloads.
 
+### Near-duplicate comparison
+
+The crawl groups identical shingle sets, then streams earlier matches from the
+32 MinHash bands across all directories. One machine word per distinct cohort
+marks pairs already seen for the current page. Signatures, shingles and accepted
+matches use the existing temporary SQLite store. The index is dropped with the
+crawl, including on cancellation. Cancellation is checked between pages and
+every 1,024 bucket hits.
+
+Dense buckets can still take quadratic time. The audit stops before exceeding
+1.25 billion unique candidate comparisons or storing more than five million
+matching cohort pairs (stored in both directions). When a budget stops the
+scan, the result is unmeasured. `evaluatedPairs` counts finished comparisons
+and `unevaluatedPairsAtLeast` is a lower bound because enumeration stops early.
+If storage fills, the final comparison counts as evaluated and
+`unretainedMatches` records its unsaved result. Completed runs above five
+million candidates include the exact comparison
+count in the finding. The verification receipt summarizes these counts once
+per crawl rather than summing the same count across all pages. The 50,000-page
+HTTP audit requires a measured result on every page and more than five million
+completed comparisons for verification. The original 1.8.0 run did not meet
+this additional requirement.
+
+On Linux, commit `46e0432937811b32080eac4875ae1136db1bf5d1` ran the
+50,000-page HTTP audit above with Automatic memory, no rendering, a 20,480 MiB
+workspace guard and a 3,600 s timeout. The saved SQLite results contained
+50,000 measured pages, zero unmeasured pages and `complete: true` throughout.
+The rule evaluated **63,346,320** distinct candidate pairs across the crawl,
+above the previous five-million limit.
+
+| CLI wall time | Peak process RSS | Peak workspace | HTTP requests |
+| ---: | ---: | ---: | ---: |
+| 1,414.55 s | 90.0 MiB | 17,066.7 MiB | 200,013 |
+
+This is a coverage check on a shared runner with concurrent build and test
+work. The timing includes saving and exporting the audit, excludes independent
+verification and should not be used to infer a speedup over the 1.8.0 run.
+
 ### Forced-stop recovery check
 
 The graceful profile requests a stop at 500 completed pages, verifies the

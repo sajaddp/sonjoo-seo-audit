@@ -44,7 +44,7 @@ The inspector reports missing mobile layout evidence as unmeasured. Use **Mobile
 
 ## Choose a performance source
 
-In a saved crawl, filter **Pages**, expand **Performance, GA4 and local files → Performance lab and field data**, then choose **Load filtered URLs**. Choose a source, select up to five eligible URLs and choose **Measure selected URLs**. Pick a device for a new measurement. The recorded crawl retains its original profile.
+In a saved crawl, filter **Pages**, expand **Performance, Google data and local files → Performance lab and field data**, then choose **Load filtered URLs**. Choose a source, select up to five eligible URLs and choose **Measure selected URLs**. Pick a device for a new measurement. The recorded crawl retains its original profile.
 
 | Source | Use it to answer | Requirements |
 | --- | --- | --- |

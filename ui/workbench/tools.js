@@ -72,7 +72,7 @@ export function renderTools(main, path) {
     { href: '/tools/draft', title: t('Draft content analysis'), icon: 'reports', render: draftEditor,
       description: t('Paste a draft to count words and find repeated phrases before you publish.') },
     { href: '/tools/keyword-gaps', title: t('Competitor keyword gaps'), icon: 'logs', render: gapsEditor,
-      description: t('Import a JSON file of search rankings to find keywords your competitors rank for but your site misses.') },
+      description: t('Import rankings to find missed keywords or compare your content with organic search results.') },
   ];
   const tool = tools.find(item => item.href === path);
   const title = t('SEO tools');
@@ -406,6 +406,7 @@ function gapsEditor() {
   };
   for (const control of [reference,domains,query,only]) control.oninput=()=>result.replaceChildren();
   return el('div', { class: 'panel tool-panel stack' },
+    organicReview(),
     el('div', { class: 'campaign-fields' }, field(t('Reference domain'), reference), field(t('Competitors (comma separated)'), domains)),
     field(t('Ranking observations'), file),
     el('p', { class: 'muted' }, t('Use a local JSON file with up to 10,000 rows (4 MiB). Sonjoo does not fetch rankings.')),
@@ -415,6 +416,161 @@ function gapsEditor() {
     field(t('Query contains'), query),
     el('div', { class: 'row' }, el('label', {}, only, ' ', t('Confirmed gaps only')),
       el('button', { class: 'primary', onclick: show }, t('Compare'))), result);
+}
+
+// Relative frequency is computed separately per page so longer pages do not
+// outweigh short ones. Require independent support before suggesting a gap.
+export function topicGaps(target, competitors, language, stop = new Set()) {
+  const segmenter = new Intl.Segmenter(language, { granularity: 'word' });
+  function sample(page) {
+    const terms = new Map();
+    let previous, size = 0;
+    for (const word of segmenter.segment(page.text)) {
+      if (!word.isWordLike) {
+        if (word.segment.trim() || word.segment.includes('\n')) previous = null;
+        continue;
+      }
+      size++;
+      for (const start of [word.index, previous]) {
+        if (start == null) continue;
+        const end = word.index + word.segment.length;
+        const key = page.text.slice(start, end).replace(/\s+/gu, ' ').normalize('NFC').toLocaleLowerCase(language);
+        if (key.length > 80 || !/\p{L}/u.test(key) || key.split(' ').some(word => stop.has(word))) continue;
+        if (!terms.has(key)) terms.set(key, { count: 0, start, end });
+        terms.get(key).count++;
+      }
+      previous = word.index;
+    }
+    return { terms, size, page };
+  }
+  const own = sample(target);
+  const others = competitors.map(sample);
+  if (own.size < 10 || others.length < 2) return [];
+  const topics = [];
+  for (const term of new Set(others.flatMap(row => [...row.terms.keys()]))) {
+    const hits = others.filter(row => row.terms.has(term));
+    if (hits.length < 2) continue;
+    const count = own.terms.get(term)?.count ?? 0;
+    const idf = 1 + Math.log((others.length + 2) / (1 + hits.length + Number(count > 0)));
+    const baseline = hits.reduce((sum, row) => sum + row.terms.get(term).count / row.size, 0) / others.length;
+    const delta = (baseline - count / own.size) * idf;
+    if (delta > 0) topics.push({ term, delta, missing: !count, support: hits.length });
+  }
+  return topics.sort((a,b) => Number(b.missing) - Number(a.missing) || b.support - a.support ||
+    b.delta - a.delta || a.term.localeCompare(b.term, language)).slice(0, 30).map(topic => ({
+      ...topic, sources: others.filter(row => row.terms.has(topic.term)).map(({ page, terms }) => {
+        const { start, end } = terms.get(topic.term);
+        return { url: page.url, position: page.position, excerpt: page.text.slice(Math.max(0, start - 60), end + 60) };
+      }),
+    }));
+}
+
+function organicReview() {
+  const file = el('input', { type: 'file', accept: '.json' });
+  const preview = el('div', { class: 'stack' });
+  const status = el('p', { role: 'status' });
+  const output = el('div', { class: 'stack' });
+  const example = { query: 'bike care', engine: 'Google', date: '2026-01-01', device: 'mobile', location: 'US',
+    language: 'en', intent: 'guide', target: { url: 'https://example.org/care' },
+    results: [{ position: 1, url: 'https://example.net/bikes', intent: 'guide' },
+      { position: 2, url: 'https://example.com/bikes', intent: 'guide' }] };
+  file.onchange = async () => {
+    preview.replaceChildren();
+    output.replaceChildren();
+    status.textContent = '';
+    const input = file.files[0];
+    if (!input) return;
+    try {
+      if (input.size > 4 * 1024 * 1024) throw Error('Choose a JSON file up to 4 MiB.');
+      const data = JSON.parse(await input.text());
+      if (input !== file.files[0]) return;
+      const { target, results, query, engine, date, location, device, language, intent } = data;
+      if (![query, engine, date, location, device, language, intent].every(v => typeof v === 'string' && v.trim()) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date).toISOString().slice(0, 10) !== date ||
+          !Array.isArray(results) || !results.length || results.length > 20 ||
+          results.some(r => !Number.isInteger(r.position) || r.position < 1)) throw Error('Check search context and 1–20 organic results.');
+      const lang = code => new Intl.Locale(code).language;
+      const primary = lang(language);
+      const words = new Intl.Segmenter(language, { granularity: 'word' });
+      const pages = [target, ...results.sort((a,b) => a.position - b.position)].map((r, i) => {
+        const url = new URL(r.url);
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw Error('Use public HTTP(S) URLs without credentials.');
+        url.hash = '';
+        const reason = (r.language && lang(r.language) !== primary) ? 'Different language' :
+          (i || r.intent) && r.intent !== intent ? 'Different or missing intent' : '';
+        const check = el('input', { type: 'checkbox', disabled: !!reason || !i, checked: !reason });
+        const state = el('span', {}, reason);
+        if ('html' in r && typeof r.html !== 'string') throw Error('Each html field must contain a string.');
+        const imported = typeof r.html === 'string';
+        const label = el('label', {}, check, i ? ' #' + r.position + ' ' : ' Target ', el('bdi', {}, url.href),
+          imported ? ' · Imported HTML ' : ' · Public fetch ', state);
+        return { url: url.href, host: url.hostname.replace(/^www\.|\.+$/g, ''), position: r.position, html: r.html, imported, reason, check, state, label };
+      });
+      const run = el('button', { type: 'button' }, t('Compare selected pages'));
+      const context = [query, engine, date, location, device, language, intent].join(' · ');
+      preview.replaceChildren(el('strong', {}, context), ...pages.map(row => row.label), run);
+      const insufficient = 'Insufficient evidence. Include the target and two comparable sites.';
+      preview.onchange = () => {
+        output.replaceChildren();
+        status.textContent = '';
+        for (const row of pages) row.state.textContent = row.reason;
+      };
+      run.onclick = async () => {
+        const approved = pages.filter(row => row.check.checked);
+        if (!pages[0].check.checked || new Set(approved.map(row => row.host)).size < 3) {
+          status.textContent = insufficient;
+          return;
+        }
+        if (approved.some(row => !row.imported) && !confirm(t('Read robots.txt and HTML from the selected public URLs without captured HTML? No ranking service is used.'))) return;
+        const domains = new Set(), texts = new Set(), samples = [];
+        preview.onchange();
+        run.disabled = file.disabled = true;
+        for (const row of pages) row.check.disabled = true;
+        try {
+          for (const row of pages) {
+            if (!preview.isConnected) return;
+            if (row !== pages[0] && !samples.length) break;
+            row.state.textContent = row.reason || (!row.check.checked ? 'Excluded' : domains.has(row.host) ? 'Duplicate domain' : '');
+            if (row.state.textContent) continue;
+            if (!row.imported) domains.add(row.host);
+            status.textContent = 'Reading ' + row.url;
+            try {
+              const page = await api('/api/measurements', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'organic-text', url: row.url, html: row.html, fetch: !row.imported }) });
+              if (page.language && lang(page.language) !== primary) throw Error('Different language');
+              const text = page.text.trim();
+              const identity = text.replace(/\s+/gu, ' ').toLowerCase();
+              if (texts.has(identity)) throw Error('Duplicate content');
+              if (Array.from(words.segment(text), word => word.isWordLike).filter(Boolean).length < 10) throw Error('Insufficient text');
+              texts.add(identity);
+              domains.add(row.host);
+              row.state.textContent = 'Included' + (page.limited ? ' · Sample limited' : '') + (!page.language ? ' · Language from import' : '');
+              samples.push({ url: row.url, position: row.position, text });
+            } catch (error) { row.state.textContent = error.message; }
+          }
+          if (samples.length < 3) {
+            status.textContent = insufficient;
+            return;
+          }
+          const stop = primary === 'en' ? new Set(await api('/workbench/stopwords.json')) : undefined;
+          const topics = topicGaps(samples[0], samples.slice(1), language, stop);
+          status.textContent = (samples.length - 1) + ' comparable results · ' + topics.length + ' topics shown.';
+          output.replaceChildren(el('p', {}, 'Mean competitor TF-IDF minus your page, using words and two-word phrases found on at least two sites. Review relevance before editing.'),
+            ...topics.map(topic => el('details', {}, el('summary', {}, topic.term + ' · ' + topic.support +
+              ' sources · ' + (topic.missing ? 'Absent' : 'Lower weight') + ' · +' + topic.delta.toPrecision(3)),
+              el('p', {}, 'Would a reader searching for “' + query + '” need more about “' + topic.term + '”?'),
+              ...topic.sources.map(r => el('p', {}, '#' + r.position + ' ', el('bdi', {}, r.url), el('br'), el('bdi', {}, r.excerpt))))));
+        } catch (error) { status.textContent = error.message; } finally {
+          run.disabled = file.disabled = false;
+          pages.forEach((row,i) => { row.check.disabled = !i || !!row.reason; });
+        }
+      };
+    } catch (error) { status.textContent = error.message; }
+  };
+  return el('details', {}, el('summary', {}, t('Compare content with organic results')),
+    el('p', {}, t('Import one search. Review URLs before fetching. Include an html string for each page to work entirely offline.')),
+    el('button', { type: 'button', onclick: () => download('organic.json', JSON.stringify(example, null, 2)) }, t('Download example')),
+    field(t('Organic results JSON'), file), preview, status, output);
 }
 
 const fieldCache=new Map();

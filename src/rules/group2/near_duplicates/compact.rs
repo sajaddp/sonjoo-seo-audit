@@ -6,14 +6,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 const REPORTED_URLS: usize = 20;
 
 pub(crate) struct RuleAnalysis {
-    db: GraphStore,
+    db: Result<GraphStore, &'static str>,
     candidates: usize,
-    cap: usize,
     threshold: f64,
 }
 
 #[derive(Default)]
 pub(crate) struct RuleMatches {
+    pub(crate) candidates: usize,
     pub(crate) count: usize,
     pub(crate) first: Vec<SimilarPage>,
 }
@@ -71,44 +71,86 @@ fn index(
     pages: impl IntoIterator<Item = ShingledPage>,
     cap: usize,
     count: &mut usize,
-) -> Result<()> {
+    retention: Option<(f64, usize)>,
+    cancelled: impl Fn() -> bool,
+) -> Result<Option<&'static str>> {
     db.execute_batch("CREATE TABLE cohorts(id INTEGER PRIMARY KEY,shingles BLOB UNIQUE,signature BLOB,n INTEGER DEFAULT 0);
         CREATE TABLE members(cohort INTEGER,url TEXT,sort BLOB);
         CREATE INDEX by_cohort ON members(cohort,sort);
         CREATE INDEX by_url ON members(url,cohort);
         CREATE TABLE buckets(band INTEGER,key BLOB,id INTEGER,PRIMARY KEY(band,key,id)) WITHOUT ROWID;
-        CREATE TABLE candidates(a INTEGER,b INTEGER,PRIMARY KEY(a,b)) WITHOUT ROWID;
         CREATE TABLE confirmed(a INTEGER,b INTEGER,score REAL,PRIMARY KEY(a,b)) WITHOUT ROWID;
         CREATE TABLE summaries(id INTEGER PRIMARY KEY,n INTEGER,data TEXT);")?;
     let mut existing = db.prepare("SELECT id FROM cohorts WHERE shingles=?1")?;
     let mut insert =
         db.prepare("INSERT INTO cohorts(shingles,signature) VALUES(?1,?2) RETURNING id")?;
-    let mut bucket = db.prepare("SELECT id FROM buckets WHERE band=?1 AND key=?2")?;
+    let mut bucket = db.prepare("SELECT id FROM buckets WHERE band=?1 AND key=?2 ORDER BY id")?;
     let mut register = db.prepare("INSERT INTO buckets VALUES(?1,?2,?3)")?;
-    let mut candidate = db.prepare("INSERT OR IGNORE INTO candidates VALUES(?1,?2)")?;
+    let mut get = db.prepare("SELECT signature FROM cohorts WHERE id=?1")?;
+    let mut fetch = db.prepare("SELECT shingles FROM cohorts WHERE id=?1")?;
+    let mut accept = db.prepare("INSERT INTO confirmed VALUES(?1,?2,?3),(?2,?1,?3)")?;
+    // One stamp per earlier cohort, reused across all 32 bands and subsequent pages.
+    let mut seen = vec![0usize];
+    let mut stored = 0;
+    let mut hits = 0usize;
     let mut member = db.prepare("INSERT INTO members VALUES(?1,?2,?3)")?;
     for ShingledPage { url, shingles } in pages {
+        anyhow::ensure!(!cancelled(), "Near-duplicate comparison cancelled");
         if shingles.is_empty() {
             continue;
         }
         let key = bytes(&shingles);
         let id = if let Some(id) = existing
-            .query_row([&key], |r| r.get::<_, i64>(0))
+            .query_row([&key], |r| r.get::<_, usize>(0))
             .optional()?
         {
             id
         } else {
             let signature = bytes(&minhash_signature(&shingles));
-            let id: i64 = insert.query_row(params![key, signature], |r| r.get(0))?;
+            let id: usize = insert.query_row(params![key, signature], |r| r.get(0))?;
+            seen.push(0);
             for (band, part) in signature.as_chunks::<16>().0.iter().enumerate() {
                 let mut others = bucket.query(params![band, part])?;
                 while let Some(row) = others.next()? {
-                    *count = count
-                        .checked_add(candidate.execute(params![row.get::<_, i64>(0)?, id])?)
-                        .context("Candidate count overflow")?;
-                    if *count > cap {
-                        return Ok(());
+                    hits = hits.wrapping_add(1);
+                    if hits.is_multiple_of(1024) {
+                        anyhow::ensure!(!cancelled(), "Near-duplicate comparison cancelled");
                     }
+                    let other: usize = row.get(0)?;
+                    if seen[other] == id {
+                        continue;
+                    }
+                    seen[other] = id;
+                    *count = count.checked_add(1).context("Candidate count overflow")?;
+                    if *count > cap {
+                        return Ok(Some("comparison"));
+                    }
+                    let mut signatures = get.query([other])?;
+                    let record = signatures.next()?.context("Missing cohort")?;
+                    let previous = record.get_ref(0)?.as_blob()?;
+                    anyhow::ensure!(previous.len() == 512, "Invalid MinHash signature");
+                    let same = previous
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(signature.as_chunks::<4>().0.iter())
+                        .filter(|(a, b)| a == b)
+                        .count();
+                    if (same as f64) / 128. < 0.4 {
+                        continue;
+                    }
+                    let previous = fetch.query_row([other], |r| r.get::<_, Vec<u8>>(0))?;
+                    let score = jaccard_sorted(&decode(&previous)?, &shingles);
+                    if let Some((minimum, limit)) = retention {
+                        if score <= minimum {
+                            continue;
+                        }
+                        if stored == limit {
+                            return Ok(Some("match storage"));
+                        }
+                    }
+                    accept.execute(params![other, id, score])?;
+                    stored += 1;
                 }
                 register.execute(params![band, part, id])?;
             }
@@ -117,37 +159,11 @@ fn index(
         let sort: Vec<_> = url.encode_utf16().flat_map(u16::to_be_bytes).collect();
         member.execute(params![id, url, sort])?;
     }
+    anyhow::ensure!(!cancelled(), "Near-duplicate comparison cancelled");
     db.execute_batch(
         "UPDATE cohorts SET n=(SELECT count(*) FROM members WHERE cohort=cohorts.id)",
     )?;
-    let mut pairs=db.prepare("SELECT a,b,l.signature,r.signature FROM candidates JOIN cohorts l ON a=l.id JOIN cohorts r ON b=r.id")?;
-    let mut rows = pairs.query([])?;
-    let mut get = db.prepare("SELECT shingles FROM cohorts WHERE id=?1")?;
-    let mut accept = db.prepare("INSERT INTO confirmed VALUES(?1,?2,?3),(?2,?1,?3)")?;
-    while let Some(row) = rows.next()? {
-        let left = row.get_ref(2)?.as_blob()?;
-        let right = row.get_ref(3)?.as_blob()?;
-        anyhow::ensure!(
-            left.len() == 512 && right.len() == 512,
-            "Invalid MinHash signature"
-        );
-        let same = left
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(right.as_chunks::<4>().0.iter())
-            .filter(|(a, b)| a == b)
-            .count();
-        if (same as f64) / 128. < 0.4 {
-            continue;
-        }
-        let a: i64 = row.get(0)?;
-        let b: i64 = row.get(1)?;
-        let mut fetch = |id: i64| decode(&get.query_row([id], |r| r.get::<_, Vec<u8>>(0))?);
-        let score = jaccard_sorted(&fetch(a)?, &fetch(b)?);
-        accept.execute(params![a, b, score])?;
-    }
-    Ok(())
+    Ok(None)
 }
 
 fn sample(db: &Connection, id: i64, exclude: Option<&str>, score: f64) -> Result<Vec<SimilarPage>> {
@@ -178,25 +194,42 @@ impl RuleAnalysis {
         pages: impl IntoIterator<Item = ShingledPage>,
         threshold: f64,
         cap: usize,
+        storage_limit: usize,
+        cancelled: impl Fn() -> bool,
     ) -> Self {
         let mut candidates = 0;
-        let db = GraphStore::build(|db| index(db, pages, cap, &mut candidates));
+        let mut exhausted = None;
+        let db = GraphStore::build(|db| {
+            exhausted = index(
+                db,
+                pages,
+                cap,
+                &mut candidates,
+                Some((threshold, storage_limit)),
+                cancelled,
+            )?;
+            Ok(())
+        });
         Self {
-            db,
+            db: exhausted.map_or(Ok(db), Err),
             candidates,
             threshold,
-            cap,
         }
     }
     pub(crate) fn check(&self) -> Result<()> {
-        self.db.check()
+        self.db.as_ref().map_or(Ok(()), GraphStore::check)
     }
-    pub(crate) fn for_url(&self, url: &str) -> Result<RuleMatches, usize> {
-        if self.candidates > self.cap {
-            return Err(self.candidates);
-        }
-        Ok(self.db.read(|db|{
-            let mut matches=RuleMatches::default();
+    pub(crate) fn for_url(
+        &self,
+        url: &str,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<RuleMatches, (usize, &'static str)> {
+        let store = self
+            .db
+            .as_ref()
+            .map_err(|reason| (self.candidates, *reason))?;
+        let matches = store.read(|db|{
+            let mut matches=RuleMatches{candidates:self.candidates,..Default::default()};
             let mut memberships=db.prepare_cached("SELECT cohort,n,count(*) FROM members JOIN cohorts ON cohort=id WHERE url=?1 GROUP BY cohort")?;
             let mut rows=memberships.query([url])?;
             while let Some(row)=rows.next()?{
@@ -209,12 +242,13 @@ impl RuleAnalysis {
                 let saved=db.prepare_cached("SELECT n,data FROM summaries WHERE id=?1")?.query_row([id],|r|Ok((r.get::<_,usize>(0)?,r.get::<_,String>(1)?))).optional()?;
                 let summary=if let Some((count,data))=saved{
                     let first:Vec<(String,u64)>=serde_json::from_str(&data)?;
-                    RuleMatches{count,first:first.into_iter().map(|(url,bits)|SimilarPage{url,similarity:f64::from_bits(bits)}).collect()}
+                    RuleMatches{candidates:self.candidates,count,first:first.into_iter().map(|(url,bits)|SimilarPage{url,similarity:f64::from_bits(bits)}).collect()}
                 }else{
                     let mut result=RuleMatches::default();
                     let mut stmt=db.prepare_cached("SELECT b,n,score FROM confirmed JOIN cohorts ON id=b WHERE a=?1 AND score>?2")?;
                     let mut pairs=stmt.query(params![id,self.threshold])?;
                     while let Some(pair)=pairs.next()?{
+                        anyhow::ensure!(!cancelled(), "Near-duplicate comparison cancelled");
                         result.merge(pair.get(1)?,1,sample(db,pair.get(0)?,None,pair.get(2)?)?)?;
                     }
                     let first=result.first.iter().map(|p|(&p.url,p.similarity.to_bits())).collect::<Vec<_>>();
@@ -224,7 +258,11 @@ impl RuleAnalysis {
                 matches.merge(summary.count,repeats,summary.first)?;
             }
             Ok(matches)
-        }))
+        });
+        store
+            .check()
+            .map_err(|_| (self.candidates, "interrupted"))?;
+        Ok(matches)
     }
 }
 
@@ -232,8 +270,7 @@ impl RuleAnalysis {
 pub(super) fn all(pages: Vec<ShingledPage>, threshold: f64, cap: usize) -> Result<super::Analysis> {
     let db = crate::resource::scratch()?;
     let mut candidate_pairs = 0;
-    index(&db, pages, cap, &mut candidate_pairs)?;
-    if candidate_pairs > cap {
+    if index(&db, pages, cap, &mut candidate_pairs, None, || false)?.is_some() {
         return Ok(super::Analysis::TooManyCandidates { candidate_pairs });
     }
     let mut similar = std::collections::BTreeMap::<String, Vec<SimilarPage>>::new();
@@ -282,7 +319,7 @@ mod tests {
         for threshold in [0.6, 63. / 65., 1.] {
             for cap in [0, 5] {
                 let expected = find_near_duplicates(pages.clone(), threshold, cap);
-                let actual = RuleAnalysis::build(pages.clone(), threshold, cap);
+                let actual = RuleAnalysis::build(pages.clone(), threshold, cap, 100, || false);
                 match expected {
                     Analysis::Compared { similar, .. } => {
                         assert!(
@@ -298,17 +335,76 @@ mod tests {
                                 .filter(|item| item.similarity > threshold)
                                 .cloned()
                                 .collect();
-                            let found = actual.for_url(label).unwrap();
+                            let found = actual.for_url(label, || false).unwrap();
                             assert_eq!(found.count, expected.len(), "{label}");
                             assert_eq!(found.first, expected[..expected.len().min(REPORTED_URLS)]);
                         }
                     }
                     Analysis::TooManyCandidates { candidate_pairs } => {
-                        assert_eq!(actual.for_url("/p00").err(), Some(candidate_pairs));
+                        assert_eq!(
+                            actual.for_url("/p00", || false).err(),
+                            Some((candidate_pairs, "comparison"))
+                        );
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn repeated_bands_count_once_across_directories_and_stop_on_budget_or_cancellation() {
+        let pages = [("/sale/a", 0), ("/catalog/b", 1), ("/archive/c", 2)].map(|(url, start)| {
+            ShingledPage {
+                url: url.into(),
+                shingles: (start..start + 200).collect(),
+            }
+        });
+        let result = RuleAnalysis::build(pages.clone(), 0.8, 3, 100, || false);
+        result.check().unwrap();
+        let found = result.for_url("/sale/a", || false).unwrap();
+        assert_eq!(found.candidates, 3);
+        assert_eq!(found.count, 2);
+        assert_eq!(found.first[0].url, "/catalog/b");
+        assert_eq!(found.first[0].similarity, 199. / 201.);
+        let partial = RuleAnalysis::build(pages.clone(), 0.8, 2, 100, || false);
+        partial.check().unwrap();
+        assert_eq!(
+            partial.for_url("/sale/a", || false).err(),
+            Some((3, "comparison"))
+        );
+        let limited = RuleAnalysis::build(pages.clone(), 0.8, 3, 1, || false);
+        assert_eq!(
+            limited.for_url("/sale/a", || false).err(),
+            Some((2, "match storage"))
+        );
+        let remaining = std::cell::Cell::new(1usize);
+        let stopped = RuleAnalysis::build(pages.clone(), 0.8, 3, 100, || remaining.replace(0) == 0);
+        assert!(stopped.check().is_err());
+        assert!(stopped.for_url("/sale/a", || false).is_err());
+        let retry = RuleAnalysis::build(pages.into_iter().rev(), 0.8, 3, 100, || false);
+        assert_eq!(
+            retry.for_url("/sale/a", || false).unwrap().first,
+            found.first
+        );
+    }
+
+    #[test]
+    fn cancellation_is_polled_inside_dense_buckets() {
+        let pages_seen = std::cell::Cell::new(0);
+        let polls = std::cell::Cell::new(0);
+        let pages = (0..32).map(|start| {
+            pages_seen.set(pages_seen.get() + 1);
+            ShingledPage {
+                url: format!("/{start}"),
+                shingles: (start..start + 200).collect(),
+            }
+        });
+        let result = RuleAnalysis::build(pages, 0.8, 1000, 1000, || {
+            polls.set(polls.get() + 1);
+            polls.get() > pages_seen.get()
+        });
+        assert!(result.check().is_err());
+        assert!(pages_seen.get() < 32);
     }
 
     #[test]
@@ -321,10 +417,10 @@ mod tests {
             })
             .collect::<Vec<_>>();
         // Equal shingles were collapsed before candidate budgeting.
-        let analysis = RuleAnalysis::build(pages, 0.6, 0);
+        let analysis = RuleAnalysis::build(pages, 0.6, 0, 100, || false);
         for index in 0..PAGES {
             let own = format!("/p{index:05}");
-            let matches = analysis.for_url(&own).unwrap();
+            let matches = analysis.for_url(&own, || false).unwrap();
             assert_eq!(matches.count, PAGES - 1);
             assert_eq!(matches.first.len(), REPORTED_URLS);
             assert!(!matches.first.iter().any(|m| m.url == own));

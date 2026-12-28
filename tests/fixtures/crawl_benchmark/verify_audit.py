@@ -19,16 +19,25 @@ def findings(path, prefix=''):
     count = 0
     rules = set()
     missing_title = False
+    near = {'measuredPages': 0, 'unmeasuredPages': 0}
     with gzip.open(path, 'rb') as stream:
         for row in ijson.items(stream, prefix + 'categoryResults.item.results.item', use_float=True):
             count += 1
             rule = row['ruleId']
             rules.add(rule)
+            if rule == 'content-duplicate-near':
+                measured = row['status'] in {'pass', 'warn', 'fail'}
+                near['measuredPages' if measured else 'unmeasuredPages'] += 1
+                details = row.get('details') or {}
+                for key in ('evaluatedPairs', 'complete', 'unevaluatedPairsAtLeast', 'unretainedMatches'):
+                    if key in details:
+                        assert near.setdefault(key, details[key]) == details[key]
             if rule == 'core-title-present' and row['status'] in {'fail', 'warn'}:
                 missing_title |= urlsplit(row.get('pageUrl') or row.get('details', {}).get('pageUrl', '')).path == '/category/00001'
             digest.update(json.dumps(row, sort_keys=True, ensure_ascii=False).encode())
             digest.update(b'\n')
-    return {'rows': count, 'rules': len(rules), 'sha256': digest.hexdigest(), 'seededTitleFinding': missing_title}
+    return {'rows': count, 'rules': len(rules), 'sha256': digest.hexdigest(), 'seededTitleFinding': missing_title,
+            'nearDuplicates': near}
 
 
 def values(path, prefix):
@@ -93,6 +102,7 @@ def run(args):
 
 def verify(args, receipt, expected, output):
     from runner import worker_env
+    receipt['verified'] = False
     metrics = receipt['measurements']
     env = worker_env(args.work)
     assert metrics['exitCode'] == 0 and metrics['limitReason'] is None, receipt
@@ -133,6 +143,11 @@ def verify(args, receipt, expected, output):
             render = values(report, 'coverage.discovery.javascript')
             assert render and render[0]['pagesRendered'] == args.pages, render
         receipt['findings'] = result
+        if args.mode == 'audit' and args.pages == 50_000:
+            output.write_text(json.dumps(receipt, indent=2) + '\n')
+            near = result['nearDuplicates']
+            assert near['measuredPages'] == args.pages and near['unmeasuredPages'] == 0, near
+            assert near.get('complete') is True and near.get('evaluatedPairs', 0) > 5_000_000, near
         receipt['reportEventSha256'] = payload_digest
     receipt['verified'] = True
     output.write_text(json.dumps(receipt, indent=2) + '\n')

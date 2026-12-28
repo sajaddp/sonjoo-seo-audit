@@ -104,7 +104,7 @@ function scheduledCard(host, schedules) {
     return;
   }
   host.replaceChildren(el('strong', {}, upcoming.domain),
-    el('p', { class: 'muted' }, `${upcoming.intervalHours === 24 ? t('Daily') : t('Weekly')} · `,
+    el('p', { class: 'muted' }, `${upcoming.monitorMinutes ? upcoming.monitorMinutes + ' min' : upcoming.intervalHours === 24 ? t('Daily') : t('Weekly')} · `,
       el('time', { datetime: upcoming.nextAt }, formatDate(upcoming.nextAt))));
 }
 

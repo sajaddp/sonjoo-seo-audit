@@ -445,6 +445,7 @@ export function renderUrlDetail(host, payload, options = {}) {
       }, 'View in Site Architecture'),
       open && el('a', { class: 'url-detail-inspect', href: open, target: '_blank', rel: 'noopener noreferrer' }, 'Open URL')));
   const notices = [
+    row.orphanCandidate === null && el('p', { class: 'investigation-notice' }, t('Incomplete link coverage')),
     row.orphanCandidate && el('p', { class: 'investigation-notice' },
       'Orphan candidate. No inlinks were recorded from the checked pages.',
       Number.isFinite(coverage?.measured) ? ` Pages checked: ${count(coverage.measured)}.` : ''),

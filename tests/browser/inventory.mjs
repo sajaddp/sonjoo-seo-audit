@@ -382,7 +382,7 @@ try {
   await enabled.uncheck();
   await review.locator('summary').first().click();
   await page.unroute('**/api/measurements');
-  await main.getByText('Performance, GA4 and local files', { exact: true }).click();
+  await main.getByText('Performance, Google data and local files', { exact: true }).click();
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
   await analytics.click();
   const ga = analytics.locator('..').locator('form');
@@ -413,7 +413,143 @@ try {
   await ga.getByText('Previous results').click();
   assert.equal(await organic.locator('tbody tr').count(), 50);
   await page.unroute('**/api/measurements');
+  const mockCrawl = '**/api/audits/*/crawl?*';
+  await page.route(mockCrawl, route => {
+    const params = new URL(route.request().url()).searchParams;
+    const start = Number(params.get('offset'));
+    const length = Math.min(Number(params.get('limit')), 1001 - start);
+    return route.fulfill({ json: { total: 1001, rows: Array.from({ length }, (_, i) =>
+      ({ url: 'https://example.org/' + (start + i), measurement: 'measured' })) } });
+  });
+  const offsets = [];
+  await page.route('**/api/measurements', route => {
+    const { offset, property, start } = route.request().postDataJSON();
+    assert.equal(property, '123');
+    assert.equal(start, '2026-01-01');
+    offsets.push(offset);
+    const rows = Array.from({ length: offset ? 2 : 1000 }, (_, i) => ({
+      dimensionValues: [{ value: 'example.org' }, { value: '/' + (offset ? 999 + i : i) }],
+      metricValues: [{ value: '1' }, { value: '0' }],
+    }));
+    return route.fulfill({ json: { rows, total: 1002 } });
+  });
+  await ga.getByText('Read organic landing pages').click();
+  await ga.getByText('Resume GA4', { exact: true }).click();
+  await ga.getByText(/1001 matched · 0 missing/).waitFor();
+  assert.deepEqual(offsets, [0, 1000]);
+  assert.match(await ga.innerText(), /1 duplicate rows. Incomplete/);
+  await page.unroute('**/api/measurements');
+  await page.unroute(mockCrawl);
   await analytics.click();
+  const landing = main.locator('#landing-pages');
+  await landing.locator('summary').click();
+  await page.route('**/api/audits/*/search-console', route => route.fulfill({ json: {
+    performance: { source: 'Search Console', rows: [
+      ['unmatched', '', '', '', '', alpha + '?utm_source=test#section'],
+      ['unmatched', '', '', '', '', 'https://other.example/'],
+    ] },
+  } }));
+  await page.evaluate(id => localStorage.removeItem('sonjoo.ga4./api/audits/' + id + '/crawl'), auditId);
+  await landing.getByText('Preview landing pages').click();
+  await landing.getByRole('checkbox', { name: alpha }).waitFor();
+  assert.doesNotMatch(await landing.innerText(), /null|undefined/);
+  await page.evaluate(({ auditId, alpha }) => {
+    const { host, pathname } = new URL(alpha);
+    localStorage.setItem('sonjoo.ga4./api/audits/' + auditId + '/crawl', JSON.stringify({
+      property: '123', start: '2026-01-01', end: '2026-01-31',
+      data: { rows: [{ dimensionValues: [{ value: host }, { value: pathname }] }] },
+    }));
+  }, { auditId, alpha });
+  await landing.getByText('Preview landing pages').click();
+  await landing.getByText('Unique URLs: 1 · Excluded: 1').waitFor();
+  await landing.getByText('Search Console, GA4').waitFor();
+  await landing.getByText('Unmatched', { exact: true }).waitFor();
+  const launch = landing.getByRole('button', { name: 'Start linked crawl' });
+  assert(await launch.isDisabled());
+  await landing.getByRole('checkbox', { name: alpha }).check();
+  assert(await launch.isEnabled());
+  await checkAccessibility('landing page preview');
+  await page.route('**/api/runs', route => route.fulfill({ status: 204 }));
+  const posted = page.waitForResponse(response => response.url() === base + '/api/runs' && response.request().method() === 'POST');
+  await launch.click();
+  const response = await posted;
+  assert.equal(response.status(), 204);
+  const body = response.request().postDataJSON();
+  assert.equal(body.sourceAuditId, auditId);
+  assert.deepEqual(body.landingPages, { [alpha]: ['gsc', 'ga4'] });
+  await page.unroute('**/api/runs');
+  await page.unroute('**/api/audits/*/search-console');
+  await page.evaluate(id => localStorage.removeItem('sonjoo.ga4./api/audits/' + id + '/crawl'), auditId);
+  await landing.locator('summary').click();
+  const inspections = main.locator('#inspection-batch');
+  await inspections.locator('summary').click();
+  const calls = [];
+  let releaseInspection;
+  const waiting = new Promise(resolve => { releaseInspection = resolve; });
+  const observed = ['PASS', 'Indexed', 'Allowed', zulu, '2026-01-05', '2026-01-06'];
+  await page.route('**/api/search-console', route => route.fulfill({ json: { properties: [fixtureOrigin] } }));
+  await page.route('**/api/audits/*/search-console', route => {
+    const input = route.request().postDataJSON();
+    if (input.action === 'inspectionPreview') {
+      assert.equal(input.property, fixtureOrigin);
+      assert.equal(new Set(input.urls).size, input.urls.length);
+      const pages = Object.fromEntries(input.urls.slice(0, 5).map((url, i) => [url, i === 0 ? observed : null]));
+      return route.fulfill({ json: { pages, requests: 4, excluded: input.urls.slice(5) } });
+    }
+    assert.equal(input.action, 'inspect');
+    assert.equal(input.pendingOnly, true);
+    calls.push(input.url);
+    if (calls.length === 2) return route.fulfill({ status: 429, json: { error: { message: 'Quota reached' } } });
+    if (calls.length === 3) return route.fulfill({ status: 403, json: { error: { message: 'Access denied' } } });
+    if (calls.length === 4) return waiting.then(() => route.fulfill({ json: {
+      unavailable: true, values: ['Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', '2026-01-06'],
+    } }));
+    if (calls.length === 5) return route.fulfill({ status: 503, json: { error: { message: 'Failed' } } });
+    return route.fulfill({ json: { values: observed } });
+  });
+  await inspections.getByText('Load verified properties').click();
+  await inspections.getByText('Preview inspections').click();
+  await inspections.getByText('Retained', { exact: true }).waitFor();
+  assert.equal(calls.length, 0);
+  await inspections.getByLabel('Request limit per run').fill('1');
+  await inspections.getByText('Send to Google').click();
+  await inspections.getByText('Fresh', { exact: true }).waitFor();
+  assert.equal(calls.length, 1);
+  await inspections.getByText('Resume inspections').click();
+  await inspections.getByText(/Quota reached/).waitFor();
+  await inspections.getByText('Resume inspections').click();
+  await inspections.getByText('Denied', { exact: true }).waitFor();
+  assert.equal(calls.length, 3);
+  assert.notEqual(calls[0], calls[1]);
+  assert.equal(calls[1], calls[2]);
+  await inspections.getByLabel('Request limit per run').fill('2');
+  const nextRequest = page.waitForRequest(request => request.url().endsWith('/search-console') && request.method() === 'POST');
+  await inspections.getByText('Resume inspections').click();
+  await nextRequest;
+  await inspections.getByRole('button', { name: 'Cancel', exact: true }).click();
+  releaseInspection();
+  await inspections.getByText('1 pending', { exact: true }).waitFor();
+  assert.equal(calls.length, 4);
+  await inspections.getByText('Resume inspections').click();
+  await inspections.getByText('Failed', { exact: true }).waitFor();
+  assert.equal(calls.length, 5);
+  await inspections.getByText(/· 0 new requests$/).waitFor();
+  const exported = page.waitForEvent('download');
+  await inspections.getByText('Download results').click();
+  const snapshot = JSON.parse(await readFile(await (await exported).path(), 'utf8'));
+  assert.equal(snapshot.results[0]['Google-selected canonical'], zulu);
+  assert.deepEqual(snapshot.results.slice(0, 6).map(row => row.Lookup),
+    ['Retained', 'Fresh', 'Denied', 'Unavailable', 'Failed', 'Excluded']);
+  await checkAccessibility('inspection batch');
+  const batchSize = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await inspections.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  assert(await inspections.getByRole('region', { name: 'URL inspection' })
+    .evaluate(node => node.scrollWidth > node.clientWidth && node.tabIndex === 0));
+  await page.setViewportSize(batchSize);
+  await page.unroute('**/api/audits/*/search-console');
+  await page.unroute('**/api/search-console');
+  await inspections.locator('summary').click();
   const lab = main.locator('details').filter({ has: page.locator('summary').filter({hasText:'Performance lab and field data'}) }).last();
   await lab.locator('summary').first().click();
   await lab.getByText('Load filtered URLs').click();
@@ -448,6 +584,33 @@ try {
   await page.unroute('**/api/crux');
   await urls.selectOption([available[0]]);
   assert.equal(await lab.getByText('Export measurements').count(), 0);
+  await page.route(mockCrawl, route => route.fulfill({ json: { total: 6, rows: Array.from({ length: 6 }, (_, i) =>
+    ({ url: 'https://example.org/' + i, measurement: 'measured' })) } }));
+  await lab.getByText('Load filtered URLs').click();
+  await lab.getByText(/6 of 6 URLs/).waitFor();
+  await lab.getByRole('combobox', { name: 'Source', exact: true }).selectOption('psi');
+  await urls.selectOption(['0','1','2','3','4','5']);
+  const psiCalls = [];
+  await page.route('**/api/measurements', route => {
+    const input = route.request().postDataJSON();
+    assert.equal(input.action, 'psi');
+    assert.equal(input.device, 'mobile');
+    psiCalls.push(input.url);
+    return psiCalls.length === 2 ? route.fulfill({ status: 429, json: { error: { message: 'Quota reached.' } } })
+      : route.fulfill({ json: { metrics: { 'largest-contentful-paint': 1200 } } });
+  });
+  page.once('dialog', dialog => dialog.dismiss());
+  await lab.getByText('Measure selected URLs').click();
+  assert.equal(psiCalls.length, 0);
+  for (const result of [/Quota reached. Retry/, /Measurements finished/]) {
+    page.once('dialog', dialog => { assert.match(dialog.message(), psiCalls.length ? /5 full URLs/ : /6 full URLs/); return dialog.accept(); });
+    await lab.getByText('Measure selected URLs').click();
+    await lab.getByText(result).waitFor();
+  }
+  assert.equal(psiCalls.length, 7);
+  assert.equal(new Set(psiCalls).size, 6);
+  await page.unroute(mockCrawl);
+  await page.unroute('**/api/measurements');
   await lab.locator('summary').first().click();
   const headers = () => table.locator('thead th').evaluateAll((cells) => cells.map((cell) => cell.dataset.column));
   assert.deepEqual(await headers(), ['url', 'status', 'indexability', 'title']);
@@ -518,7 +681,7 @@ try {
   await matchResult('Showing 1–25 of 68 URLs');
   await filters.click();
   const evidence = main.locator('#selection-evidence');
-  await evidence.locator('summary').click();
+  await evidence.locator(':scope > summary').click();
   await evidence.getByRole('region', { name: 'Anchor totals' }).waitFor();
   await evidence.locator('#selection-view').selectOption('links');
   await evidence.getByRole('region', { name: 'Link occurrences' }).waitFor();
@@ -526,6 +689,11 @@ try {
   const links = await page.request.get(new URL(exportUrl, base).href);
   assert(links.ok());
   assert((await links.text()).includes(alpha));
+  await evidence.locator('#selection-view').selectOption('link-ideas');
+  await evidence.getByLabel('Include saved Search Console queries').check();
+  await evidence.getByRole('button', { name: 'Find link suggestions' }).click();
+  await evidence.getByRole('status').filter({ hasText: 'Verify links on the live page' }).waitFor();
+  await checkAccessibility('link suggestions');
   await evidence.locator('#selection-view').selectOption('phrases');
   await evidence.getByRole('region', { name: 'Phrase frequencies' }).waitFor();
   await evidence.locator('#phrase-source').selectOption('title');
@@ -535,6 +703,27 @@ try {
   await evidence.getByLabel('Review text').selectOption('headings');
   assert.equal(await evidence.getByLabel('Ignore words (optional)').getAttribute('spellcheck'), 'false');
   await evidence.getByLabel('Ignore words (optional)').fill('Sonjoo, نمونه');
+  await evidence.getByRole('button', { name: 'Review selection' }).click();
+  await evidence.getByRole('status').filter({ hasText: 'unsupported or unknown language' }).waitFor();
+  await evidence.getByText(/Site dictionary ·/).click();
+  await evidence.getByLabel('Import text file').setInputFiles({
+    name: 'dictionary.txt', mimeType: 'text/plain', buffer: Buffer.from('Sonjoo'),
+  });
+  await evidence.getByText(/Check the words/).waitFor();
+  await evidence.getByRole('button', { name: 'Save words' }).click();
+  await evidence.getByText('Saved words · 1').waitFor();
+  const dictionaryLanguage = evidence.getByLabel('Dictionary language');
+  await dictionaryLanguage.selectOption('fa');
+  assert.equal(await evidence.getByLabel('Accepted words').inputValue(), '');
+  await dictionaryLanguage.selectOption('en');
+  assert.equal(await evidence.getByLabel('Accepted words').inputValue(), 'Sonjoo');
+  page.once('dialog', dialog => dialog.dismiss());
+  await evidence.getByLabel('Accepted words').fill('');
+  await evidence.getByRole('button', { name: 'Save words' }).click();
+  assert.equal(await evidence.getByLabel('Accepted words').inputValue(), 'Sonjoo');
+  page.once('dialog', dialog => { assert.match(dialog.message(), /English dictionary for/); return dialog.accept(); });
+  await evidence.getByRole('button', { name: 'Remove dictionary' }).click();
+  assert.equal(await evidence.getByLabel('Accepted words').inputValue(), '');
   await evidence.getByRole('button', { name: 'Review selection' }).click();
   await evidence.getByRole('status').filter({ hasText: 'unsupported or unknown language' }).waitFor();
   await checkAccessibility('editorial review');
@@ -547,7 +736,7 @@ try {
   await evidence.locator('#selection-view').selectOption('findings');
   await evidence.getByText(/Exact page failures and warnings/).waitFor();
   await checkAccessibility('selection evidence');
-  await evidence.locator('summary').click();
+  await evidence.locator(':scope > summary').click();
 
   const social = main.locator('#social-tags');
   await social.locator('summary').click();
@@ -653,6 +842,7 @@ try {
   }
   const comprehensive = await csv('Page inventory CSV');
   assert.match(comprehensive, /metaDescription/);
+  assert.match(comprehensive, /linkCoverage/);
   assert.match(comprehensive, /SKU-482 summer essentials/);
   assert(!comprehensive.includes(fixture('/noindex')));
   const legacy = await csv('URL rows CSV');

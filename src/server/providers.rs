@@ -16,9 +16,11 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
             "connect" | "disconnect" | "analytics" | "status" => analytics(&app, &input),
             "backlinks" => backlinks(&input),
             "reporting" => reporting(&input, &app.store),
+            "organic-text" => organic_text(&input, cancel),
             "rank" => rankings(&input),
             "local-check" => crate::browser::lighthouse::run(None, cancel),
             "local" => local(&input, &app.store, cancel),
+            "audit-review" => prompts::automatic::status(&app, &input),
             "prompt" => prompts::review(&app, input, &cancel),
             "prompt-accounts" | "prompt-connect" | "prompt-select" | "prompt-status"
             | "prompt-disconnect" => prompts::configure(&app, input),
@@ -29,6 +31,13 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
     .await
     {
         Ok(Ok(value)) => good(value),
+        Ok(Err(e)) if e.downcast_ref::<StatusCode>() == Some(&StatusCode::TOO_MANY_REQUESTS) => {
+            fail(
+                StatusCode::TOO_MANY_REQUESTS,
+                "provider-quota",
+                e.to_string(),
+            )
+        }
         Ok(Err(e)) => option_error(e),
         Err(_) => option_error("Measurement interrupted."),
     }
@@ -45,12 +54,7 @@ pub(super) fn response_bytes(request: reqwest::blocking::RequestBuilder) -> Resu
         .send()
         .ok()
         .context("Provider unavailable or timed out.")?;
-    match reply.status().as_u16() {
-        401 | 403 => bail!("Permission denied. Check authorization and property access."),
-        429 => bail!("Quota reached. Retry later."),
-        200..=299 => (),
-        _ => bail!("Provider rejected the request. Check settings and API access."),
-    }
+    let status = reply.status().as_u16();
     let mut bytes = Vec::new();
     const LIMIT: u64 = 4 * 1024 * 1024;
     reply
@@ -59,6 +63,19 @@ pub(super) fn response_bytes(request: reqwest::blocking::RequestBuilder) -> Resu
         .ok()
         .context("Incomplete response.")?;
     ensure!(bytes.len() <= LIMIT as usize, "Response too large.");
+    match status {
+        429 | 403
+            if status == 429
+                || serde_json::from_slice(&bytes)
+                    .is_ok_and(|data| search_console::quota_exceeded(&data)) =>
+        {
+            return Err(anyhow::Error::msg(StatusCode::TOO_MANY_REQUESTS)
+                .context("Quota reached. Retry later."));
+        }
+        401 | 403 => bail!("Permission denied. Check authorization and property access."),
+        200..=299 => (),
+        _ => bail!("Provider rejected the request. Check settings and API access."),
+    }
     Ok(bytes)
 }
 
@@ -108,12 +125,19 @@ fn analytics(app: &App, input: &Value) -> Result<Value> {
     };
     let (start, end) = (date("start")?, date("end")?);
     ensure!(start <= end, "The start must precede the end.");
+    let offset = input
+        .get("offset")
+        .map_or(Some(0), Value::as_u64)
+        .filter(|offset| *offset < 20_000 && offset.is_multiple_of(1000))
+        .context("Invalid Analytics page offset.")?;
     let data=response(search_console::client()?.post(format!("https://analyticsdata.googleapis.com/v1beta/properties/{property}:runReport")).bearer_auth(token)
         .json(&json!({"dateRanges":[{"startDate":start,"endDate":end}],
             "dimensions":[{"name":"hostName"},{"name":"landingPagePlusQueryString"}],
             "metrics":[{"name":"sessions"},{"name":"keyEvents"}],
             "dimensionFilter":{"filter":{"fieldName":"sessionDefaultChannelGroup","stringFilter":{"matchType":"EXACT","value":"Organic Search"}}},
-            "orderBys":[{"metric":{"metricName":"sessions"},"desc":true}],"limit":"1000"})))?;
+            "orderBys":[{"metric":{"metricName":"sessions"},"desc":true},
+                {"dimension":{"dimensionName":"hostName"}},
+                {"dimension":{"dimensionName":"landingPagePlusQueryString"}}],"limit":"1000","offset":offset.to_string()})))?;
     Ok(
         json!({"rows":data["rows"],"total":data["rowCount"],"thresholded":data["metadata"]["subjectToThresholding"],"loss":data["metadata"]["dataLossFromOtherRow"]}),
     )
@@ -340,6 +364,80 @@ fn device(input: &Value) -> Result<&str> {
         .context("Choose mobile or desktop.")
 }
 
+// Importing HTML never loads subresources. A network read requires a separate,
+// explicit choice for this URL and cannot follow a redirect outside the preview.
+fn organic_text(input: &Value, cancel: Arc<AtomicBool>) -> Result<Value> {
+    use crate::context::{Context, Fetcher, RequestOptions};
+    let url = public_url(&input["url"])?;
+    let html = if let Some(html) = input["html"].as_str() {
+        ensure!(html.len() <= 1024 * 1024, "HTML exceeds 1 MiB.");
+        html.to_owned()
+    } else {
+        ensure!(input["fetch"] == true, "No captured HTML.");
+        let client = Fetcher::new(&url, 10000)
+            .with_network_mode("strict", vec![])
+            .restrict_origins(vec![url.origin()])
+            .with_cancel(cancel);
+        let read = |address: &url::Url| {
+            client
+                .request(
+                    address.as_str(),
+                    RequestOptions {
+                        follow_redirects: false,
+                        retry_rate_limits: false,
+                        max_bytes: 1024 * 1024,
+                        ..Default::default()
+                    },
+                )
+                .ok()
+                .context("Page unavailable, oversized or blocked.")
+        };
+        let policy = read(&url.join("/robots.txt")?)?;
+        match policy.status {
+            404 | 410 => (),
+            200..=299 => {
+                let rules =
+                    crate::crawler::RobotsMatcher::new(&policy.html, crate::AUDIT_USER_AGENT);
+                ensure!(rules.is_allowed(url.as_str()), "Blocked by robots.txt.");
+                let delay = rules.crawl_delay_seconds.unwrap_or_default();
+                ensure!(
+                    delay <= 5.,
+                    "Crawl delay exceeds 5 seconds. Import HTML instead."
+                );
+                if delay > 0. {
+                    std::thread::sleep(std::time::Duration::from_secs_f64(delay));
+                }
+            }
+            _ => bail!("Could not verify robots.txt."),
+        }
+        let page = read(&url)?;
+        ensure!(
+            page.status == 200,
+            "HTTP {}. Redirects are not followed.",
+            page.status
+        );
+        ensure!(
+            page.header("content-type").is_some_and(|s| s
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("text/html")),
+            "Expected HTML."
+        );
+        page.html
+    };
+    let document = scraper::Html::parse_document(&html);
+    let lang = document.root_element().value().attr("lang").unwrap_or("");
+    let mut text = String::new();
+    let complete = Context::visit_primary_text(&document, |fragment| {
+        text.push_str(fragment.unwrap_or("\n"));
+        text.len() <= 32000
+    });
+    text.truncate(text.floor_char_boundary(32000));
+    Ok(json!({"text": text, "language":lang, "limited":!complete}))
+}
+
 fn rankings(input: &Value) -> Result<Value> {
     let site = public_url(&input["url"])?;
     let param = |name: &str| {
@@ -551,6 +649,16 @@ mod tests {
         assert_eq!(row["scores"]["performance"], 0.6);
         assert!(lab(&data, &url.join("/different").unwrap(), "mobile").is_err());
     }
+    #[test]
+    fn organic_import_reads_only_visible_main_text_without_fetching() {
+        let read = |input| organic_text(&input, Arc::new(AtomicBool::new(false)));
+        let result = read(json!({"url":"https://example.test/","html":"<html lang='fa'><body>Other<main>متن<script>ignore</script></main>"})).unwrap();
+        assert_eq!(result["text"].as_str().unwrap().trim(), "متن");
+        assert_eq!(result["language"], "fa");
+        assert!(read(json!({"url":"https://example.test/"})).is_err());
+        assert!(read(json!({"url":"http://127.0.0.1/","fetch":true})).is_err());
+    }
+
     #[test]
     fn rank_accepts_result_fragments_without_sending_them_to_providers() {
         let data = json!({"search_metadata":{"status":"Success"},"organic_results":[

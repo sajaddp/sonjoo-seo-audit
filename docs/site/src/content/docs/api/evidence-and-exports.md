@@ -81,7 +81,7 @@ Use `status` to check the local session, `properties` to load verified propertie
 {"action":"analytics","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}
 ```
 
-Set `"includeQueries": true` in the Google `searchConsole` object or the `analytics` action to request query and page pairs for the same verified property and period. The default is off. Requests use final Web data in batches of 1,000 up to 10,000 rows per dimension set. A failed request saves no partial data.
+Set `"includeQueries": true` in the Google `searchConsole` object or the `analytics` action to request query and page pairs for the same verified property and period. The default is off. Requests use final Web data in batches of 1,000 up to 20,000 rows per dimension set. Set `requestLimit` (1–120, API default 120) to cap calls per attempt. A failed request saves no partial report. Retry with identical settings during the same OAuth session to reuse completed batches. Starting a different selection replaces that checkpoint.
 
 With queries enabled, add `"includeDevices": true` to fetch separate query, page and device rows. The optional `"compare": {"start":"2025-12-01","end":"2025-12-31"}` must end before the selected period. It requests earlier query and page pairs plus separate query totals for both periods. Only query totals use property aggregation. All other requests use page aggregation.
 
@@ -93,11 +93,19 @@ On the audit crawl endpoint, `view=search-repairs` adds `performance.repairs` wh
 
 For a local internal link search use `view=search-links`, `url` (the inventory destination) and `phrase` (up to 512 characters from the selected query). The response indicates whether the destination is `eligible` (recorded as indexable). For eligible destinations, `matches` maps up to 100 other indexable source URLs to a case-insensitive whole-phrase match with `before`, `anchor`, `after`, `partial` and `linked`. Check `truncated` and the number of pages sampled. An unrecorded link may still exist outside the crawl.
 
+For a local preview, send the following to `POST /api/audits/:id/search-console` with a verified property and up to 100 URLs. The response includes `pages` keyed by eligible URL, the `excluded` list and the remaining `requests` count. Each page contains the latest saved inspection values for this property or `null` if pending. Google receives no preview requests.
+
+```json
+{"action":"inspectionPreview","property":"sc-domain:example.com","urls":["https://example.com/products"]}
+```
+
 To request the indexed version of one saved inventory URL, submit its exact address. Google receives the full address, including any query string. The result is a saved snapshot with its own lookup time. The operation does not run a live test.
 
 ```json
 {"action":"inspect","property":"sc-domain:example.com","url":"https://example.com/products"}
 ```
+
+A successful inspection returns the saved batch ID and `values` in this order — verdict, coverage, indexing state, Google-selected canonical, last crawl and lookup time. For a batch set `pendingOnly: true` to reuse completed snapshots, including unavailable index data. A reused response has `retained: true` and `values`. Stop on HTTP 429 and resume with a fresh preview after the quota resets.
 
 ## Match inventory columns across JSON, CSV and Excel
 
@@ -152,7 +160,7 @@ Use authenticated `POST /api/measurements` with a JSON body. Run one action per 
 
 | Action | Setup and scope |
 | --- | --- |
-| `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Performance, GA4 and local files → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. The session is separate from Search Console. |
+| `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Performance, Google data and local files → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. Use `offset` in steps of 1,000 from 0 to 19,000. The session is separate from Search Console. |
 | `prompt-connect` | Supply `provider` (`ollama`, `lmstudio`, `openai`, `gemini` or `anthropic`) and an optional `apiKey` in the request body. Retrieves model names without submitting samples. External providers use a server key if the field is blank. Returns a `connectionId` and `models`. |
 | `prompt-accounts`, `prompt-connect` with `provider: "chatgpt"` | The first action returns the number of registered ChatGPT accounts. To connect, pass a zero-based `account` or `null` for a new registration. Open the returned `authorizationUrl` in the browser. After loopback sign-in, read `prompt-status` for the connection and model list. No API key is used. |
 | `prompt-connect` with `provider: "chatgpt"` and `accessToken` | Send a short-lived OAuth access token in the request body instead of `account`. Sonjoo verifies the OpenAI signature, issuer, audience, expiry and plan scopes before listing models. No refresh token is accepted. Use `provider: "openai"` with `apiKey` for separate API billing. |
@@ -165,7 +173,7 @@ Use authenticated `POST /api/measurements` with a JSON body. Run one action per 
 | `local-check`, `local` | Check the local runtime, then run Lighthouse on a selected page. See setup below. |
 | `reporting` | Select a scheduled audit and configure the Google Sheets destination below. |
 
-For lab runs, supply the saved `audit` ID, a measured `url` from its inventory and `device` set to `mobile` or `desktop`. The dashboard runs up to five selected URLs sequentially. Results are cached for one hour in this tab, up to 50 entries. Use **Clear cached results** to remove them. CrUX uses the separate `/api/crux` route and `SONJOO_CRUX_API_KEY`. Its field data excludes queries and can fall back to origin data. URL details and Performance share a separate in-memory cache for up to 100 CrUX requests per tab for one hour. **Clear cached results** also empties this cache.
+For lab runs, supply the saved `audit` ID, a measured `url` from its inventory and `device` set to `mobile` or `desktop`. The dashboard runs up to five local URLs or 50 confirmed PageSpeed URLs sequentially. Results are cached for one hour in this tab, up to 50 entries. Use **Clear cached results** to remove them. CrUX uses the separate `/api/crux` route and `SONJOO_CRUX_API_KEY`. Its field data excludes queries and can fall back to origin data. URL details and Performance share a separate in-memory cache for up to 100 CrUX requests per tab for one hour. **Clear cached results** also empties this cache.
 
 ### Local Lighthouse
 
@@ -176,7 +184,7 @@ export SONJOO_LIGHTHOUSE_ROOT="$HOME/.sonjoo-lighthouse"
 npm install --prefix "$SONJOO_LIGHTHOUSE_ROOT" --ignore-scripts lighthouse@13 puppeteer-core@26
 ```
 
-Open **Pages → Performance, GA4 and local files → Performance lab and field data**, choose **Local Lighthouse** and click **Check local runner**. Choose measured public pages on the audit origin. Document navigation is limited to the selected URL and its recorded, unredacted redirect hops. Only same-origin GET requests are served through Sonjoo's restricted fetcher. A run allows up to 200 requests and 90 seconds per URL. Blocked requests, including third-party assets, can change timings and scores. Inspect the evidence before comparing with remote results.
+Open **Pages → Performance, Google data and local files → Performance lab and field data**, choose **Local Lighthouse** and click **Check local runner**. Choose measured public pages on the audit origin. Document navigation is limited to the selected URL and its recorded, unredacted redirect hops. Only same-origin GET requests are served through Sonjoo's restricted fetcher. A run allows up to 200 requests and 90 seconds per URL. Blocked requests, including third-party assets, can change timings and scores. Inspect the evidence before comparing with remote results.
 
 ### Scheduled Looker Studio delivery
 

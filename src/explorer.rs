@@ -780,12 +780,18 @@ pub(crate) fn capture_from_source(
             membership[state] = json!(membership[state].as_u64().unwrap() + 1);
             row["sitemapStatus"] = json!(state);
         }
-        let orphan = !opts.sitemap_only
+        let landing = rows(&row["sources"])
+            .iter()
+            .any(|source| matches!(source.as_str(), Some("gsc" | "ga4")));
+        let isolated = !opts.sitemap_only
+            && !excluded
             && row["indexability"] == "indexable"
-            && has_seed
+            && (has_seed || landing)
             && (url != entry || !opts.seed_urls.is_empty())
             && link_distance.is_none()
             && parents == 0;
+        let incomplete = isolated && opts.seed_urls.is_empty() && !complete_links;
+        let orphan = isolated && !incomplete;
         let relationship = if excluded {
             "excluded"
         } else if link_distance.is_some() {
@@ -797,7 +803,18 @@ pub(crate) fn capture_from_source(
         } else {
             "unknown"
         };
-        row["orphanCandidate"] = json!(orphan);
+        if landing || (has_seed && opts.seed_urls.is_empty() && !opts.sitemap_only) {
+            row["linkCoverage"] = json!(if complete_links {
+                "complete"
+            } else {
+                "incomplete"
+            });
+        }
+        row["orphanCandidate"] = if incomplete {
+            Value::Null
+        } else {
+            json!(orphan)
+        };
         row["crawlDepth"] = row["depth"].clone();
         row["linkDistance"] = json!(link_distance);
         row["reachability"] = json!(relationship);
@@ -817,7 +834,7 @@ pub(crate) fn capture_from_source(
     let mut result = json!({
         "rows":null, "links":null, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.sitemap_only{"sitemap"}else if opts.seed_urls.is_empty(){"linked"}else{"list"}},
-        "coverage":{"anchorScope":"http-links","statusClass":by_status,"indexability":by_indexability,
+        "coverage":{"anchorScope":"http-links","completeLinks":complete_links,"statusClass":by_status,"indexability":by_indexability,
             "attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
     });
     if opts.sitemap_only {
@@ -969,7 +986,7 @@ fn equivalent_and_conflicting_canonical_declarations() {
         "Other target"
     );
 }
-fn is_html(page: &Context, media: &str) -> bool {
+pub(crate) fn is_html(page: &Context, media: &str) -> bool {
     !page.html.trim().is_empty()
         && (media.eq_ignore_ascii_case("text/html")
             || media.eq_ignore_ascii_case("application/xhtml+xml")
@@ -1799,7 +1816,7 @@ const COLUMNS: [&str; 10] = [
     "orphanCandidate",
 ];
 
-const SEO_COLUMNS: [&str; 18] = [
+const SEO_COLUMNS: [&str; 19] = [
     "measurement",
     "title",
     "metaDescription",
@@ -1818,6 +1835,7 @@ const SEO_COLUMNS: [&str; 18] = [
     "cls",
     "inpMs",
     "error",
+    "linkCoverage",
 ];
 
 pub(crate) fn columns(comprehensive: bool) -> impl Iterator<Item = &'static str> {

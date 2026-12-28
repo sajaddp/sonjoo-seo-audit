@@ -19,7 +19,7 @@ fn reply(reader: &mut impl BufRead) -> Result<Value> {
 
 // Finish scanning before starting inference. A temporary inventory holds its
 // mutex for the duration of a visit, and a saved inventory holds a read snapshot.
-fn selected_samples(
+pub(super) fn selected_samples(
     source: Source<'_>,
     selection: &InventoryQuery<'_>,
     filters: &Filters<'_>,
@@ -31,11 +31,12 @@ fn selected_samples(
     source.visit("rows", |row| {
         ensure!(!(filters.cancelled)(), "Analysis cancelled.");
         population += 1;
+        (filters.progress)("reading", population);
         if selection.matches(row) {
             members += 1;
             ensure!(
-                members <= 250,
-                "Select up to 250 URLs for sentence analysis."
+                members <= 4096,
+                "Select up to 4,096 URLs for sentence analysis."
             );
             let sample = &row["analysisText"];
             let body = text(sample, "body");
@@ -137,13 +138,13 @@ pub(in crate::explorer::insights) fn analyze(
 
 #[test]
 fn filter_before_enforcing_the_sentence_limit_and_starting_python() -> Result<()> {
-    let data = json!({"rows":(0..251).map(|id| json!({"url":format!("https://example.test/{id}"),"status":if id==0 {404} else {200}})).collect::<Vec<_>>()});
+    let data = json!({"rows":(0..4097).map(|id| json!({"url":format!("https://example.test/{id}"),"status":if id==0 {404} else {200}})).collect::<Vec<_>>()});
     let source = || Source::borrowed(&data).unwrap();
     let filters = Filters::parse("semantic", |_| None)?;
     assert!(selected_samples(source(), &InventoryQuery::parse(|_| None)?, &filters).is_err());
     let selected = InventoryQuery::parse(|key| (key == "status").then_some("404"))?;
     let (samples, population) = selected_samples(source(), &selected, &filters)?;
-    assert_eq!(population, 251);
+    assert_eq!(population, 4097);
     let mut urls = vec![];
     samples.visit("rows", |row| {
         urls.push(text(row, "url").to_owned());
