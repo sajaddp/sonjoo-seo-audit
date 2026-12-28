@@ -33,6 +33,7 @@ INSTALLERS = {
 NOTICES = (
     "LICENSE",
     "LICENSES/tailwindcss.txt",
+    "LICENSES/svelte.txt",
     "LICENSES/upstream-mit.txt",
     "THIRD_PARTY_NOTICES.md",
     "assets/browser/AXE_LICENSE",
