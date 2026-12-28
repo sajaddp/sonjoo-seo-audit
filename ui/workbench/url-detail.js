@@ -20,7 +20,7 @@ function missing(text = t('Unavailable')) {
 
 function pairs(values, className = '') {
   return el('dl', { class: `url-detail-facts ${className}` }, values.map(([label, value]) =>
-    el('div', {}, el('dt', {}, label), el('dd', { dir: 'auto' }, value ?? missing()))));
+    el('div', {}, el('dt', {}, label), el('dd', { dir: className === 'url-detail-issue-counts' ? null : 'auto' }, value ?? missing()))));
 }
 
 function address(value, label) {
@@ -175,9 +175,9 @@ function renderIssue(issue, row, ruleHref, context) {
   const item = el('li', { class: 'url-detail-issue' },
     el('div', { class: 'url-detail-issue-head' }, el('h4', {}, name),
       el('span', { class: `pill ${advisory ? '' : failed ? 'danger' : 'warning'}` }, outcome)),
-    issue.message && el('p', {}, issue.message),
+    issue.message && el('p', { dir: 'auto' }, issue.message),
     advice && el('p', { class: 'url-detail-recommendation' },
-      el('strong', {}, t('Suggested fix')), ' ', advice));
+      el('strong', {}, t('Suggested fix')), ' ', el('bdi', {}, advice)));
   const resources = affectedResources(issue.details, row.finalUrl ?? row.url);
   if (resources.length) {
     item.append(el('div', { class: 'url-detail-issue-resources' },
@@ -185,23 +185,24 @@ function renderIssue(issue, row, ruleHref, context) {
         el('li', {}, address(href), Number.isInteger(status) && el('span', { class: 'muted' }, `HTTP ${status}`))))));
   }
   const actions = el('div', { class: 'url-detail-issue-actions' });
+  const forIssue = (action) => t('{action} for {name}', { action, name });
   if (destination) {
-    const label = destination.startsWith('#fix-') ? 'Open in prioritized fixes' : 'Open rule evidence';
-    actions.append(el('a', { class: 'url-detail-inspect', href: destination, 'aria-label': `${label} for ${name}` }, label));
+    const label = t(destination.startsWith('#fix-') ? 'Open in prioritized fixes' : 'Open rule evidence');
+    actions.append(el('a', { class: 'url-detail-inspect', href: destination, 'aria-label': forIssue(label) }, label));
   }
   if (!advisory && context?.base && issue.ruleId && (failed || issue.status === 'warn')) {
     const query = new URLSearchParams({ format: 'xlsx', ruleId: issue.ruleId });
     actions.append(el('a', { class: 'url-detail-inspect', href: `${context.base}/export?${query}`,
-      'aria-label': `Download issue workbook for ${name}` }, 'Download issue workbook'));
+      'aria-label': forIssue(t('Download issue workbook')) }, t('Download issue workbook')));
   }
   if (actions.childElementCount) item.append(actions);
   if (context && !advisory) {
-    const validate = fixValidationAction(context, { ruleId: issue.ruleId, url: row.url }, t('Validate fix'), `Validate fix for ${name}`);
+    const validate = fixValidationAction(context, { ruleId: issue.ruleId, url: row.url }, t('Validate fix'), forIssue(t('Validate fix')));
     if (validate) item.append(validate);
   }
   if (hasEvidence) item.append(disclosure(t('Technical evidence'), () => {
     const json = JSON.stringify(issue.details, null, 2);
-    return el('pre', { class: 'url-detail-technical', tabindex: '0', 'aria-label': `Technical evidence for ${name}` },
+    return el('pre', { class: 'url-detail-technical', tabindex: '0', 'aria-label': forIssue(t('Technical evidence')) },
       json.length > 20000 ? json.slice(0, 20000) + '\nFull evidence is available in the report JSON.' : json);
   }, { className: 'url-detail-issue-evidence' }));
   return item;
@@ -209,7 +210,7 @@ function renderIssue(issue, row, ruleHref, context) {
 
 function findingsSection(section, { row, ruleHref, loadSection, context, selectedRule }) {
   const { counts: measured = {}, total, items = [] } = section;
-  const title = el('h3', { id: 'crawl-url-findings-title', tabindex: '-1' }, 'SEO issues');
+  const title = el('h3', { id: 'crawl-url-findings-title', tabindex: '-1' }, t('SEO issues'));
   const root = el('section', { class: 'url-detail-section', 'aria-labelledby': title.id }, title);
   if (section.state !== 'measured') {
     root.append(el('p', { class: 'url-detail-note' }, sectionMessage(section)));
@@ -221,7 +222,7 @@ function findingsSection(section, { row, ruleHref, loadSection, context, selecte
   ].filter(([, value]) => Number.isFinite(value));
   if (metrics.length) root.append(pairs(metrics.map(([label, value]) => [label, count(value)]), 'url-detail-issue-counts'));
   if (!items.length) {
-    root.append(el('p', { class: 'url-detail-note' }, total ? 'Issue evidence is unavailable.' : 'No issues were recorded on this URL.'));
+    root.append(el('p', { class: 'url-detail-note' }, total ? 'Issue evidence is unavailable.' : t('No issues were recorded on this URL.')));
     return root;
   }
   const render = (values) => el('ul', { class: 'url-detail-issues' }, values.map((issue) => {
@@ -231,7 +232,7 @@ function findingsSection(section, { row, ruleHref, loadSection, context, selecte
   }));
   if (selectedRule) {
     root.append(pagedSection(section, render, {
-      label: 'SEO issues', empty: 'No issues were recorded on this URL.', initialOffset: section.offset,
+      label: t('SEO issues'), empty: t('No issues were recorded on this URL.'), initialOffset: section.offset,
       load: (offset, limit) => loadSection('findings', offset, limit),
     }));
     return root;
@@ -241,7 +242,7 @@ function findingsSection(section, { row, ruleHref, loadSection, context, selecte
   if (total > previewSize) {
     const initial = { ...section, items: items.slice(previewSize) };
     const load = loadSection && ((offset, limit) => loadSection('findings', offset, limit));
-    root.append(disclosure('More issues', () => pagedSection(initial, render, {
+    root.append(disclosure(t('More issues'), () => pagedSection(initial, render, {
       label: 'More SEO issues', empty: 'No additional issue evidence was recorded.', load,
       start: previewSize, limit: initial.items.length || pageSize,
     }), { size: total - previewSize }));
@@ -251,7 +252,7 @@ function findingsSection(section, { row, ruleHref, loadSection, context, selecte
 
 function linkSection(kind, section, { urlHref, loadSection, distinctOutlinks }) {
   const incoming = kind === 'inlinks';
-  const label = incoming ? 'Internal inlinks' : 'Internal outlinks';
+  const label = incoming ? t('Internal inlinks') : t('Internal outlinks');
   const column = incoming ? 'Source URL' : 'Target URL';
   const render = (values) => table([column, 'Anchor text', t('Type')], values.map((link) => {
     const value = incoming ? link.sourceUrl : link.targetUrl;
@@ -259,7 +260,7 @@ function linkSection(kind, section, { urlHref, loadSection, distinctOutlinks }) 
     const inspect = known === true && value && urlHref?.(value);
     return [el('div', { class: 'url-detail-link-cell' }, address(value),
       inspect && el('a', { class: 'url-detail-inspect', href: inspect, dataset: { relatedUrl: value },
-        'aria-label': `Inspect URL ${value}` }, t('Inspect URL'))),
+        'aria-label': t('Inspect URL') + ' ' + value }, t('Inspect URL'))),
     link.anchor || null, link.source === 'javascript' ? `${link.linkType} (JavaScript)` : link.linkType];
   }), { label });
   const load = loadSection && ((offset, limit) => loadSection(kind, offset, limit));
@@ -434,16 +435,33 @@ export function renderUrlDetail(host, payload, options = {}) {
     indexability: response?.redirectLoop ? 'redirect-loop' : payload.row.indexability,
   };
   const { coverage, renderStatus, renderIndexability, sourceLabel, measurementLabel, canonicalLabel } = options;
-  const title = el('h2', { id: 'crawl-url-title', tabindex: '-1' }, row.url);
+  const title = el('h2', { id: 'crawl-url-title', tabindex: '-1', dir: 'ltr' }, row.url);
+  const copied = el('span', { role: 'status' });
+  const copy = el('button', { type: 'button', onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(row.url);
+      copied.textContent = t('Copied');
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      copied.textContent = t('Copy the selected link manually.');
+    }
+  } }, t('Copy URL'));
   const open = safeAddress(row.url);
   const documentSource = evidence?.documentSourceUrl;
   const sourceHref = documentSource && options.urlHref?.(documentSource);
-  const header = el('header', { class: 'url-detail-header' }, title,
+  const header = el('header', { class: 'url-detail-header' },
+    row.title && el('strong', { class: 'url-detail-name', dir: 'auto' }, row.title), title,
     el('div', { class: 'url-detail-meta' }, renderStatus?.(row), renderIndexability?.(row),
+      Number.isFinite(row.responseTimeMs) && el('span', { title: t('Response time'), dir: 'ltr' }, time(row.responseTimeMs)),
+      copy,
       options.context?.architectureAvailable && el('a', {
         class: 'url-detail-inspect', href: siteArchitectureHref({ url: row.url }),
-      }, 'View in Site Architecture'),
-      open && el('a', { class: 'url-detail-inspect', href: open, target: '_blank', rel: 'noopener noreferrer' }, 'Open URL')));
+      }, t('View in Site Architecture')),
+      open && el('a', { class: 'url-detail-inspect', href: open, target: '_blank', rel: 'noopener noreferrer' }, t('Open URL'))), copied);
   const notices = [
     row.orphanCandidate === null && el('p', { class: 'investigation-notice' }, t('Incomplete link coverage')),
     row.orphanCandidate && el('p', { class: 'investigation-notice' },
@@ -455,25 +473,25 @@ export function renderUrlDetail(host, payload, options = {}) {
       el('a', { class: 'url-detail-inspect', href: sourceHref, dataset: { relatedUrl: documentSource } }, 'Inspect the redirect source')),
   ];
   const facts = pairs([
-    [t('Title'), measurement(row.title)], [t('Meta description'), measurement(row.metaDescription)],
-    ['Final URL', row.finalUrl === row.url ? 'Same as requested' : address(row.finalUrl)],
-    ['Canonical URL', row.canonicalState === 'missing' ? 'Missing' : address(row.canonical)],
-    ['Discovery source', sourceLabel?.(row) || null],
+    ...(!row.title ? [[t('Title'), measurement(row.title)]] : []), [t('Meta description'), measurement(row.metaDescription)],
+    [t('Final URL'), row.finalUrl === row.url ? t('Same as requested') : address(row.finalUrl)],
+    [t('Canonical URL'), row.canonicalState === 'missing' ? 'Missing' : address(row.canonical)],
+    [t('Discovery source'), sourceLabel?.(row) || null],
     [t('Shortest observed link distance'), count(row.linkDistance)],
     [t('Crawl scheduling depth'), count(recordedCrawlDepth(row))],
     [t('Link reachability'), crawlReachability[row.reachability] ?? (row.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
     [t('Recorded URLs linking in'), count(row.inlinkCount)],
-    ['Discovery measurement', measurementLabel?.(row.measurement) ?? row.measurement],
+    [t('Discovery measurement'), measurementLabel?.(row.measurement) ?? row.measurement],
   ], 'url-detail-summary');
   const external = evidence?.externalLinks;
   const extractions = list(row.customExtraction);
   const recheck = options.context && payload.findings?.total > 0
-    && fixValidationAction(options.context, { url: row.url }, 'Re-audit this URL');
+    && fixValidationAction(options.context, { url: row.url }, t('Re-audit this URL'));
   const markupState = row.measurement && row.measurement !== 'measured' && row.h1Count == null ? 'unmeasured' : 'unavailable';
   const browserState = row.rendered || evidence?.resources?.observed || documentSource ? 'unavailable'
     : evidence || markupState === 'unmeasured' || row.rendered === false ? 'unmeasured' : 'unavailable';
   const advanced = el('div', { class: 'url-detail-sections' },
-    evidence?.bingPreferences && disclosure('Bing AI preferences', () => {
+    evidence?.bingPreferences && disclosure(t('Bing AI preferences'), () => {
       const prefs = evidence.bingPreferences;
       return el('div', {}, pairs([['Training', prefs.training], ['Grounding', prefs.grounding],
         ['robots.txt · __usage_ai-training', prefs.siteTraining],
@@ -482,8 +500,8 @@ export function renderUrlDetail(host, payload, options = {}) {
         el('a', { href: 'https://www.bing.com/webmasters/help/new-ai-preferences-2t1cc16d', rel: 'noreferrer', target: '_blank' },
           'Bing transition · enforcement from Feb 1, 2027 · NoCache and NoArchive transition Mar 1 · temporary preferences expire Sep 30'));
     }),
-    disclosure('HTTP response and redirects', () => responses(row, response)),
-    disclosure('Indexability and directives', () => pairs([
+    disclosure(t('HTTP response and redirects'), () => responses(row, response)),
+    disclosure(t('Indexability and directives'), () => pairs([
       [t('Indexability'), renderIndexability?.(row)], ['Canonical status', canonicalLabel?.(row.canonicalState)],
       ...(row.canonicalEvidence?.sources || []).map(s => [s.source+' canonical',(s.destination || 'Invalid') + (s.queryRedacted ? ' (query hidden)' : '')]),
       ['Robots directives', Array.isArray(row.robotsDirectives) ? row.robotsDirectives.join(', ') || 'None observed' : null],
@@ -493,7 +511,7 @@ export function renderUrlDetail(host, payload, options = {}) {
       ['Rendered HTML', row.rendered ? 'Captured' : browserState === 'unmeasured' ? 'Unmeasured' : null],
     ], 'url-detail-facts-bordered')),
     disclosure(t('Headings'), () => headingEvidence(row, evidence?.headings ?? { state: markupState }), { size: evidence?.headings?.total }),
-    disclosure('Keyphrases', () => {
+    disclosure(t('Keyphrases'), () => {
       const t=row.topics;
       if (!t) return el('p',{},'No ranked text sample. Enable text analysis on a new crawl.');
       return el('div',{class:'stack'},el('p',{},t.state+' · '+(t.language || 'unknown language')+' · '+(t.words??0)+' words'+(t.limited?' · limited':'')+
@@ -501,7 +519,7 @@ export function renderUrlDetail(host, payload, options = {}) {
         (t.results||[]).map(r=>el('p',{dir:'auto'},el('strong',{},r.phrase),' · '+r.frequency+' occurrences · importance '+r.importance,el('br'),r.excerpt)),
         t.results?.length>0 && el('button',{onclick:()=>download('keyphrases.json', JSON.stringify(t,null,2))},'Export keyphrases'));
     }),
-    disclosure('JSON-LD editor', () => markupEditor(row, evidence)),
+    disclosure(t('JSON-LD editor'), () => markupEditor(row, evidence)),
     disclosure(t('Structured data'), () => schemaEvidence(evidence?.structuredData, markupState)),
     extractions.length > 0 && disclosure(t('Custom extraction'), () => extractionEvidence(extractions), { size: extractions.length }),
     el('div', { id: 'crawl-url-links', class: 'url-detail-sections' },
@@ -515,14 +533,14 @@ export function renderUrlDetail(host, payload, options = {}) {
         ], t('External links'), 'No external links were recorded.')), { size: external?.total })),
     coverage?.privateCaptures && options.context?.base?.startsWith('/api/audits/') &&
       disclosure(t('Private captures'), () => privateEvidence(options.context.base, row.url)),
-    disclosure('Mobile lab diagnostics', () => mobileLab(row)),
-    disclosure('Page resources', () => resourcesEvidence(evidence?.resources, markupState, browserState)),
+    disclosure(t('Mobile lab diagnostics'), () => mobileLab(row)),
+    disclosure(t('Page resources'), () => resourcesEvidence(evidence?.resources, markupState, browserState)),
     disclosure(t('Performance'), () => performanceEvidence(row, evidence?.performance, browserState)));
   const issues = findingsSection(observation(payload.findings), { ...options, row });
   const targets = [issues.querySelector('h3'), ...advanced.querySelectorAll('summary')];
-  const section = el('select', { 'aria-label': 'URL evidence section' },
+  const section = el('select', { 'aria-label': t('URL evidence section') },
     targets.map(target => el('option', {}, target.firstElementChild?.textContent ?? target.textContent)));
-  const jump = el('form', { class: 'url-evidence-jump' }, section, el('button', { type: 'submit' }, 'Jump to section'));
+  const jump = el('form', { class: 'url-evidence-jump' }, section, el('button', { type: 'submit' }, t('Jump to section')));
   jump.onsubmit = event => {
     event.preventDefault();
     const target = targets[section.selectedIndex];
@@ -533,7 +551,7 @@ export function renderUrlDetail(host, payload, options = {}) {
   };
   host.replaceChildren(
     el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices,
-      disclosure('Search result preview', () => snippet(row)), targetEditor(row,options.context), crux(row.url),
-      el('div', { class: 'url-detail-tools' }, jump, recheck), facts, issues, advanced));
+      el('div', { class: 'url-detail-tools' }, jump, recheck), issues, facts,
+      disclosure(t('Search result preview'), () => snippet(row)), targetEditor(row, options.context), crux(row.url), advanced));
   return title;
 }

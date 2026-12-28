@@ -25,7 +25,7 @@ const columns = [
   { key: 'finalStatus', label: 'Final HTTP', width: 115, unit: 'count' },
   { key: 'redirectCount', label: t('Redirects'), width: 116, unit: 'count' },
   { key: 'contentType', label: 'Content type', width: 174 },
-  { key: 'responseTimeMs', label: 'Response time', width: 140, unit: 'ms' },
+  { key: 'responseTimeMs', label: t('Response time'), width: 140, unit: 'ms' },
   { key: 'sources', label: 'Discovery source', width: 190 },
   { key: 'measurement', label: 'Discovery measurement', width: 215 },
   { key: 'depth', label: 'Crawl scheduling depth', width: 162, unit: 'count' },
@@ -103,7 +103,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
   const headers = el('tr');
   const body = el('tbody');
   const table = el('table', { id: 'crawl-table', class: 'inventory-table' }, group, el('thead', {}, headers), body);
-  const wrap = el('div', { class: 'table-scroll inventory-scroll', role: 'region', 'aria-label': 'Crawl URL inventory', tabindex: 0 }, table);
+  const wrap = el('div', { class: 'table-scroll inventory-scroll', role: 'region', 'aria-label': t('Crawl URL inventory'), tabindex: 0 }, table);
   const scrollHint = el('p', { class: 'inventory-scroll-hint', 'aria-hidden': 'true', hidden: true }, t('Scroll for more columns'), icon('arrow', 13));
   const tableArea = el('div', { class: 'inventory-table-area' }, scrollHint, wrap);
   const sizeColumn = el('select', { id: 'inventory-size-column' });
@@ -111,7 +111,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
   const settings = el('section', { id: 'inventory-column-settings', class: 'inventory-column-settings', 'aria-labelledby': 'inventory-column-title', hidden: true });
   const controls = el('button', { type: 'button', 'aria-controls': settings.id, 'aria-expanded': false },
     t('Columns'), icon('chevronDown', 15));
-  const reset = el('button', { type: 'button' }, 'Reset columns');
+  const reset = el('button', { type: 'button' }, t('Reset columns'));
   const compact = el('input', { type: 'checkbox', onChange: () => {
     table.classList.toggle('dense', compact.checked);
     try { localStorage.setItem('sonjoo.inventory.compact.v1', String(compact.checked)); } catch { /* Per-view only. */ }
@@ -131,7 +131,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
 
   function defaultWidth(column) {
     if (!narrow.matches) {
-      // Keep short headers legible when the inspector shares the viewport.
+      // Keep short headers legible on a narrow inventory.
       if (viewportWidth && viewportWidth < 860 && column.mobile) return column.width;
       return column.essential && viewportWidth
         ? clampWidth(Math.floor(column.width * viewportWidth / defaultTotalWidth), column)
@@ -175,7 +175,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
   function resizeHandle(column) {
     const handle = el('span', {
       class: 'inventory-resize', role: 'separator', tabindex: 0,
-      'aria-label': `Resize ${column.label}`, 'aria-orientation': 'vertical', 'aria-controls': table.id,
+      'aria-label': t('Resize {column}', { column: column.label }), 'aria-orientation': 'vertical', 'aria-controls': table.id,
       'aria-valuemin': minWidth(column), 'aria-valuemax': maximumWidth,
       'aria-valuenow': widthFor(column), 'aria-valuetext': `${widthFor(column)} pixels`,
     });
@@ -228,7 +228,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
       const col = el('col');
       const header = el('th', { scope: 'col', 'aria-label': column.label, dataset: { column: column.key } });
       const arrow = icon('chevronDown', 12);
-      const sortLabel = column.key === 'customExtraction' ? 'Sort by matched extraction rules' : `Sort by ${column.label}`;
+      const sortLabel = column.key === 'customExtraction' ? 'Sort by matched extraction rules' : t('Sort by {column}', { column: column.label });
       const target = el('button', { type: 'button', class: 'inventory-sort', 'aria-label': sortLabel,
         onclick: () => onSort(column.key, sort === column.key && direction === 'asc' ? 'desc' : 'asc') },
       el('span', {}, column.label), arrow);
@@ -254,7 +254,8 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
       link.title = value;
       try {
         const url = new URL(value);
-        if (value.startsWith(url.origin)) {
+        if (value.startsWith(url.origin + '/')) {
+          link.setAttribute('aria-label', value);
           link.replaceChildren(el('span', {}, el('span', { class: 'inventory-origin' }, url.origin), value.slice(url.origin.length)));
         }
       } catch {
@@ -340,7 +341,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
     if (!visible.has(sort)) onSort('url', 'asc');
   });
   settings.tabIndex = -1;
-  const find = el('input', { type: 'search', placeholder: 'Find a column', 'aria-label': 'Find a column',
+  const find = el('input', { type: 'search', placeholder: t('Find a column'), 'aria-label': t('Find a column'),
     oninput: () => {
       for (const option of choices) {
         option.hidden = (option === extractionChoice && !extractionAvailable)
@@ -348,12 +349,12 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
       }
     } });
   settings.append(
-    el('label', { class: 'row' }, compact, 'Compact rows'),
+    el('label', { class: 'row' }, compact, t('Compact rows')),
     el('div', { class: 'inventory-column-heading' }, el('h4', { id: 'inventory-column-title' }, t('Columns')), reset), find,
-    el('fieldset', { class: 'inventory-column-choices' }, el('legend', {}, 'Visible columns'), choices),
+    el('fieldset', { class: 'inventory-column-choices' }, el('legend', {}, t('Visible columns')), choices),
     el('div', { class: 'inventory-width-controls' },
-      el('div', { class: 'field' }, el('label', { for: sizeColumn.id }, 'Column to resize'), sizeColumn),
-      el('div', { class: 'field' }, el('label', { for: widthInput.id }, 'Width (px)'), widthInput)),
+      el('div', { class: 'field' }, el('label', { for: sizeColumn.id }, t('Column to resize')), sizeColumn),
+      el('div', { class: 'field' }, el('label', { for: widthInput.id }, t('Width (px)')), widthInput)),
   );
   buildHeaders();
 

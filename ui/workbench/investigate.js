@@ -1,3 +1,6 @@
+import { flushSync, mount } from 'svelte';
+import Inspector from '../studio/src/explorer/Inspector.svelte';
+import Pagination from '../studio/src/explorer/Pagination.svelte';
 import { download } from './tools.js';
 import { promptReview } from './prompts.js';
 import { isolateLtr, t } from './locale.js';
@@ -85,8 +88,8 @@ function focusItem(item, block = 'nearest') {
   item.scrollIntoView({ block, inline: 'nearest' });
 }
 
-function updateFocus(previous, next) {
-  if ([document.body, previous].includes(document.activeElement)) focusItem(next);
+function updateFocus(previous, next, block) {
+  if ([document.body, previous].includes(document.activeElement)) focusItem(next, block);
 }
 
 function display(value) {
@@ -780,8 +783,9 @@ export function renderInventory(host, context) {
   const roster = el('div', { id: 'crawl-list-view', class: 'investigation-stack' });
   const dimensions = el('div', { class: 'investigation-scope', hidden: true });
   const discoveryCoverage = el('div', { hidden: true });
-  const select = (name, id, first, choices) => el('select', { name, id }, options([['', first], ...Object.entries(choices)]));
-  const source = select('source', 'crawl-source', 'All sources', {});
+  const select = (name, id, first, choices) => el('select', { name, id },
+    options([['', first], ...Object.entries(choices)].map(([key, label]) => [key, t(label)])));
+  const source = select('source', 'crawl-source', t('All sources'), {});
   const index = select('indexability', 'crawl-indexability', t('All outcomes'), indexabilityNames);
   const status = el('input', { id: 'crawl-http-status', name: 'status', type: 'text', inputmode: 'numeric',
     pattern: '[1-5][0-9]{2}', maxlength: 3, placeholder: 'e.g. 404' });
@@ -818,17 +822,23 @@ export function renderInventory(host, context) {
   const search = textFilter('q', 'crawl-search', t('URL, title, description, or H1'));
   search.setAttribute('autocomplete', 'off');
   const searchForm = el('form', { class: 'inventory-search', role: 'search', 'aria-label': t('Search inventory') },
-    field(t('Search pages'), search));
+    icon('search', 18), field(t('Search pages'), search));
+  const focusSearch = () => {
+    if (!search.isConnected || host.hidden || roster.hidden) return;
+    focusItem(search);
+    search.select();
+  };
+  document.addEventListener('sonjoo:search-pages', focusSearch);
   const orphan = el('input', { name: 'orphans', type: 'checkbox', value: 'true' });
-  const orphanLabel = el('label', { class: 'investigation-checkbox' }, orphan, 'Orphan candidates only');
-  const activeFilters = el('ul', { class: 'investigation-filter-tags', id: 'crawl-active-filters', 'aria-label': 'Active filters', hidden: true });
+  const orphanLabel = el('label', { class: 'investigation-checkbox' }, orphan, t('Orphan candidates only'));
+  const activeFilters = el('ul', { class: 'investigation-filter-tags', id: 'crawl-active-filters', 'aria-label': t('Active filters'), hidden: true });
   const form = el('form', { class: 'investigation-filter-form', id: 'crawl-filters' },
     el('div', { class: 'inventory-filter-groups' }, Object.entries(groups).map(([name, fields]) =>
-      el('fieldset', {}, el('legend', {}, name), fields.map(([label, control]) => field(label, control)),
+      el('fieldset', {}, el('legend', {}, t(name)), fields.map(([label, control]) => field(t(label), control)),
         name === 'Discovery and links' && orphanLabel))),
     el('div', { class: 'investigation-filter-actions' },
       el('button', { type: 'reset' }, t('Clear filters')),
-      el('button', { type: 'submit', class: 'primary' }, 'Apply filters')));
+      el('button', { type: 'submit', class: 'primary' }, t('Apply filters'))));
   const filters = el('div', { id: 'crawl-filter-panel', hidden: true }, form);
   const filterToggle = button([t('Filter URLs'), icon('chevronDown', 15)], () => {
     filters.hidden = !filters.hidden;
@@ -843,30 +853,17 @@ export function renderInventory(host, context) {
   });
   const membership = el('p', { id: 'crawl-membership', class: 'investigation-result-status', hidden: true });
   const notice = el('p', { id: 'crawl-notice', class: 'investigation-result-status', role: 'status' });
-  const retry = button('Retry loading URLs', null, { id: 'crawl-retry', hidden: true });
+  const retry = button(t('Retry loading URLs'), null, { id: 'crawl-retry', hidden: true });
   const rowsArea = el('div', { id: 'crawl-table-wrap', class: 'investigation-table' });
-  const previous = button(t('Previous URLs'), () => changePage(offset - limit),
-    { id: 'crawl-previous', disabled: true });
-  const next = button(t('Next URLs'), () => changePage(offset + limit),
-    { id: 'crawl-next', disabled: true });
-  const sizeSelect = el('select', { id: 'crawl-rows-per-page', onchange: () => changeSize() }, options(pageSizes.map((size) => [size, size])));
-  const pageNumber = el('input', { id: 'crawl-page-number', type: 'number', min: 1, step: 1, inputmode: 'numeric' });
-  const pageCount = el('span', { id: 'crawl-page-count', class: 'investigation-page-number' });
-  pageNumber.setAttribute('aria-describedby', pageCount.id);
-  const jump = el('form', { class: 'inventory-page-jump', onsubmit: (event) => {
-    event.preventDefault();
-    changePage((Number(pageNumber.value) - 1) * limit);
-  } }, el('label', { for: pageNumber.id }, t('Page')), pageNumber, pageCount, el('button', { type: 'submit' }, 'Go'));
-  const pager = el('nav', { id: 'crawl-pagination', class: 'inventory-pager', 'aria-label': 'Crawl pages', hidden: true },
-    el('div', { class: 'inventory-page-size' }, el('label', { for: sizeSelect.id }, t('Rows per page')), sizeSelect),
-    el('div', { class: 'inventory-page-controls' }, previous, jump, next));
+  const pager = el('div');
+  const pagination = mount(Pagination, { target: pager, props: { sizes: pageSizes, navigate: changePage, resize: changeSize } });
   const downloads = [
-    el('a', { id: 'crawl-inventory-csv', class: 'investigation-download' }, 'Page inventory CSV'),
-    el('a', { id: 'crawl-urls-csv', class: 'investigation-download' }, icon('download', 16), 'URL rows CSV'),
-    el('a', { id: 'crawl-broken-csv', class: 'investigation-download' }, icon('download', 16), 'HTTP error inlinks CSV'),
+    el('a', { id: 'crawl-inventory-csv', class: 'investigation-download' }, t('Page inventory CSV')),
+    el('a', { id: 'crawl-urls-csv', class: 'investigation-download' }, icon('download', 16), t('URL rows CSV')),
+    el('a', { id: 'crawl-broken-csv', class: 'investigation-download' }, icon('download', 16), t('HTTP error inlinks CSV')),
   ];
-  const inventoryExcel = el('a', { class: 'investigation-download' }, 'Page inventory XLSX');
-  const inventoryPdf = el('a', { class: 'investigation-download', hidden: true }, 'Page inventory PDF');
+  const inventoryExcel = el('a', { class: 'investigation-download' }, t('Page inventory XLSX'));
+  const inventoryPdf = el('a', { class: 'investigation-download', hidden: true }, t('Page inventory PDF'));
   context.pdfAvailable.then(available => { inventoryPdf.hidden = !available; });
   const exclusions = el('textarea', { rows: 2, placeholder: '/private/**', 'aria-label': 'Exclude sitemap paths' });
   const sitemapLinks = ['XML sitemap ZIP', 'Image sitemap ZIP'].map((name, index) => {
@@ -906,6 +903,9 @@ export function renderInventory(host, context) {
   if (!context.retained) related.append(el('a', { href: '#crawl-comparison' }, icon('compare', 16), t('Compare crawl URLs')));
   if (context.architectureAvailable) related.append(el('a', { href: siteArchitectureHref() }, icon('scope-crawl', 16), t('Open Site Architecture')));
   const crawlHeading = heading(t('Crawl Explorer'));
+  const toolsTitle = el('h3', { tabindex: '-1' }, t('Page tools'));
+  related.prepend(button([icon('settings', 16), t('Page tools')], () => focusItem(toolsTitle, 'start'),
+    { class: 'inventory-tools-jump' }));
   crawlHeading.append(related);
   const charts = distributions(endpoint, () => applied, inventoryUrl);
   const utilities = el('div', { class: 'inventory-tools' },
@@ -921,27 +921,23 @@ export function renderInventory(host, context) {
     ]));
   }
   const tablePanel = el('section', { class: 'investigation-results', 'aria-labelledby': 'crawl-results-title' },
-    toolbar, grid.settings, filters, activeFilters, utilities, charts,
+    toolbar, grid.settings, filters, activeFilters,
     el('div', { class: 'investigation-results-head' },
       el('div', { class: 'inventory-range' },
         el('h3', { id: 'crawl-results-title', tabindex: '-1' }, t('URL inventory')), notice, membership, retry), exports),
     rowsArea, pager);
   const invalid = disclosure('Invalid input rows', null, { id: 'crawl-invalid' });
   invalid.hidden = true;
-  const back = el('a', { class: 'investigation-back', href: '#crawl-explorer', id: 'crawl-return' },
-    icon('chevron', 16), el('span', {}, 'Back to URL list'));
-  const evidence = el('div', { class: 'panel investigation-inspector-content' });
-  const inspector = el('div', { id: 'crawl-url-view', class: 'investigation-inspector', hidden: true }, back, evidence);
-
-  roster.append(crawlHeading, tablePanel, dimensions, discoveryCoverage, invalid);
-  section.append(roster, inspector);
+  roster.append(crawlHeading, tablePanel, toolsTitle, utilities, charts, dimensions, discoveryCoverage, invalid);
+  section.append(roster);
   host.replaceChildren(section);
+  const evidence = el('div', { class: 'investigation-inspector-content' });
+  const inspector = flushSync(() => mount(Inspector, { target: section, props: { evidence } }));
 
   let applied = new URLSearchParams();
   let desired = new URLSearchParams();
   let offset = 0;
   let limit = readPageSize();
-  sizeSelect.value = String(limit);
   let coverage = context.result.extras?.crawlIndex?.coverage;
   let rosterStarted = false;
   let total;
@@ -1083,14 +1079,14 @@ export function renderInventory(host, context) {
     return updated;
   }
 
-  function changePage(pageOffset) {
+  function changePage(pageOffset, row) {
     if (rowsArea.hasAttribute('aria-busy') || !Number.isInteger(pageOffset) || pageOffset < 0 || pageOffset >= total) return;
     const query = withSearch(applied);
-    loadList(query, query.get('q') === applied.get('q') ? pageOffset : 0);
+    if (query.get('q') !== applied.get('q')) return loadList(query);
+    loadList(query, pageOffset, limit, null, row);
   }
 
-  function changeSize() {
-    const size = Number(sizeSelect.value);
+  function changeSize(size) {
     if (!pageSizes.includes(size)) return;
     try { localStorage.setItem(pageSizeKey, String(size)); } catch {}
     loadList(withSearch(desired), 0, size);
@@ -1164,16 +1160,7 @@ export function renderInventory(host, context) {
     membership.hidden = data.population == null || !filtered;
     membership.textContent = membership.hidden ? '' :
       quantity(total) + ' of ' + quantity(data.population) + ' inventory URLs selected, ' + quantity(data.measured) + ' measured';
-    const pages = Math.ceil(total / limit);
-    sizeSelect.value = String(limit);
-    pageNumber.value = String(offset / limit + 1);
-    pageNumber.max = Math.max(1, pages);
-    pageCount.textContent = `of ${quantity(pages)}`;
-    jump.hidden = pages <= 1;
-    previous.hidden = next.hidden = pages <= 1;
-    pager.hidden = total === 0;
-    previous.disabled = offset === 0;
-    next.disabled = end >= total;
+    flushSync(() => pagination.update(total, offset, limit));
     for (const [i, kind] of ['inventory', 'urls', 'broken-inlinks'].entries()) {
       const query = new URLSearchParams(applied);
       query.set('export', kind);
@@ -1203,7 +1190,7 @@ export function renderInventory(host, context) {
     updateShare?.();
   }
 
-  async function loadList(query = applied, pageOffset = 0, pageLimit = Number(sizeSelect.value), layout = null) {
+  async function loadList(query = applied, pageOffset = 0, pageLimit = limit, layout = null, row = null) {
     if (!section.isConnected) return;
     clearTimeout(searchTimer);
     listController?.abort();
@@ -1220,7 +1207,7 @@ export function renderInventory(host, context) {
     exports.inert = true;
     const filtersChanged = filterKey(query) !== filterKey(applied);
     prompts.controls.inert = filtersChanged;
-    notice.textContent = 'Loading crawl URLs…';
+    notice.textContent = t('Loading crawl URLs…');
     const params = new URLSearchParams(query);
     params.set('limit', pageLimit);
     params.set('offset', pageOffset);
@@ -1292,7 +1279,9 @@ export function renderInventory(host, context) {
         context.refreshComparison?.();
       }
       const resultsTitle = byIdIn(host, 'crawl-results-title');
-      if ([previous, next].includes(previouslyFocused)) {
+      if (row !== null) {
+        updateFocus(previouslyFocused, rowsArea.querySelectorAll('tbody [data-crawl-url]')[row], 'center');
+      } else if (previouslyFocused?.matches('#crawl-previous, #crawl-next')) {
         updateFocus(previouslyFocused, previouslyFocused.disabled ? resultsTitle : previouslyFocused);
       } else if (previouslyFocused?.classList.contains('investigation-filter-tag') || previouslyFocused === retry) {
         updateFocus(previouslyFocused, resultsTitle);
@@ -1302,12 +1291,10 @@ export function renderInventory(host, context) {
       const previousAvailable = total != null;
       notice.textContent = previousAvailable
         ? `Could not update the URL list. Previous results are shown. ${error.message}` : error.message;
-      retry.textContent = 'Retry loading URLs';
-      retry.onclick = () => loadList(query, pageOffset, pageLimit, layout);
+      retry.textContent = t('Retry loading URLs');
+      retry.onclick = () => loadList(query, pageOffset, pageLimit, layout, row);
       retry.hidden = false;
-      previous.disabled = offset === 0;
-      next.disabled = !previousAvailable || offset + limit >= total;
-      sizeSelect.value = String(limit);
+      pagination.update(total ?? 0, offset, limit);
       exports.hidden = !rowsArea.querySelector('tbody > tr');
       if (previouslyFocused !== search) updateFocus(previouslyFocused, retry);
     } finally {
@@ -1342,15 +1329,15 @@ export function renderInventory(host, context) {
     evidenceController?.abort();
     const controller = new AbortController();
     evidenceController = controller;
+    const firstOpen = !selectedUrl;
     selectedUrl = url;
     renderedTitle = null;
     const row = [...rowsArea.querySelectorAll('[data-crawl-url]')].find(item => item.dataset.crawlUrl === url);
-    if (inspector.hidden || row === document.activeElement) opener = row;
+    if (firstOpen || row === document.activeElement) opener = row;
     markSelected();
     roster.hidden = !rosterStarted || Boolean(detailOrigin);
-    inspector.hidden = false;
-    inspector.scrollTop = 0;
-    const pending = el('h2', { id: 'crawl-url-title', tabindex: '-1' }, 'Loading URL evidence…');
+    evidence.parentElement.scrollTop = 0;
+    const pending = el('h2', { id: 'crawl-url-title', tabindex: '-1' }, t('Loading URL evidence…'));
     evidence.replaceChildren(pending);
     evidence.setAttribute('aria-busy', 'true');
     if (focus) focusItem(pending);
@@ -1382,12 +1369,22 @@ export function renderInventory(host, context) {
       if (shouldFocus) focusDetail();
     } catch (error) {
       if (evidenceController !== controller || controller.signal.aborted) return;
-      pending.textContent = 'URL evidence unavailable';
+      pending.textContent = t('URL evidence unavailable');
       evidence.append(el('p', { class: 'investigation-notice investigation-problem', role: 'alert' }, error.message),
-        button('Retry opening URL', () => inspect(url, true)));
+        button(t('Retry opening URL'), () => inspect(url, true)));
     } finally {
       if (evidenceController === controller) evidence.removeAttribute('aria-busy');
     }
+  }
+
+  function closeInspector() {
+    evidenceController?.abort();
+    inspector.close();
+    evidence.removeAttribute('aria-busy');
+    roster.hidden = false;
+    selectedUrl = null;
+    renderedTitle = null;
+    markSelected();
   }
 
   function openHash(hash, focus = true) {
@@ -1403,11 +1400,12 @@ export function renderInventory(host, context) {
           link.href = urlDetailHref(link.dataset.relatedUrl, from);
         }
       }
-      back.href = validationId ? reportHref(validationId) + '#fix-validation' : from ? '#' + from : '#crawl-explorer';
-      back.querySelector('span').textContent = validationId ? 'Back to validation' : from === 'search-console' ? 'Back to Search Console'
+      const returnUrl = validationId ? reportHref(validationId) + '#fix-validation' : from ? '#' + from : '#crawl-explorer';
+      const returnLabel = validationId ? 'Back to validation' : from === 'search-console' ? 'Back to Search Console'
         : from?.startsWith('fix-') ? 'Back to prioritized fixes'
         : (from === 'site-architecture' || from?.startsWith('site-architecture?'))
           ? 'Back to Site Architecture' : from ? 'Back to all checks' : 'Back to URL list';
+      inspector.show(returnUrl, t(returnLabel));
       if (url === selectedUrl && !ruleChanged && (renderedTitle || evidence.hasAttribute('aria-busy'))) {
         if (focus) focusDetail();
       } else {
@@ -1415,15 +1413,11 @@ export function renderInventory(host, context) {
       }
       return true;
     }
-    const returning = !inspector.hidden;
-    if (returning) {
-      evidenceController?.abort();
-      inspector.hidden = true;
-      evidence.removeAttribute('aria-busy');
-      roster.hidden = false;
-      selectedUrl = null;
-      renderedTitle = null;
-      markSelected();
+    const returning = Boolean(selectedUrl);
+    if (returning) closeInspector();
+    if (document.documentElement.dataset.searchPages) {
+      delete document.documentElement.dataset.searchPages;
+      queueMicrotask(focusSearch);
     }
     if (shared) {
       const {query,visible} = shared;
@@ -1461,11 +1455,10 @@ export function renderInventory(host, context) {
     return false;
   }
 
-  inspector.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest('dialog, details[open]')) return;
-    event.preventDefault();
-    back.click();
-  });
+  // Release the native focus trap before the report restores the invoking issue or URL.
+  window.addEventListener('hashchange', () => {
+    if (selectedUrl && !location.hash.startsWith('#crawl-explorer') && !urlDetailRoute(location.hash)) closeInspector();
+  }, { capture: true });
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
