@@ -16,6 +16,8 @@ match path {
     "/workbench/logs.js" => (include_bytes!("logs.js"), JS),
     "/workbench/preload-helper.js" => (include_bytes!("preload-helper.js"), JS),
     "/workbench/profiles.js" => (include_bytes!("profiles.js"), JS),
+    "/workbench/prompts.js" => (include_bytes!("prompts.js"), JS),
+    "/workbench/providers.js" => (include_bytes!("providers.js"), JS),
     "/workbench/replay.js" => (include_bytes!("replay.js"), JS),
     "/workbench/report.js" => (include_bytes!("report.js"), JS),
     "/workbench/run.js" => (include_bytes!("run.js"), JS),

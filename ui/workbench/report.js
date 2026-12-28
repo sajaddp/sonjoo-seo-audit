@@ -1,29 +1,21 @@
-import Exports from '../studio/src/report/Exports.svelte';
+import Issues from '../studio/src/report/Issues.svelte';
+import { statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, decodeHash, reportSection } from '../studio/src/report/rules.js';
+import IssueExports from '../studio/src/report/IssueExports.svelte';
+import Header from '../studio/src/report/Header.svelte';
+import Navigation from '../studio/src/report/Navigation.svelte';
 import { mount } from 'svelte';
 import Overview from '../studio/src/report/Overview.svelte';
 import Priorities from '../studio/src/report/Priorities.svelte';
 import Ask from '../studio/src/report/Ask.svelte';
-import { crawlReviewResults } from './prompts.js';
 import { isolateLtr, language, translated, t } from './locale.js';
-import { repairMatrix, citations, narrativeEditor } from './planning.js';
-import { sheetDialog } from './sheets.js';
-import { repairExposure } from './search-insights.js';
+import { citations, narrativeEditor } from './planning.js';
 import { renderSearchConsole } from './search-console.js';
 import { looker, rankHistory } from './enrichment.js';
 import { historyPanel } from './history-metrics.js';
-import { api, affectedReach, classificationLabels, counted, destinationCounts, statusClasses, indexabilityNames, sharedDestination, sharedTarget, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, icon, issueAction, issueAdvice, pageHeader, provisionalScore, repairName, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, affectedReach, classificationLabels, counted, destinationCounts, statusClasses, indexabilityNames, sharedDestination, sharedTarget, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, icon, issueAction, issueAdvice, pageHeader, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
-const statusLabels = {
-  fail: 'Failed',
-  warn: 'Warning',
-  pass: 'Passed',
-  'not-measured': 'Not measured',
-  'not-applicable': 'Not applicable',
-  'unknown-applicability': 'Unknown applicability',
-  advisory: 'Advisory',
-};
 const reasons = {
   'needs-browser': t('Browser rendering required'),
   'needs-render': t('Browser rendering required'),
@@ -38,7 +30,6 @@ const reasons = {
   unsupported: t('Unsupported by this audit'),
   unspecified: t('Reason unavailable'),
 };
-const pageSize = 16;
 
 const link = (href, text, className) => el('a', { href, ...(className ? { class: className } : {}) }, text);
 const button = (text, action, className = 'button') =>
@@ -67,31 +58,13 @@ const scoringRoleLabels = {
   unmeasured: t('Missing score evidence'),
   'unknown-applicability': t('Unknown scoring applicability'),
 };
-const findingHash = (id) => '#finding-' + encodeURIComponent(id);
-const fixHash = (id) => '#fix-' + encodeURIComponent(id);
 const architectureIssues = {
   'links-broken-internal': 'broken',
   'crawl-sitemap-orphan-urls': 'orphan',
   'links-depth': 'deep',
 };
-const priorityTitle = fixes => fixes.some(needsReview) ? t('Prioritized issues') : t('Prioritized fixes');
-const needsReview = fix => fix?.reviewState === 'needs-verification';
-const defaultClass = { fail: 'issue', warn: 'warning' };
 const priorityLabels = { high: t('Higher priority'), low: t('Lower priority') };
 const countFormat = new Intl.NumberFormat(language);
-function severityBreakdown(row, fix, formatCount = counted) {
-  if (fix?.targetScope === 'site' || row.targetScope === 'site') return null;
-  const counts = Number.isInteger(fix?.failedPages) ? fix : row;
-  const { failedPages, warningPages } = counts;
-  if (!Number.isInteger(failedPages) || failedPages < 1) return null;
-  if (Number.isInteger(warningPages) && warningPages > 0) {
-    return `${formatCount(failedPages, 'failure')} · ${formatCount(warningPages, 'warning')}`;
-  }
-  const affected = counts.affectedPages ?? counts.affectedUrls;
-  return affected > failedPages
-    ? `${formatCount(failedPages, 'failure')} · ${formatCount(affected - failedPages, 'additional affected page')}` : null;
-}
-
 function statusChip(status) {
   return el('span', { class: 'report-chip', 'data-tone': status }, t(statusLabels[status]) ?? status ?? '—');
 }
@@ -148,7 +121,7 @@ function rerunLink({ base, result, audit, retained }) {
   }
   if (run.sitemapOnly) query.set('mode', 'sitemap');
   if (result.extras?.crawlIndex?.scope?.mode === 'list') query.set('fromList', base);
-  return link('/run?' + query, t('Audit again'), 'button');
+  return '/run?' + query;
 }
 
 function brandingDialog(context, restoreFocus) {
@@ -270,26 +243,6 @@ function brandingDialog(context, restoreFocus) {
   return { dialog, open };
 }
 
-function reportMenu(toggle) {
-  const menu = el('details', { class: 'report-downloads' }, toggle);
-  menu.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !menu.open) return;
-    event.preventDefault();
-    menu.open = false;
-    toggle.focus();
-  });
-  menu.addEventListener('focusout', (event) => {
-    if (!menu.contains(event.relatedTarget)) menu.open = false;
-  });
-  menu.addEventListener('click', (event) => {
-    if (event.target.closest('a')) {
-      menu.open = false;
-      toggle.focus();
-    }
-  });
-  return menu;
-}
-
 // Transfer only filters, never page offsets, selected URLs or audit IDs from the old result.
 function switchedFilters(section) {
   const state = history.state;
@@ -316,106 +269,6 @@ function restoreSwitchedFilters(site) {
     sessionStorage.removeItem(switchKey);
     if (site && next?.site === site && next.href === location.href && !history.state) history.replaceState(next.filters, '');
   } catch { /* Private browsing can disable tab storage. */ }
-}
-
-function auditPicker({ id }, site, date) {
-  const toggle = el('summary', { 'aria-label': t('Switch audit, {date}', { date: formatDate(date) }) },
-    icon('schedule', 16), el('time', { datetime: date }, formatDate(date)));
-  const picker = reportMenu(toggle);
-  picker.classList.add('report-picker');
-  const historyUrl = '/history?' + new URLSearchParams({ domain: site });
-  const list = el('ul', { class: 'report-download-menu', 'aria-label': t('Recent audits for {site}', { site: isolateLtr(site) }) });
-  picker.append(list);
-  picker.addEventListener('toggle', async () => {
-    if (!picker.open) return;
-    const status = el('li', { role: 'status' }, t('Looking up recent audits…'));
-    const history = el('li', {}, link(historyUrl, t('All reports for {site}', { site: isolateLtr(site) })));
-    list.replaceChildren(status, history);
-    try {
-      const recent = await api('/api/audits?' + new URLSearchParams({ domain: site, limit: 8 }));
-      if (status.parentNode !== list) return;
-      const rows = recent.filter(row => row.auditId !== id);
-      if (!rows.length) {
-        status.textContent = t('No other reports for this site.');
-        return;
-      }
-      const section = reportSection(decodeHash())[0];
-      status.replaceWith(...rows.map(row => {
-        const sectionHash = row.source === 'validation' ? '#fix-validation'
-          : section && !['report', 'fix-validation'].includes(section) ? '#' + section : '';
-        const label = row.source === 'validation' ? t('Fix validation') : counted(row.pagesAudited, 'page');
-        const anchor = link(reportHref(row.auditId) + sectionHash, [
-          el('strong', {}, formatDate(row.completedAt ?? row.startedAt)), el('span', {}, label),
-          el('bdi', {}, row.startUrl || row.domain), el('code', {}, row.auditId),
-        ]);
-        anchor.onclick = event => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || row.source === 'validation') return;
-          const filters = switchedFilters(section);
-          try {
-            if (filters) sessionStorage.setItem(switchKey, JSON.stringify({ site, href: anchor.href, filters }));
-          } catch { /* The link still works when tab storage is disabled. */ }
-        };
-        return el('li', {}, anchor);
-      }));
-    } catch (error) {
-      status.textContent = t('Could not load recent audits. ') + error.message;
-    }
-  });
-  return picker;
-}
-
-function reportTools(context, site) {
-  const actions = el('div', { class: 'row report-tools' }, rerunLink(context));
-  const toggle = el('summary', { class: 'button' }, icon('download', 16), t('Export report'));
-  const exports = reportMenu(toggle);
-  const formats = el('ul', { class: 'report-download-menu' });
-  const branding = brandingDialog(context, toggle);
-  actions.append(branding.dialog);
-  function sheets() {
-    exports.open = false;
-    toggle.focus();
-    sheetDialog({
-      label: ('Audit · ' + (site || context.id)).slice(0, 110),
-      description: 'Create a new spreadsheet from this audit. Existing files stay unchanged.',
-      prepare: (title, _, signal) => api(context.base + '/export?format=sheets', {
-        signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
-      }),
-    });
-  }
-  mount(Exports, { target: formats, props: {
-    base: context.base, pdf: context.pdfAvailable, sheets,
-    brand: format => { exports.open = false; branding.open(format); },
-  } });
-  exports.append(formats);
-  document.addEventListener('click', (event) => {
-    for (const menu of document.querySelectorAll('.report-downloads[open]')) {
-      if (!menu.contains(event.target)) menu.open = false;
-    }
-  });
-  actions.append(exports);
-  if (context.retained) {
-    const feedback = el('p', { class: 'report-feedback', role: 'alert' });
-    feedback.hidden = true;
-    const save = button(t('Save report'), async () => {
-      save.disabled = true;
-      save.textContent = t('Saving report…');
-      feedback.hidden = true;
-      try {
-        const saved = await api(context.base + '/save', { method: 'POST' });
-        location.assign(reportHref(saved.auditId) + location.hash);
-      } catch {
-        feedback.textContent = 'Could not save this report. Retry or export a copy before opening another audit.';
-        feedback.hidden = false;
-        save.disabled = false;
-        save.textContent = t('Save report');
-        save.focus();
-      }
-    }, 'button primary');
-    save.id = 'save-audit-report';
-    actions.prepend(save);
-    actions.append(feedback);
-  }
-  return actions;
 }
 
 function scheduleControl(context) {
@@ -1082,10 +935,6 @@ function reportSummary(host, context, entries, fixes) {
   if (!context.retained && scope !== 'list' && context.id && !result.extras?.fixValidation) host.append(scheduleControl(context));
 }
 
-function searchable(value) {
-  return String(value ?? '').toLocaleLowerCase().replace(/e[- ]+e[- ]+a[- ]+t/g, 'eeat').trim();
-}
-
 function brokenTargets(details) {
   return Array.isArray(details?.brokenLinks)
     ? details.brokenLinks.filter(target => target?.href && Number.isInteger(target.statusCode)) : [];
@@ -1518,17 +1367,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     }
   }
   if (row.advisory || ['fail', 'warn'].includes(entry.status)) {
-    const downloadIssue = (title, format) => link(`${context.base}/export?${new URLSearchParams({ format, ruleId: entry.id })}`, title);
-    const type = row.advisory ? 'Evidence' : t('Issue');
-    const exports = reportMenu(el('summary', { class: 'button' }, `${t('Export')} ${type.toLowerCase()}`));
-    exports.append(el('ul', { class: 'report-download-menu' }, el('li', {}, downloadIssue(`${type} Excel workbook`, 'xlsx'))));
-    context.pdfAvailable.then(available => {
-      if (available) exports.querySelector('ul').append(el('li', {}, downloadIssue(`${type} PDF`, 'pdf')));
-    });
-    if (entry.id === 'links-broken-internal' && context.architectureAvailable) {
-      exports.querySelector('ul').append(el('li', {}, link(context.base + '/crawl?export=broken-inlinks', t('All broken inlinks CSV'))));
-    }
-    actions.append(exports);
+    mount(IssueExports, { target: actions, props: { context, id: entry.id, type: row.advisory ? 'Evidence' : t('Issue') } });
   }
   if (fixQueue && fix) {
     if (Number.isFinite(fix.estimatedPoints)) panel.append(disclosure(t('Estimated score impact'),
@@ -1546,369 +1385,6 @@ function issueDetails(context, entry, fix, fixQueue) {
     if (pages.childElementCount) panel.append(pages);
   }
   return { panel, heading };
-}
-
-function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
-  const heading = el('h2', { class: 'sr-only' }, fixQueue ? priorityTitle(fixes) : t('All checks'));
-  const unavailable = el('p', { class: 'report-snapshot-note', role: 'status', hidden: true },
-    fixQueue ? t('This fix is unavailable in this report. Choose a fix below.')
-      : t('This finding is unavailable in this report. Choose a rule below.'));
-  host.append(heading, unavailable);
-  const redirects=context.result.extras?.crawlIndex?.coverage?.redirects;
-  if (fixQueue && redirects?.targets) host.append(el('a', { href: '#crawl-explorer' },
-    t('{pages} referring pages · {targets} redirecting destinations · Review redirecting links in Pages',
-      { pages: redirects.referrers, targets: redirects.targets })));
-  const scoreCap = context.result.scoreCap ?? context.result.extras?.scoreCap;
-  if (fixQueue && scoreCap?.caps?.length) {
-    const limit = scoreCap.caps.filter((cap) => Number.isFinite(cap.ceiling))
-      .reduce((lowest, cap) => lowest && lowest.ceiling <= cap.ceiling ? lowest : cap, null);
-    if (limit) host.append(el('p', { class: 'report-snapshot-note' },
-      `Foundational score ceiling ${limit.ceiling}/100.`, limit.reason ? ` ${limit.reason}` : ''));
-  }
-  const byRule = new Map(entries.map((entry) => [entry.id, entry]));
-  const { fixesByRule } = context;
-  const source = fixQueue ? fixes.map((fix, index) => ({
-    row: {}, ...byRule.get(fix.ruleId), id: fix.ruleId, status: fix.status, rank: index + 1,
-    classification: defaultClass[fix.status] && (fix.classification ?? byRule.get(fix.ruleId)?.classification ?? defaultClass[fix.status]),
-    name: t(repairName(fix)), categoryName: t(fix.categoryName),
-    haystack: (fix.affectedRuleIds ?? [fix.ruleId]).map(id => byRule.get(id)?.haystack).join(' '),
-  })) : entries;
-  const sort = el('select', {}, new Option(t('Priority'), ''), new Option(t('Clicks'), 'clicks'), new Option(t('Impressions'), 'impressions'));
-  const searchNote = el('p', { class: 'muted', role: 'status', hidden: true });
-  let exposure;
-  let performance;
-  async function sortRepairs() {
-    sort.disabled = true;
-    searchNote.hidden = !sort.value;
-    if (sort.value) {
-      searchNote.textContent = t('Opening Search Console data…');
-      try {
-        performance ??= (await api(context.base + '/crawl?view=search-repairs')).performance;
-        if (!performance?.repairs) {
-          sort.value = '';
-          searchNote.textContent = t('Search Console and full page evidence are required.');
-        } else {
-          exposure ??= repairExposure(performance, fixes);
-          searchNote.textContent = [performance.source, t('Critical issues stay first. Unmatched pages have unknown traffic.'), performance.note].join(' ');
-        }
-      } catch (error) {
-        sort.value = '';
-        searchNote.textContent = error.message;
-      }
-    }
-    sort.disabled = false;
-    selectedHeading = null;
-    applyFilters();
-  }
-  const matrix = fixQueue && fixes.length ? repairMatrix(fixes, context.estimates, fixHash, findingHash) : null;
-  const workbench = el('div', { class: 'report-workbench' });
-  const index = el('section', { class: 'report-issue-index', 'aria-label': fixQueue ? t('Priority fixes') : t('Rules') });
-  const inspector = el('section', { class: 'report-inspector', 'aria-label': t('Rule evidence') });
-  const back = link(fixQueue ? '#fix-queue' : '#report-findings',
-    fixQueue ? t('Back to fixes') : t('Back to all checks'), 'button report-issue-back');
-  const narrow = matchMedia('(max-width: 920px)');
-  const items = el('ul', { class: 'report-issue-list' });
-  const count = el('p', { class: 'muted report-list-count', role: 'status' });
-  const pages = el('nav', { class: 'row report-pagination', 'aria-label': fixQueue ? t('Prioritized fix pages') : t('Finding pages') });
-  const search = el('input', { type: 'search', maxlength: 300, placeholder: t('Rule, URL, status code or message') });
-  const category = el('select', {}, el('option', { value: '' }, t('All categories')));
-  const classification = el('select', {}, el('option', { value: '' }, t('All classes')),
-    ...Object.entries(classificationLabels).map(([value, name]) => el('option', { value }, name)));
-  const status = el('select', {}, ...(fixQueue
-    ? [['all', t('All outcomes')], ['fail', t('Failures')], ['warn', t('Warnings')]] : [
-    ['issues', t('Failed or warned')], ['all', t('All rules')], ['fail', t('Failures')], ['warn', t('Warnings')],
-    ...['pass', 'not-measured', 'not-applicable', 'unknown-applicability', 'advisory'].map(value => [value, t(statusLabels[value])]),
-  ]).map(([value, name]) => el('option', { value }, name)));
-  const defaultStatus = 'all';
-  status.value = defaultStatus;
-  const filter = el('section', { class: 'report-issue-filter', 'aria-label': fixQueue ? t('Filter repairs') : t('Filter findings') });
-  let offset = 0;
-  let selected = '';
-  let selectedHeading = null;
-  let matching = [];
-  function rememberFilters() {
-    // Keep searches scoped to this history entry and out of shared URLs.
-    const hash = decodeHash();
-    const detail = fixQueue ? hash.startsWith('fix-') && hash !== 'fix-queue' : hash.startsWith('finding-');
-    const href = detail && selected ? (fixQueue ? fixHash(selected) : findingHash(selected)) : location.hash;
-    history.replaceState({ investigation: { search: search.value, category: category.value, classification: classification.value,
-      status: status.value, offset, selected } }, '', href);
-  }
-  function changePage(step) {
-    offset += step * pageSize;
-    renderList();
-    rememberFilters();
-    items.scrollTop = 0;
-    const first = items.querySelector('.report-issue-row');
-    first?.focus({ preventScroll: true });
-    first?.scrollIntoView({ block: 'center' });
-  }
-  const previous = button(fixQueue ? t('Previous fixes') : t('Previous rules'), () => changePage(-1));
-  const next = button(fixQueue ? t('Next fixes') : t('Next rules'), () => changePage(1));
-  const clear = button(t('Reset filters'), () => {
-    search.value = '';
-    category.value = classification.value = '';
-    status.value = defaultStatus;
-    sort.value = '';
-    searchNote.hidden = true;
-    selectedHeading = null;
-    applyFilters();
-    search.focus();
-  }, 'inline-action');
-  pages.append(previous, next);
-
-  function applyFilters() {
-    filterNote.hidden = true;
-    if (!fixQueue && location.hash.startsWith('#report-findings?')) {
-      const current = new URLSearchParams(location.hash.split('?')[1]);
-      if (search.value || (current.get('status') ?? defaultStatus) !== status.value || (current.get('category') ?? '') !== category.value
-        || (current.get('classification') ?? '') !== classification.value) {
-        history.replaceState(null, '', '#report-findings');
-      }
-    }
-    calculate();
-    offset = 0;
-    if (!matching.some((entry) => entry.id === selected)) {
-      selected = '';
-      if (decodeHash().startsWith(fixQueue ? 'fix-' : 'finding-')) history.replaceState(null, '', fixQueue ? '#fix-queue' : '#report-findings');
-    }
-    renderList();
-    rememberFilters();
-  }
-
-  function calculate() {
-    const query = searchable(search.value);
-    matching = [];
-    const pageMatches = [];
-    for (const entry of source) {
-      if (classification.value && classification.value !== entry.classification) continue;
-      if (category.value && entry.categoryId !== category.value) continue;
-      if (status.value === 'issues' ? !['fail', 'warn'].includes(entry.status)
-        : status.value !== 'all' && entry.status !== status.value) continue;
-      if (!query || entry.haystack?.includes(query) || searchable(entry.name).includes(query)
-          || needsReview(fixesByRule.get(entry.id)) && 'needs verification'.includes(query)) matching.push(entry);
-      else if (entry.pageText?.includes(query)) pageMatches.push(entry);
-    }
-    // A common sample URL (for example /broken) should not drown out an exact issue match.
-    if (!matching.length) matching = pageMatches;
-    if (sort.value && exposure) {
-      const traffic = entry => {
-        const score = exposure.scores.get(entry.id);
-        return score?.pages.length ? score[sort.value] : -1;
-      };
-      const critical = entry => Number(Boolean(fixesByRule.get(entry.id)?.priorityReason));
-      matching.sort((a, b) => critical(b) - critical(a) || traffic(b) - traffic(a));
-    }
-    matrix?.update(matching.map(entry => fixesByRule.get(entry.id)));
-    clear.disabled = !sort.value && !query && !category.value && !classification.value && status.value === defaultStatus;
-  }
-
-  function renderList() {
-    const showing = matching.slice(offset, offset + pageSize);
-    if (!showing.some((entry) => entry.id === selected)) selected = showing[0]?.id ?? '';
-    items.replaceChildren();
-    const label = fixQueue ? fixes.some(needsReview) ? 'issues' : 'fixes' : 'rules';
-    const noun = matching.length === 1 ? label === 'issues' ? 'issue' : 'fix' : label;
-    count.textContent = matching.length > pageSize
-      ? t('{range} of {count} ' + label, { range: isolateLtr((offset + 1) + '–' + (offset + showing.length)), count: matching.length })
-      : fixQueue ? t('{count} prioritized ' + noun, { count: matching.length })
-        : t('{count} of {total} rules shown', { count: matching.length, total: entries.length });
-    if (!fixQueue) priorityTab.href = fixesByRule.has(selected) ? fixHash(fixesByRule.get(selected).ruleId) : '#fix-queue';
-    for (const entry of showing) {
-      const fix = fixesByRule.get(entry.id);
-      const anchor = el('a', { class: 'report-issue-row', href: fixQueue ? fixHash(entry.id) : findingHash(entry.id) });
-      if (entry.id === selected && !workbench.hasAttribute('data-missing-issue')) {
-        anchor.setAttribute('aria-current', 'true');
-      }
-      const details = el('span', { class: 'report-issue-row-main' }, el('strong', {}, entry.name),
-        el('small', {}, needsReview(fix) ? t('Needs verification') : entry.categoryName,
-          entry.classification && entry.classification !== defaultClass[entry.status] && ' · ' + classificationLabels[entry.classification]));
-      const distribution = severityBreakdown(entry.row, fixQueue || fix?.targetScope === 'site' ? fix : null);
-      anchor.append(details);
-      if (!needsReview(fix)) anchor.append(distribution
-        ? el('small', { class: 'report-issue-distribution' }, distribution) : statusChip(entry.status));
-      if (fixQueue && fix) {
-        const position = sort.value ? offset + items.children.length + 1 : entry.rank;
-        const rank = el('span', { class: 'report-issue-rank', 'aria-label': t('Priority ') + position }, position);
-        if (sort.value && exposure) {
-          const score = exposure.scores.get(entry.id);
-          if (score) details.append(el('small', {}, t('Matched pages'), ' · ', score.pages.length, ' / ', fix.affectedUrls ?? '—',
-            score.pages.length ? ' · ' + score[sort.value] + ' ' + t(sort.value === 'clicks' ? 'Clicks' : 'Impressions') : ''));
-        }
-        anchor.prepend(rank);
-        anchor.append(el('small', { class: 'report-issue-points' },
-          affectedReach(fix)));
-      }
-      items.append(el('li', {}, anchor));
-    }
-    const empty = !showing.length;
-    workbench.toggleAttribute('data-has-entries', !empty);
-    if (empty) workbench.removeAttribute('data-detail-active');
-    items.hidden = empty;
-    pages.hidden = matching.length <= pageSize;
-    previous.disabled = offset <= 0;
-    next.disabled = offset + pageSize >= matching.length;
-    if (empty) {
-      selectedHeading = null;
-      inspector.replaceChildren(emptyState(fixQueue ? clear.disabled ? t('No prioritized fixes') : t('No matching fixes') : t('No findings match these filters'),
-        fixQueue && clear.disabled ? t('Review All checks for everything Sonjoo measured.') : t('Change the search or reset your filters.'),
-        fixQueue && clear.disabled && link('#report-findings', t('Open all checks'), 'button')));
-      return;
-    }
-    if (selectedHeading?.id === (fixQueue ? 'fix-' : 'finding-') + selected) return;
-    const current = showing.find((entry) => entry.id === selected);
-    const fix = fixesByRule.get(current.id);
-    const { panel, heading: detailHeading } = issueDetails(context, current, fixQueue || needsReview(fix) ? fix : null, fixQueue);
-    if (sort.value && exposure && fix) {
-      const detail = exposure.detail(fix, sort.value);
-      if (detail) detailHeading.after(detail);
-    }
-    selectedHeading = detailHeading;
-    inspector.replaceChildren(back, panel);
-  }
-
-  const options = new Map(source.filter(entry => entry.categoryId).map(entry => [entry.categoryId, entry.categoryName]));
-  for (const [id, label] of [...options].sort((a, b) => a[1].localeCompare(b[1]))) {
-    category.append(el('option', { value: id }, label));
-  }
-  const field = (label, input) => el('label', { class: 'field' }, el('span', {}, label), input);
-  filter.append(field(fixQueue ? t('Search ') + priorityTitle(fixes).toLowerCase() : t('Search findings'), search),
-    field(t('Category'), category), field(t('Status'), status), field(t('Classification'), classification));
-  search.addEventListener('input', applyFilters);
-  category.addEventListener('change', applyFilters);
-  classification.addEventListener('change', applyFilters);
-  status.addEventListener('change', applyFilters);
-  if (fixQueue && fixes.length) {
-    sort.onchange = sortRepairs;
-    filter.append(field(t('Sort repairs by'), sort));
-  }
-  filter.append(clear, searchNote);
-  index.append(count, items, pages);
-  if (matrix) filter.append(matrix.panel);
-  workbench.append(filter, index, inspector);
-  host.append(workbench);
-  if (fixQueue && context.result.reportSummary?.lostPointsByCategory?.length) {
-    const breakdown = context.result.reportSummary.lostPointsByCategory.map((row) =>
-      [row.categoryName, row.estimatedPoints + ' pts']);
-    host.append(disclosure(t('Estimated points lost by category'), descriptionList(breakdown, 'report-small-facts')));
-  }
-  const filterNote = el('p', { class: 'report-snapshot-note', role: 'status', hidden: true });
-  workbench.before(filterNote);
-  function restoreFilters(saved) {
-    search.value = saved?.search ?? '';
-    const unavailable = saved?.category && !options.has(saved.category);
-    filterNote.hidden = !unavailable;
-    if (unavailable) filterNote.textContent = t('The selected category is unavailable in this audit. Showing all categories with your other filters.');
-    category.value = unavailable ? '' : saved?.category ?? '';
-    classification.value = saved?.classification ?? '';
-    status.value = saved?.status ?? defaultStatus;
-    selected = saved?.selected ?? '';
-    calculate();
-    offset = saved?.offset < matching.length ? saved.offset : 0;
-    renderList();
-  }
-  restoreFilters(history.state?.investigation);
-  window.addEventListener('popstate', event => {
-    // Two entries can have the same hash but different searches and pages.
-    const saved = event.state?.investigation;
-    if (saved && reportSection(decodeHash())[0] === host.id) restoreFilters(saved);
-  });
-
-  narrow.addEventListener('change', ({ matches }) => {
-    if (!matches || !selected || workbench.hasAttribute('data-detail-active')
-      || !inspector.contains(document.activeElement)) return;
-    workbench.setAttribute('data-detail-active', '');
-    history.replaceState(history.state, '', fixQueue ? fixHash(selected) : findingHash(selected));
-  });
-
-  return (ruleId, focus, hash) => {
-    if (hash === 'fix-queue?all') {
-      history.replaceState(null, '', '#fix-queue');
-      search.value = category.value = classification.value = selected = '';
-      status.value = defaultStatus;
-      applyFilters();
-    }
-    if (!fixQueue && hash.startsWith('report-findings?') && !history.state?.investigation) {
-      const filters = new URLSearchParams(hash.slice(hash.indexOf('?') + 1));
-      search.value = '';
-      classification.value = filters.get('classification') ?? '';
-      category.value = filters.get('category') ?? '';
-      if (!category.value) category.value = '';
-      status.value = filters.get('status') ?? 'all';
-      applyFilters();
-    }
-    if (fixQueue && ruleId) ruleId = fixesByRule.get(ruleId)?.ruleId ?? ruleId;
-    const wanted = ruleId && source.find((entry) => entry.id === ruleId);
-    const missing = Boolean(ruleId && !wanted);
-    const wasMissing = workbench.hasAttribute('data-missing-issue');
-    workbench.toggleAttribute('data-missing-issue', missing);
-    unavailable.hidden = !missing;
-    if (missing) {
-      workbench.removeAttribute('data-detail-active');
-      renderList();
-      return false;
-    }
-    if (!ruleId) {
-      const wasActive = workbench.hasAttribute('data-detail-active');
-      workbench.removeAttribute('data-detail-active');
-      if (wasMissing) renderList();
-      if (!wasActive || !narrow.matches || !focus) return false;
-      const opener = items.querySelector('[aria-current]');
-      if (!opener) return false;
-      opener.focus({ preventScroll: true });
-      opener.scrollIntoView({ block: 'center' });
-      return true;
-    }
-    let position = matching.findIndex((entry) => entry.id === ruleId);
-    if (position === -1) {
-      search.value = '';
-      category.value = classification.value = '';
-      status.value = 'all';
-      calculate();
-      position = matching.findIndex((entry) => entry.id === ruleId);
-    }
-    if (position === -1) return false;
-    const nextOffset = Math.floor(position / pageSize) * pageSize;
-    const changed = selected !== ruleId || offset !== nextOffset || wasMissing;
-    if (changed) {
-      offset = nextOffset;
-      selected = ruleId;
-      renderList();
-    }
-    workbench.setAttribute('data-detail-active', '');
-    rememberFilters();
-    if (focus && selectedHeading && (changed || !inspector.contains(document.activeElement))) {
-      selectedHeading.focus({ preventScroll: true });
-      (narrow.matches ? back : selectedHeading).scrollIntoView({
-        block: narrow.matches ? 'start' : 'nearest',
-      });
-    }
-    return true;
-  };
-}
-
-function decodeHash() {
-  const raw = location.hash.slice(1);
-  if (raw.startsWith('crawl-url=') || raw.startsWith('site-architecture?')) return raw;
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return '';
-  }
-}
-
-function reportSection(hash) {
-  if (['', 'report', 'report-overview', 'ask-sonjoo'].includes(hash)) return ['report', ''];
-  if (hash === 'fix-queue' || hash === 'fix-queue?all') return ['fix-queue', ''];
-  if (hash === 'fix-validation') return ['fix-validation', ''];
-  if (hash.startsWith('fix-')) return ['fix-queue', hash.slice(4)];
-  if (/^report-findings(\?(status=(fail|warn|issues|not-measured|not-applicable|unknown-applicability)(&category=[a-zA-Z0-9_-]+)?|classification=(issue|warning|opportunity)))?$/.test(hash)) return ['report-findings', ''];
-  if (hash.startsWith('finding-')) return ['report-findings', hash.slice(8)];
-  if (hash === 'crawl-explorer' || hash.startsWith('crawl-explorer?') || hash.startsWith('crawl-url=')) return ['crawl-explorer', ''];
-  if (hash === 'site-architecture' || hash.startsWith('site-architecture?')) return ['site-architecture', ''];
-  if (hash === 'search-console') return [hash, ''];
-  if (hash === 'audit-comparison' || hash === 'crawl-comparison') return [hash, ''];
-  return [null, ''];
 }
 
 export async function renderReport(main, route) {
@@ -1957,41 +1433,22 @@ export async function renderReport(main, route) {
   const site = context.audit?.domain || (safeAddress(titleAddress) ? new URL(titleAddress).hostname : null);
   restoreSwitchedFilters(site);
   const date = context.audit?.completedAt ?? context.result.timestamp;
-  const header = el('header', { class: 'report-header' },
-    el('div', { class: 'report-heading' },
-      el('div', { class: 'report-identity' }, el('h1', {}, t('Audit report')),
-        site ? auditPicker(context, site, date) : date && el('time', { datetime: date }, formatDate(date))),
-      titleAddress && el('div', { class: 'report-address', title: titleAddress }, address(titleAddress))),
-    reportTools(context, site));
+  mount(Header, { target: page, props: {
+    context, site, date, titleAddress, rerun: rerunLink(context), brandingDialog,
+    section: () => reportSection(decodeHash())[0],
+    remember(event, section) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const filters = switchedFilters(section);
+      try {
+        if (filters) sessionStorage.setItem(switchKey, JSON.stringify({ site, href: event.currentTarget.href, filters }));
+      } catch { /* The link still works when tab storage is disabled. */ }
+    },
+  } });
   if (site) {
     const project = document.getElementById('project-link');
     project.href = '/sites?' + new URLSearchParams({ domain: site });
     project.textContent = site;
   }
-  const meta = el('div', { class: 'report-record' });
-  const state = retained ? context.saveFailed ? t('Automatic save failed') : t('Temporary report')
-    : validation ? t('Fix validation') : context.audit?.source === 'schedule' ? t('Scheduled crawl') : t('Saved report');
-  meta.append(el('span', { class: 'report-chip', 'data-tone': context.saveFailed ? 'warn' : 'record' }, state));
-  const scoringVersion = context.result.run?.scoringVersion ?? context.result.scoringVersion
-    ?? context.audit?.run?.scoringVersion ?? context.audit?.scoringVersion;
-  const scope = context.result.extras?.crawlIndex?.scope?.mode;
-  const crawl = context.result.run?.crawl ?? context.audit?.run?.crawl;
-  const scopeName = { sitemap: t('XML sitemap'), linked: t('Website crawl'), list: t('URL list') }[scope]
-    ?? (crawl === false ? t('Single page') : crawl ? t('Website crawl') : null);
-  if ((context.result.run?.networkProfile ?? context.audit?.run?.networkProfile)?.authenticated) meta.append(el('strong', {}, 'Private · signed-in observations'));
-  if (scopeName) meta.append(el('span', {}, scopeName));
-  meta.append(el('span', {}, scoringModelLabel(scoringVersion)));
-  if (validation && Number.isFinite(context.result.overallScore)) meta.append(el('span', {}, 'Score covers the selected checks.'));
-  if (context.result.completionState === 'completed-with-gaps') meta.append(el('span', {
-    class: 'report-chip', 'data-tone': 'warn',
-  }, t('Completed with gaps')));
-  if (retained) meta.append(el('span', {}, context.saveFailed ? 'Retry saving or export a copy.'
-    : 'Save to keep this report in your library.'));
-  meta.append(el('bdi', { class: 'report-id' }, id));
-  page.append(header, meta);
-  const reviewRun = context.result.run?.reviewRunId ?? context.audit?.run?.reviewRunId;
-  if (reviewRun) page.append(crawlReviewResults(reviewRun));
-
   const entries = reportEntries(context);
   const categoriesByRule = new Map(entries.map(({ id, categoryName }) => [id, categoryName]));
   const summary = context.result.reportSummary;
@@ -2004,14 +1461,8 @@ export async function renderReport(main, route) {
   const findingRules = new Set(entries.map(({ id: ruleId }) => ruleId));
   context.ruleHref = ({ ruleId }) => context.fixesByRule.has(ruleId) ? fixHash(context.fixesByRule.get(ruleId).ruleId)
     : findingRules.has(ruleId) ? findingHash(ruleId) : null;
-  const nav = el('nav', { class: 'context-nav report-nav', 'aria-label': t('Report sections'), 'data-heading': t('Audit report') });
   const body = el('div', { class: 'report-body' });
   const sections = new Map();
-  const jump = el('select', { class: 'report-jump', 'aria-label': t('Report section'), onchange: () => {
-    location.hash = jump.value;
-  } });
-  const symbols = { report: 'summary', 'fix-validation': 'check', 'fix-queue': 'issues', 'search-console': 'search',
-    'crawl-explorer': 'book', 'site-architecture': 'scope-crawl', 'audit-comparison': 'compare' };
   const tabs = [
     ['report', t('Summary')],
     ['fix-validation', t('Validation'), null, !validation],
@@ -2023,28 +1474,17 @@ export async function renderReport(main, route) {
     ['audit-comparison', t('Compare'), null, retained],
     ['crawl-comparison', t('Crawl URLs'), null, retained || !context.result.extras?.crawlIndex?.available],
   ];
-  for (const [key, title, count, unavailable] of tabs) {
+  for (const [key, title, , unavailable] of tabs) {
     if (unavailable) continue;
-    const anchor = link('#' + key, title);
-    anchor.title = title;
-    if (symbols[key]) anchor.prepend(icon(symbols[key], 17));
-    if (count > 0) anchor.append(el('span', { class: 'report-nav-count', 'aria-hidden': 'true' }, count));
     const host = el('section', { class: 'report-section', id: key === 'report' ? 'report-overview' : key, tabindex: '-1' });
     host.hidden = true;
-    sections.set(key, { anchor, host, title });
-    if (key !== 'report-findings' && key !== 'crawl-comparison') {
-      nav.append(anchor);
-      jump.append(el('option', { value: key }, title));
-    }
+    sections.set(key, { host, title });
     body.append(host);
   }
-  const issueViews = el('nav', { class: 'issue-views', 'aria-label': t('Issue views') },
-    link('#fix-queue', priorityTitle(fixes)), sections.get('report-findings').anchor);
-  const compareViews = el('nav', { class: 'issue-views', 'aria-label': t('Comparison type') },
-    link('#audit-comparison', t('Audits')), sections.get('crawl-comparison')?.anchor);
-  document.getElementById('section-nav').replaceChildren(nav);
+  const sidebar = mount(Navigation, { target: document.getElementById('section-nav'), props: { tabs, sidebar: true } });
+  const navigation = mount(Navigation, { target: page, props: { tabs, priority: priorityTitle(fixes) } });
   const navigationNote = el('p', { role: 'status', class: 'report-snapshot-note', hidden: true });
-  page.append(jump, issueViews, compareViews, navigationNote, body);
+  page.append(navigationNote, body);
   main.replaceChildren(page);
   let activeSection;
   let urlOpener;
@@ -2110,19 +1550,12 @@ export async function renderReport(main, route) {
     const source = origin === 'validation-' + id && validation ? 'fix-validation' : reportSection(origin ?? hash)[0];
     const parent = sections.has(source) ? source : key;
     const sectionLabel = sections.get(parent)?.title ?? target.title;
-    jump.value = parent === 'report-findings' ? 'fix-queue' : parent === 'crawl-comparison' ? 'audit-comparison' : parent;
+    sidebar.activate(key, parent);
+    navigation.activate(key, parent);
     document.getElementById('topline-route').textContent =
       [sectionLabel, hash.startsWith('crawl-url=') && t('URL details'), date && formatDate(date)].filter(Boolean).join(' / ');
-    compareViews.hidden = !sections.has('crawl-comparison') || !['audit-comparison', 'crawl-comparison'].includes(key);
-    if (key === 'audit-comparison') compareViews.firstChild.setAttribute('aria-current', 'location');
-    else compareViews.firstChild.removeAttribute('aria-current');
-    issueViews.hidden = !['fix-queue', 'report-findings'].includes(key);
-    if (key === 'fix-queue') issueViews.firstChild.setAttribute('aria-current', 'location');
-    else issueViews.firstChild.removeAttribute('aria-current');
     for (const [id, section] of sections) {
       section.host.hidden = id !== key && !(origin && id === parent && section.mounted);
-      if (id === parent || id === 'fix-queue' && parent === 'report-findings' || id === 'audit-comparison' && parent === 'crawl-comparison') section.anchor.setAttribute('aria-current', 'location');
-      else section.anchor.removeAttribute('aria-current');
     }
     if (!target.mounted) {
       target.mounted = true;
@@ -2132,14 +1565,16 @@ export async function renderReport(main, route) {
         api(base + '/search-console').catch(error => ({ error: error.message })).then(data => {
           target.host.replaceChildren();
           if (!data.performance && !data.inspection && !data.error) {
-            target.host.append(emptyState(t('No search data for this audit'), t('Choose Search Console or import Pages.csv when starting a new audit.'), rerunLink(context)));
+            target.host.append(emptyState(t('No search data for this audit'), t('Choose Search Console or import Pages.csv when starting a new audit.'), link(rerunLink(context), t('Audit again'), 'button')));
           } else renderSearchConsole(target.host, data, context);
           if (activeSection === key && document.activeElement === target.host) moveFocus(target, hash);
         });
       }
       else if (key === 'fix-validation') target.openHash = renderFixValidation(target.host, context);
       else if (['fix-queue', 'report-findings'].includes(key)) {
-        target.select = issueWorkspace(target.host, context, entries, fixes, key === 'fix-queue', issueViews.firstChild);
+        target.select = mount(Issues, { target: target.host, props: {
+          context, entries, fixes, fixQueue: key === 'fix-queue', linkFix: navigation.linkFix, issueDetails,
+        } }).select;
       } else {
         loadModule(target, key, focus);
       }
