@@ -2,8 +2,8 @@ import '../studio/src/studio.css';
 import { mount, flushSync } from 'svelte';
 import Rail from '../studio/src/Rail.svelte';
 import { translated, t } from './locale.js';
-import { api, el, getInfo, icon, pageHeader, siteMark } from './core.js';
-import { subscribeRun } from './live.js';
+import { el, getInfo, pageHeader } from './core.js';
+import Topline from '../studio/src/Topline.svelte';
 
 const select = (query) => document.querySelector(query);
 const main = select('#route-content');
@@ -12,7 +12,7 @@ const controller = new URL(location.href);
 function initializeShell() {
   // Translate the fixed shell before any report or user-supplied content is inserted.
   if (translated) {
-    const shell = '.skip-link, .sidebar, .topline *, #project-picker *, .workbench-footer a';
+    const shell = '.skip-link, .sidebar, .workbench-footer a';
     const donation = '.page-heading h1, .page-heading .page-description, .support-intro p, .support-intro strong, '
       + '.wallet .muted, .wallet summary, .wallet details p:first-of-type';
     for (const element of document.querySelectorAll(shell + ', ' + donation)) {
@@ -24,8 +24,8 @@ function initializeShell() {
       }
     }
   }
-  for (const element of document.querySelectorAll('[data-icon]')) element.append(icon(element.dataset.icon, 18));
-
+  const target = select('.topline');
+  mount(Topline, { target, props: { title: target.dataset.title } });
   mount(Rail, { target: select('#sidebar') });
   flushSync();
   select('.skip-link').addEventListener('click', (event) => {
@@ -133,124 +133,17 @@ function initializeShell() {
   sidebar.addEventListener('click', event => {
     if (phone.matches && event.target.closest('#section-nav :is(a,button), a[href^="#"], [data-page-search]')) setMenu(false, false);
   }, { capture: true });
-  initializeProjectPicker();
-  const appearance = select('.appearance');
-  const trigger = appearance.querySelector('summary');
-  function applyTheme(value) {
-    const preference = ['light', 'dark'].includes(value) ? value : 'system';
-    if (preference === 'system') delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = preference;
-    appearance.querySelector(`input[value="${preference}"]`).checked = true;
-    const settings = select('#settings-theme');
-    if (settings) settings.value = preference;
-    trigger.replaceChildren(icon({ light: 'sun', dark: 'moon', system: 'system' }[preference], 19));
-    trigger.setAttribute('aria-label', t('Color theme') + ': ' + t(preference[0].toUpperCase() + preference.slice(1)));
-  }
-  function dismissTheme(focus = false) {
-    appearance.open = false;
-    if (focus) trigger.focus();
-  }
-  applyTheme(document.documentElement.dataset.theme);
-  appearance.hidden = false;
-  document.addEventListener('change', (event) => {
-    if (!event.target.matches('#settings-theme, .appearance input')) return;
-    const { value } = event.target;
-    applyTheme(value);
-    try { localStorage.setItem('sonjoo-theme', value); } catch { /* The preference still applies to this page. */ }
-  });
-  appearance.addEventListener('click', (event) => {
-    if (!event.detail) return;
-    const option = event.target.closest('label')?.control;
-    if (!option) return;
-    if (event.target !== option) {
-      event.preventDefault();
-      option.click();
-    }
-    dismissTheme(true);
-  });
-  appearance.addEventListener('keydown', (event) => {
-    if (appearance.open && event.key === 'Escape') dismissTheme(true);
-  });
-  document.addEventListener('click', (event) => { if (!appearance.contains(event.target)) dismissTheme(); });
-  appearance.addEventListener('focusout', (event) => {
-    if (event.relatedTarget && !appearance.contains(event.relatedTarget)) dismissTheme();
-  });
-  window.addEventListener('storage', (event) => { if (event.key === 'sonjoo-theme' || event.key === null) applyTheme(event.newValue); });
-
   getInfo().then(({ version }) => {
     if (!version) return;
     const badge = select('#app-version');
     badge.textContent = `v${version}`;
     badge.hidden = false;
   }).catch(() => {});
-  subscribeRun((run) => {
-    const link = select('.topline-live');
-    link.hidden = run?.status !== 'running';
-    if (!link.hidden) {
-      link.href = `/activity?${new URLSearchParams({ run: run.runId })}`;
-      select('#topline-live-label').textContent = run.source === 'schedule' ? t('Scheduled crawl running') : t('Audit running');
-    }
-  });
-}
-
-function initializeProjectPicker() {
-  const trigger = select('[aria-controls="project-picker"]');
-  const dialog = select('#project-picker');
-  const results = select('#project-results');
-  const search = dialog.querySelector('input');
-  let sites = [];
-  let generation = 0;
-  function showSites() {
-    const query = search.value.trim().toLowerCase();
-    const matches = sites.filter(site => site.domain.toLowerCase().includes(query));
-    const links = matches.slice(0, 40).map(({ domain, auditCount }) => {
-      const href = '/sites?' + new URLSearchParams({ domain });
-      return el('a', { href, 'aria-current': href === select('#project-link').getAttribute('href') ? 'true' : null },
-        siteMark(domain), el('bdi', {}, domain), el('small', {}, t(auditCount === 1 ? '{count} audit' : '{count} audits', { count: auditCount })));
-    });
-    const status = !sites.length ? t('Save an audit to add a site.') : !matches.length ? t('No matching sites.')
-      : matches.length > links.length ? t('Showing the first 40 matches. Refine your search to see more.') : '';
-    results.replaceChildren(...links);
-    if (status) results.append(el('p', { role: 'status' }, status));
-    results.scrollTop = 0;
-  }
-  async function load() {
-    const request = ++generation;
-    sites = [];
-    results.replaceChildren(el('p', { role: 'status' }, t('Loading sites…')));
-    try {
-      const data = await api('/api/domains');
-      if (request !== generation || !dialog.open) return;
-      sites = data;
-      showSites();
-    } catch {
-      if (request !== generation || !dialog.open) return;
-      results.replaceChildren(el('p', { role: 'alert' }, t('Could not load sites.')),
-        el('button', { type: 'button', onclick: load }, t('Retry')));
-    }
-  }
-  trigger.onclick = () => {
-    search.value = '';
-    dialog.showModal();
-    load();
-  };
-  dialog.querySelector('button').onclick = () => dialog.close();
-  search.oninput = () => { if (sites.length) showSites(); };
-  search.onkeydown = event => {
-    if (event.isComposing) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      dialog.close();
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      results.querySelector('a')?.focus();
-    } else if (event.key === 'Enter' && results.childElementCount === 1) results.querySelector('a')?.click();
-  };
 }
 
 async function initializeRoute() {
   const path = controller.pathname;
-  let title = t(select('#topline-route').textContent);
+  let title = select('#topline-route').textContent;
   let tab = path;
   let render;
   const context = { url: controller };

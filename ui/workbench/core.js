@@ -92,7 +92,7 @@ export function confirmDeletion(title, description, label, action) {
   cancel.focus();
 }
 
-const iconPaths = {
+export const iconPaths = {
   compose: 'M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7 M9 15l1-4 9-9 3 3-9 9-4 1Z',
   folder: 'M3 5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11H3Z',
   bookmark: 'M6 4q0-2 2-2h8q2 0 2 2v17l-6-4-6 4Z',
@@ -152,10 +152,15 @@ export function icon(name, size = 20) {
   return svg;
 }
 
-export function siteMark(value) {
+export function siteIdentity(value) {
   const host = safeAddress(value) ? new URL(value).hostname : value || '';
   const color = Array.from(host).reduce((sum, c) => (sum + c.codePointAt(0)) % 4, 0);
-  return el('span', { class: 'site-mark', 'aria-hidden': 'true', dataset: { color } }, host.slice(0, 1).toUpperCase());
+  return { color, initial: host.slice(0, 1).toUpperCase() };
+}
+
+export function siteMark(value) {
+  const {color, initial} = siteIdentity(value);
+  return el('span', { class: 'site-mark', 'aria-hidden': 'true', dataset: { color } }, initial);
 }
 
 export function pageHeader({ title, description, actions, breadcrumb }) {
