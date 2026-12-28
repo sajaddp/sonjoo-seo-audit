@@ -822,6 +822,7 @@ pub fn google_directives(c: &Context) -> Vec<String> {
 }
 pub(crate) mod pipeline;
 mod runtime;
+pub(crate) use runtime::audit_observed;
 mod scoring;
 mod scoring_policy;
 mod sections;

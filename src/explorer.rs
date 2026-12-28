@@ -986,7 +986,7 @@ fn equivalent_and_conflicting_canonical_declarations() {
         "Other target"
     );
 }
-fn is_html(page: &Context, media: &str) -> bool {
+pub(crate) fn is_html(page: &Context, media: &str) -> bool {
     !page.html.trim().is_empty()
         && (media.eq_ignore_ascii_case("text/html")
             || media.eq_ignore_ascii_case("application/xhtml+xml")

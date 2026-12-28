@@ -237,6 +237,102 @@ export function aiSettings() {
   return section;
 }
 
+export function crawlReview() {
+  const panel = el('details', { class: 'run-disclosure' }, el('summary', {}, 'Review matching pages with AI'));
+  const ready = el('p', { role: 'status' });
+  const enable = el('input', { type: 'checkbox' });
+  const path = el('input', { value: '/', maxlength: 256, dir: 'ltr' });
+  const questions = el('textarea', { rows: 3, maxlength: 1024, dir: 'auto' }, t(presets[0][1]));
+  const number = (value, max) => el('input', { type: 'number', value, min: 1, max, required: true });
+  const requests = number(20, 100);
+  const tokens = number(100000, 1000000);
+  const cents = number(50, 10000);
+  const spending = label('Maximum cost (US cents)', cents);
+  const approve = el('input', { type: 'checkbox' });
+  const permission = el('span');
+  const limits = el('div', { class: 'run-crawl-fields' }, label('Request limit', requests), label('Token budget', tokens), spending);
+  const fields = el('div', { class: 'stack', hidden: true },
+    label('URL path starts with', path), label('Questions (one per line, up to four)', questions), limits,
+    el('small', { class: 'run-hint' }, 'One request per unique sample as new pages arrive. Limits are estimates. Cancel from the report. Review results last until disconnect, restart or the next review.'),
+    el('label', {}, approve, ' ', permission));
+  const refresh = el('button', { type: 'button', class: 'button lib-small-button' }, t('Refresh connection'));
+  let connection;
+  async function load() {
+    approve.checked = false;
+    enable.disabled = approve.disabled = refresh.disabled = true;
+    try {
+      connection = await setupRequest('prompt-status');
+      const name = connection?.model && providers[connection.provider]?.[0];
+      ready.textContent = name ? name + ' · ' + connection.model + (connection.ratePerMillion ? ' · $' + connection.ratePerMillion + ' per million tokens' : '')
+        : 'Connect a model in Settings, then refresh.';
+      enable.disabled = !name;
+      spending.hidden = !connection?.ratePerMillion;
+      permission.textContent = 'For this crawl only, allow ' + name + ' to process my questions and up to 4,096 bytes of visible text per matching page. No URL field or HTML.';
+    } catch (error) { ready.textContent = error.message; }
+    finally {
+      if (enable.disabled) { enable.checked = false; fields.hidden = true; }
+      approve.checked = approve.disabled = refresh.disabled = false;
+    }
+  }
+  refresh.onclick = load;
+  panel.ontoggle = () => { if (panel.open && !connection?.model) load(); };
+  enable.onchange = () => { fields.hidden = !enable.checked; };
+  panel.append(el('div', { class: 'run-disclosure-body stack' }, el('div', { class: 'row' }, ready, setupLink(), refresh),
+    el('label', {}, enable, ' Review text from this crawl'), fields));
+  return { panel, invalidate() { approve.checked = false; }, input(url) {
+    if (panel.hidden || !enable.checked) return;
+    if (enable.disabled || !approve.checked || !path.value.startsWith('/') || !questions.value.trim() ||
+        ![requests, tokens, ...(spending.hidden ? [] : [cents])].every(field => field.checkValidity())) {
+      panel.open = true;
+      throw new Error('Check the AI connection, questions, path and limits. Authorize this run or turn off review.');
+    }
+    const { provider, model, connectionId, ratePerMillion } = connection;
+    approve.checked = false;
+    return { connectionId, path: path.value, authorized: true, plan: { audit: url, provider, model,
+      questions: questions.value.split('\n').map(q => q.trim()).filter(Boolean),
+      requestLimit: requests.valueAsNumber, tokenLimit: tokens.valueAsNumber, ratePerMillion, costCents: spending.hidden ? 0 : cents.valueAsNumber } };
+  }, approve };
+}
+
+export function crawlReviewResults(audit) {
+  const summary = el('summary', {}, 'AI content review');
+  const status = el('span', { role: 'status' });
+  const cancel = el('button', { class: 'button lib-small-button', type: 'button', hidden: true }, 'Cancel review');
+  const output = el('div');
+  const panel = el('details', {}, summary, output);
+  const host = el('div', { class: 'stack' }, el('div', { class: 'row' }, status, cancel), panel);
+  let timer, latest, sequence = 0;
+  panel.ontoggle = () => { if (panel.open && latest) output.replaceChildren(showReview(latest)); };
+  async function refresh(stop = false) {
+    clearTimeout(timer);
+    const ticket = ++sequence;
+    try {
+      const result = await setupRequest('audit-review', { audit, cancel: stop });
+      if (ticket !== sequence) return;
+      latest = result;
+      if (!result) {
+        host.replaceChildren(el('small', { class: 'muted' }, 'The AI review is no longer in this session.'));
+        return;
+      }
+      const running = result.state === 'running';
+      cancel.hidden = !running;
+      status.textContent = 'AI review · ' + result.state + ' · ' + result.results.length + ' results';
+      summary.textContent = 'Review details · ' + result.excluded + ' excluded · Duplicates ' + result.duplicates + ' · ' +
+        result.failed + ' failed · ' + result.unassessed + ' unassessed · ' + result.budgetExhausted + ' over budget';
+      if (panel.open) output.replaceChildren(showReview(result));
+      if (running) timer = setTimeout(() => { if (host.isConnected) refresh(); }, 1800);
+    } catch (error) {
+      if (ticket !== sequence) return;
+      status.textContent = error.message;
+      cancel.hidden = false;
+      timer = setTimeout(() => { if (host.isConnected) refresh(stop); }, 3000);
+    }
+  }
+  cancel.onclick = () => refresh(true);
+  refresh();
+  return host;
+}
+
 export function promptReview(endpoint, selection) {
   const fields = (...items) => el('div', { class: 'investigation-filter-fields' }, items);
   const number = (value, max) => el('input', { type: 'number', required: true, min: 1, max, value });

@@ -1,3 +1,4 @@
+import { crawlReview, crawlReviewResults } from './prompts.js';
 import { t } from './locale.js';
 import { searchConsoleOptions } from './search-console.js';
 import { api, collectionDetails, el, emptyState, formatDate, getInfo, icon, siteMark, pageHeader, reportHref, safeAddress, startAudit, table } from './core.js';
@@ -182,7 +183,7 @@ export function renderSetup(main, { url, welcome = false }) {
   const storageLabel = el('label', { hidden: true }, t('Evidence budget (MiB)'), storage);
   capture.input.onchange = () => { warc.label.hidden = storageLabel.hidden = !capture.input.checked; };
   const recordText = toggle(t('Save text for content analysis'), 'audit-text',
-    t('Save text locally for AI review and comparisons. Use only on authorized, non-sensitive pages. Nothing is sent to AI during the crawl.'));
+    t('Save text locally for AI review and comparisons. Use only on authorized, non-sensitive pages. Choose optional AI review under Checks and collection.'));
   const ai = el('div', { class: 'run-browser' }, recordText.label,
     el('a', { class: 'run-hint', href: '/settings#ai', target: '_blank', rel: 'noopener' }, t('Set up AI')));
   const sitemaps = toggle(t('Discover URLs from XML sitemaps'), 'audit-discover-sitemaps',
@@ -202,6 +203,7 @@ export function renderSetup(main, { url, welcome = false }) {
     '0 collects only starting URLs. Sitemaps can supply more starting URLs. Clear a shown limit to remove it for this audit.');
   const crawlControls = el('div', { class: 'run-crawl-fields' }, labelInput(t('Concurrent requests'), concurrency),
     labelInput(t('Crawl time limit (seconds)'), maxDuration, t('Optional. Leave blank for the configured default.')), depthField);
+  const editorial = crawlReview();
   const signIn = toggle('Sign in for this crawl', 'audit-sign-in',
     'Only for sites you are authorized to access. Uses a new Chromium window for one origin.');
   const marker = el('input', { id: 'signed-in-element', placeholder: '#account-menu', maxlength: 81, dir: 'ltr' });
@@ -246,7 +248,7 @@ export function renderSetup(main, { url, welcome = false }) {
     open: questionSection.open || networkSection.open || mobile.input.checked || interaction.input.checked },
     el('summary', { title: t('Rendering, evidence, crawl limits and rules') }, el('span', {}, t('Checks and collection'))),
     settingsSearch(), extras, el('div', { class: 'run-evidence' }, sitemaps.label, capture.label, storageLabel, warc.label),
-    signInSection, questionSection, networkSection, memorySection, advancedSlot);
+    signInSection, editorial.panel, questionSection, networkSection, memorySection, advancedSlot);
 
   const save = toggle(t('Save report to history'), 'audit-save', t('Saved reports support comparisons and recurring crawls.'));
   save.input.checked = query.get('save') !== 'false';
@@ -431,6 +433,7 @@ export function renderSetup(main, { url, welcome = false }) {
     signInSection.hidden = !discoverLinks;
     const privateRun = discoverLinks && signIn.input.checked;
     privateFields.hidden = !privateRun;
+    editorial.panel.hidden = privateRun || !discoverLinks || !recordText.input.checked;
     concurrency.disabled = privateRun;
     concurrency.closest('label').hidden = privateRun;
     searchConsole.panel.hidden = searchConsole.summary.closest('div').hidden = privateRun;
@@ -570,6 +573,7 @@ export function renderSetup(main, { url, welcome = false }) {
     if (!fieldError.hidden) showError('');
     if (controls.has(event.target)) manual.add(controls.get(event.target));
     if (event.target === chromium.input) wantsChromium = chromium.input.checked;
+    if (event.target !== editorial.approve) editorial.invalidate();
     if (event.target !== approve.input) approve.input.checked = false;
     if (event.target === targetUrl) loadProfiles();
     sync();
@@ -671,6 +675,8 @@ export function renderSetup(main, { url, welcome = false }) {
         settings.urlList = upload ? await upload.text() : textarea.value;
         settings.listFormat = upload ? 'csv' : 'text';
       } else settings.url = normalized;
+      try { settings.auditReview = editorial.input(normalized); }
+      catch (error) { options.open = true; showError(error.message, editorial.approve); return; }
       if (privateRun) {
         settings.browserSignIn = { origin: new URL(normalized).origin, authorized: true, marker: marker.value.trim() };
         settings.concurrency = 1;
@@ -919,11 +925,12 @@ export function renderActivity(main, { url }) {
   const reopen = buttonLink(t('Reopen audit setup'), '/run');
   const cancel = el('button', { type: 'button', class: 'button danger' }, t('Cancel audit'));
   const resources = el('div', { class: 'activity-counts', hidden: true });
+  const review = el('div', { hidden: true });
   const diagnostics = el('details', { class: 'activity-counts' });
   const activityCard = el('section', { class: 'activity-card', 'aria-labelledby': 'activity-heading' },
     el('header', { class: 'row' }, heading, tag, elapsed), address, phaseTrail,
     el('div', { class: 'activity-stage' }, message, percentage), meter, scan, counts, currentPage,
-    feedback, el('div', { class: 'row activity-actions' }, openReport, reopen, cancel), diagnostics);
+    feedback, el('div', { class: 'row activity-actions' }, openReport, reopen, cancel), review, diagnostics);
   const activity = el('div', { class: 'activity-grid' }, activityCard, detailPanel, checks);
   activity.hidden = true;
   const statePanel = el('div', { class: 'activity-empty', role: 'status' }, t('Loading audit activity…'));
@@ -956,7 +963,13 @@ export function renderActivity(main, { url }) {
     if (!next?.runId) return;
     const recoverFocus = statePanel.contains(document.activeElement);
     const previous = run;
-    if (previous?.runId !== next.runId) cancellation = false;
+    if (previous?.runId !== next.runId) {
+      cancellation = false;
+    }
+    if (previous?.runId !== next.runId || previous.reviewRequested !== next.reviewRequested) {
+      review.hidden = !next.reviewRequested;
+      review.replaceChildren(...(next.reviewRequested ? [crawlReviewResults(next.runId)] : []));
+    }
     run = next;
     runNumber.textContent = run.runId;
     const active = run.status === 'running';

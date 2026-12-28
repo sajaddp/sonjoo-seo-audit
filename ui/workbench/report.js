@@ -1,3 +1,4 @@
+import { crawlReviewResults } from './prompts.js';
 import { isolateLtr, translated, t } from './locale.js';
 import { repairMatrix, citations, narrativeEditor } from './planning.js';
 import { sheetDialog } from './sheets.js';
@@ -1974,6 +1975,8 @@ export async function renderReport(main, route) {
     : 'Save to keep this report in your library.'));
   meta.append(el('bdi', { class: 'report-id' }, id));
   page.append(header, meta);
+  const reviewRun = context.result.run?.reviewRunId ?? context.audit?.run?.reviewRunId;
+  if (reviewRun) page.append(crawlReviewResults(reviewRun));
 
   const entries = reportEntries(context);
   const categoriesByRule = new Map(entries.map(({ id, categoryName }) => [id, categoryName]));

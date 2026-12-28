@@ -169,7 +169,10 @@ impl TryFrom<super::Collected> for AuditInput {
     }
 }
 
+pub(crate) type PageObserver = Box<dyn FnMut(&Context) + Send + Sync>;
+
 pub(crate) struct PageSpool {
+    pub(crate) observer: Option<PageObserver>,
     pub(crate) budget: crate::resource::MemoryBudget,
     file: Arc<Mutex<File>>,
     body_index: Arc<Mutex<File>>,
@@ -202,6 +205,7 @@ impl PageSpool {
                                    url TEXT NOT NULL, data BLOB NOT NULL);",
         )?;
         Ok(Self {
+            observer: None,
             budget: crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC)?,
             file: Arc::new(Mutex::new(file)),
             body_index: Arc::new(Mutex::new(body_index)),
@@ -259,6 +263,9 @@ impl PageSpool {
     }
 
     pub(crate) fn append(&mut self, context: Context) -> Result<usize> {
+        if let Some(observer) = &mut self.observer {
+            observer(&context);
+        }
         let evidence = Evidence {
             headers: context.headers,
             rendered_html: context.rendered_html,

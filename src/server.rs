@@ -790,6 +790,7 @@ mod request;
 use request::*;
 
 struct DashboardRun {
+    review: Option<prompts::automatic::Automatic>,
     search_console: Option<search_console::Snapshot>,
     options: AuditOptions,
     config: Value,
@@ -804,6 +805,7 @@ impl DashboardRun {
         Self {
             options,
             config,
+            review: None,
             search_console: None,
             site_profile: None,
             replayed_from: None,
@@ -2748,6 +2750,7 @@ fn launch_run(
     lock: std::fs::File,
 ) -> Value {
     let DashboardRun {
+        review,
         search_console,
         options: opts,
         mut config,
@@ -2827,8 +2830,20 @@ fn launch_run(
         );
         let destination = (opts.save || scheduled.is_some() || validation.is_some())
             .then_some((app.store.path.as_path(), checkpoint_scope.as_str()));
+        let observer = review.and_then(|r| r.start(&app, &run_id, cancel.clone(), opts.save));
+        let reviewing = observer.is_some();
+        if reviewing {
+            progress(json!({"reviewRequested":true}));
+        }
         let outcome = crate::resource::telemetry::monitor(&progress, || {
-            engine::audit_for_store(&opts, &config, cancel.clone(), progress, destination)
+            engine::audit_observed(
+                &opts,
+                &config,
+                cancel.clone(),
+                progress,
+                destination,
+                observer,
+            )
         })
         .and_then(|mut report| {
             if validation.is_none() {
@@ -2868,6 +2883,9 @@ fn launch_run(
             match outcome {
                 Ok(mut report) => {
                     let result = &mut report.header;
+                    if reviewing {
+                        result["run"]["reviewRunId"] = json!(run_id);
+                    }
                     result["run"]["save"] = json!(opts.save);
                     result["run"]["effectiveOptions"] = serde_json::to_value(&opts).unwrap();
                     if let Some(runtime) = config["_runtime"].as_object_mut() {
@@ -2923,8 +2941,14 @@ fn launch_run(
                             RetainedReport::Spooled(Arc::new(report))
                         }
                     });
+                    if reviewing && session.state["status"] == "error" {
+                        cancel.store(true, Ordering::Release);
+                    }
                 }
                 Err(e) => {
+                    if reviewing {
+                        cancel.store(true, Ordering::Release);
+                    }
                     session.state["status"] = json!("error");
                     session.state["error"] = crate::errors::classify_message(&e.to_string());
                     if validation.is_some() {
@@ -3771,6 +3795,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if let Err(error) = check_memory_minimum(&value, &bytes) {
                 return *error;
             }
+            let review = value.as_object_mut().and_then(|o| o.remove("auditReview"));
             let sign_in = value
                 .as_object_mut()
                 .and_then(|o| o.remove("browserSignIn"));
@@ -3813,6 +3838,14 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     );
                 }
                 job.config["_runtime"]["signIn"] = json!(marker);
+            }
+            if let Some(input) = review {
+                job.review = Some(
+                    match prompts::automatic::Automatic::parse(&app, input, &job) {
+                        Ok(review) => review,
+                        Err(error) => return option_error(error),
+                    },
+                );
             }
             if !job.options.landing_pages.is_empty()
                 && job.config["crawler"]["robots_simulation"].is_object()
@@ -5181,6 +5214,20 @@ mod interface_tests {
             verbose: false,
             desktop: false,
         }
+    }
+    #[test]
+    fn automatic_review_requires_one_explicit_authorization_per_crawl() {
+        let app = app();
+        let opts = parse_run_args(&json!({"url":"https://example.test/","crawl":true})).unwrap();
+        let job = DashboardRun::new(opts, json!({"crawler":{"record_text":true}}));
+        assert!(job.review.is_none());
+        let input = json!({"authorized":false,"path":"/","connectionId":"fixture",
+            "plan":{"audit":"https://example.test/","provider":"lmstudio","model":"test","questions":["Intent?"],
+             "requestLimit":14,"tokenLimit":100000,"ratePerMillion":0,"costCents":0}});
+        let error = prompts::automatic::Automatic::parse(&app, input, &job)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("Authorize visible text"));
     }
     #[test]
     fn stale_confirmation_never_replaces_a_new_temporary_report() {

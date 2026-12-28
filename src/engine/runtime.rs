@@ -825,8 +825,19 @@ pub fn audit_for_store(
     opts: &AuditOptions,
     config: &Value,
     cancel: Arc<AtomicBool>,
+    progress: impl FnMut(Value),
+    destination: Option<(&std::path::Path, &str)>,
+) -> Result<SpooledAudit> {
+    audit_observed(opts, config, cancel, progress, destination, None)
+}
+
+pub(crate) fn audit_observed(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
     mut progress: impl FnMut(Value),
     destination: Option<(&std::path::Path, &str)>,
+    observer: Option<pipeline::PageObserver>,
 ) -> Result<SpooledAudit> {
     let mut journal = if let Some((database, scope)) =
         destination.filter(|_| opts.crawl && config["_runtime"]["signIn"].is_null())
@@ -852,6 +863,7 @@ pub fn audit_for_store(
         &mut progress,
         &mut journal,
         captures.clone(),
+        observer,
     )?;
     let mut report = analyze_contexts_with_rows(opts, config, collected, cancel, progress, true)?;
     report.captures = captures;
@@ -866,7 +878,7 @@ pub fn collect_spooled_audit(
     cancel: Arc<AtomicBool>,
     progress: impl FnMut(Value),
 ) -> Result<SpoolCollected> {
-    collect_spooled(opts, config, cancel, progress, &mut None, None)
+    collect_spooled(opts, config, cancel, progress, &mut None, None, None)
 }
 
 fn collect_spooled(
@@ -876,9 +888,11 @@ fn collect_spooled(
     progress: impl FnMut(Value),
     journal: &mut Option<CrawlJournal>,
     captures: Option<Arc<crate::captures::Capture>>,
+    observer: Option<pipeline::PageObserver>,
 ) -> Result<SpoolCollected> {
     anyhow::ensure!(opts.crawl, "A spooled collection requires crawl mode");
     let mut pages = PageSpool::new()?;
+    pages.observer = observer;
     let (collected, _, index) = collect_pages_impl(
         opts,
         config,
@@ -886,6 +900,7 @@ fn collect_spooled(
         CollectionMode::Spool(&mut pages, journal.as_ref(), captures),
         progress,
     )?;
+    pages.observer = None;
     if !opts.sitemap_only && opts.seed_urls.is_empty() {
         let target =
             crate::url_filter::UrlFilter::normalize_with_options(&opts.url, &pages.filters);
@@ -922,9 +937,10 @@ fn collect_audit(
     progress: &mut impl FnMut(Value),
     journal: &mut Option<CrawlJournal>,
     captures: Option<Arc<crate::captures::Capture>>,
+    observer: Option<pipeline::PageObserver>,
 ) -> Result<AuditInput> {
     if opts.crawl {
-        return collect_spooled(opts, config, cancel, progress, journal, captures)
+        return collect_spooled(opts, config, cancel, progress, journal, captures, observer)
             .map(AuditInput::from);
     }
     let (mut collected, _, _) = collect_pages_impl(

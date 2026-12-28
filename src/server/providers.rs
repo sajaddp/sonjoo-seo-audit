@@ -20,6 +20,7 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
             "rank" => rankings(&input),
             "local-check" => crate::browser::lighthouse::run(None, cancel),
             "local" => local(&input, &app.store, cancel),
+            "audit-review" => prompts::automatic::status(&app, &input),
             "prompt" => prompts::review(&app, input, &cancel),
             "prompt-accounts" | "prompt-connect" | "prompt-select" | "prompt-status"
             | "prompt-disconnect" => prompts::configure(&app, input),
