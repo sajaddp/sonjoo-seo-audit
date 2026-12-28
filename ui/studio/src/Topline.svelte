@@ -127,3 +127,5 @@
   </div>
   <a class="inline-action" href="/sites">{t('Manage all sites')}<Icon name="arrow" size={18}/></a>
 </dialog>
+
+<span class="nav-hint" aria-hidden="true" hidden></span>

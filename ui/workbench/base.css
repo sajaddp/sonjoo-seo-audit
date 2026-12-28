@@ -105,8 +105,9 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .pill.warning { color: var(--warning); background: var(--warning-soft); }
 .pill.danger { color: var(--danger); background: var(--danger-soft); }
 .pill.info { color: var(--accent); background: var(--accent-soft); }
-.sr-only, .skip-link:not(:focus) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
-.skip-link:focus { position: fixed; inset: 12px auto auto 12px; z-index: 20; padding: 8px 16px; background: var(--surface); border-radius: 4px; }
+.sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.skip-link:not(:focus) { transform: translateY(calc(-100% - 16px)); }
+.skip-link { position: fixed; inset-block-start: 12px; inset-inline-start: 12px; z-index: 20; padding: 8px 16px; background: var(--surface); border-radius: 4px; }
 .empty-state { padding: 29px; text-align: start; }
 .empty-state p { margin: 7px 0 15px; color: var(--muted); }
 .empty-state h2 { font-size: 1.0625rem; }

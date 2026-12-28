@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import { api } from '../../workbench/core.js';
+  import { api, getInfo } from '../../workbench/core.js';
   import { t } from '../../workbench/locale.js';
 
   const workspace = [
@@ -40,7 +40,9 @@
       location.hash = 'crawl-explorer';
     }
   }
+  let version = $state<string>();
   onMount(() => {
+    getInfo().then((info: {version: string}) => version = info.version).catch(() => {});
     readBookmarks();
     function projects(event: Event) {
       recent = (event as CustomEvent).detail.slice(0, 6);
@@ -110,7 +112,7 @@
     <a href="https://github.com/sajaddp/sonjoo-seo-audit"><span><Icon name={'code'} size={19}/></span>GitHub</a>
   </details>
 </nav>
-<div class="sidebar-foot"><span><Icon name={'system'} size={19}/></span>{t('Local workspace')} <span id="app-version" hidden></span></div>
+<div class="sidebar-foot"><span><Icon name={'system'} size={19}/></span>{t('Local workspace')} {#if version}<span id="app-version">v{version}</span>{/if}</div>
 
 <dialog bind:this={bookmarks} aria-labelledby="bookmarks-title" class="bookmarks">
   <header class="flex items-center justify-between"><h2 id="bookmarks-title">{t('Saved')}</h2>

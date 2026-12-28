@@ -1,11 +1,13 @@
 <script>
   import { tick, onMount } from 'svelte';
   import { api, safeAddress, savedSegments } from '../../../workbench/core.js';
-  import { createArchitectureGraph, discoveryWindow, sunburst, exportMap } from '../../../workbench/architecture-graph.js';
+  import { discoveryWindow, exportMap } from '../../../workbench/architecture-graph.js';
   import { t } from '../../../workbench/locale.js';
   import { address, indexabilityNames, issueNames, pageSize, quantity, scopeHash, scopeNotes, status, statusMessage } from './model.js';
   import DataTable from '../integrations/DataTable.svelte';
   import Filters from './Filters.svelte';
+  import Graph from './Graph.svelte';
+  import Sunburst from './Sunburst.svelte';
   import Inspector from './Inspector.svelte';
 
   let { host, context } = $props();
@@ -14,8 +16,8 @@
   const segments = $derived(site ? savedSegments('sonjoo.inventory.segments.' + new URL(site).origin)
     .filter(entry => !entry.profile || entry.profile === context.result.run?.siteProfile?.id) : []);
   const defaults = { statusClass: '', indexability: '', issue: '', group: '', depth: '', schedulingDepth: '', segment: '' };
-  const graph = createArchitectureGraph({ onSelect: url => selectUrl(url) });
-  let root = $state(), panel = $state(), radial = $state(), inspector = $state(), heading = $state();
+  let graph;
+  let root = $state(), radial = $state(), inspector = $state(), heading = $state();
   let fullscreen = $state(t('Full screen'));
   let mode = $state('hierarchy');
   let fields = $state.raw(defaults);
@@ -47,7 +49,6 @@
     : data ? statusMessage(data, nodes.size, lens, offset) : 'Loading site architecture…');
 
   onMount(() => {
-    panel.prepend(graph.element);
     function exit(event) {
       if (document.fullscreenElement === root && event.target.closest('a[href^="#"]')) document.exitFullscreen();
     }
@@ -59,7 +60,6 @@
     return () => {
       clearTimeout(searchTimer);
       controller?.abort();
-      graph.destroy();
       root.removeEventListener('click', exit);
       root.removeEventListener('fullscreenchange', changed);
     };
@@ -145,13 +145,14 @@
     nodes = discoveryWindow(data.nodes, data.edges, crawl ? start : undefined);
     selectedUrl = [selectedUrl, focusedUrl, data.scope.entry].find(url => nodes.has(url)) ?? nodes.keys().next().value;
     branchUrls = null;
-    graph.element.hidden = circular;
     if (!circular) graph.update({ mode, nodes: [...nodes.values()], edges: data.edges, focusUrl: focusedUrl, selectedUrl });
-    else if (nodes.size) sunburst(radial, { nodes: [...nodes.values()], matches: data.matches }, (urls, browse) => {
-      branchUrls = urls;
-      if (!urls.includes(selectedUrl)) selectUrl(urls[0]);
-      if (browse) heading.focus();
-    }, crawl);
+    else if (nodes.size) branchUrls = [...nodes.keys()];
+  }
+
+  function selectBranch(urls, browse) {
+    branchUrls = urls;
+    if (!urls.includes(selectedUrl)) selectUrl(urls[0]);
+    if (browse) heading.focus();
   }
 
   async function changeRoot(url) {
@@ -272,8 +273,13 @@
     </div>
   {/if}
   <div class="architecture-workspace" hidden={!hasNodes || !!error} aria-busy={loading || undefined}>
-    <div class="architecture-diagram-panel" bind:this={panel}>
-      <section bind:this={radial} class="architecture-radial panel" aria-label={t(mode === 'radial' ? 'Radial crawl' : 'Sunburst')} hidden={!circular}></section>
+    <div class="architecture-diagram-panel">
+      <Graph bind:this={graph} {circular} onSelect={selectUrl}/>
+      <section bind:this={radial} class="architecture-radial panel" aria-label={t(mode === 'radial' ? 'Radial crawl' : 'Sunburst')} hidden={!circular}>
+        {#if circular && nodes.size}
+          {#key nodes}<Sunburst nodes={[...nodes.values()]} matches={data.matches} {selectBranch} {crawl}/>{/key}
+        {/if}
+      </section>
     </div>
     <Inspector bind:this={inspector} {context} {data} {nodes} node={nodes.get(selectedUrl)} {branchUrls} {focusedUrl}
       {observedDistances} hash={renderedHash ?? scopeHash} {crawl} {start} {changeRoot} {explore} {selectUrl}/>

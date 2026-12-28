@@ -1,7 +1,8 @@
 <script lang="ts">
+  import Icon from '../Icon.svelte';
   import SharedDestination from "../SharedDestination.svelte";
   import { getAbortSignal } from 'svelte';
-  import { affectedReach, api, conservativeScoreBounds, historyScoreNote, icon, issueAdvice,
+  import { affectedReach, api, conservativeScoreBounds, historyScoreNote, issueAdvice,
     provisionalScore, repairName, reportHref, scoreHeadlineWithheld } from '../../../workbench/core.js';
   import { language, t } from '../../../workbench/locale.js';
   import ScoreRing from './ScoreRing.svelte';
@@ -38,9 +39,6 @@
   const measured = $derived(checks.every(({ count }) => count != null && Number.isInteger(count) && count >= 0)
     && checks.some(({ count }) => count && count > 0));
 
-  function symbol(name: string) {
-    return (node: HTMLElement) => node.replaceChildren(icon(name, 17));
-  }
 </script>
 
 <div class="health-strip">
@@ -54,7 +52,7 @@
   {#if measured}
     <div class="outcomes min-w-0 flex-1">
       <a class="inline-action" href={report + '#report-findings'}>
-        {t('Scored checks across pages')} <span {@attach symbol('arrow')}></span>
+        {t('Scored checks across pages')} <Icon name="arrow" size={17} />
       </a>
       <dl class="grid grid-cols-3 gap-2">
         {#each checks as check}
@@ -66,7 +64,7 @@
       </dl>
     </div>
   {:else}
-    <a class="inline-action" href={report + '#report-findings'}>{t('All checks')} <span {@attach symbol('arrow')}></span></a>
+    <a class="inline-action" href={report + '#report-findings'}>{t('All checks')} <Icon name="arrow" size={17} /></a>
   {/if}
 </div>
 
@@ -77,20 +75,20 @@
     {#if fixes.length}
       <header class="flex items-center justify-between gap-3">
         <h2>{t('Priority issues')}</h2>
-        <a class="inline-action" href={report + '#fix-queue'}>{t('All issues')} <span {@attach symbol('arrow')}></span></a>
+        <a class="inline-action" href={report + '#fix-queue'}>{t('All issues')} <Icon name="arrow" size={17} /></a>
       </header>
       {#each fixes as fix, i}
         {const unverified = $derived(fix.reviewState === 'needs-verification')}
         <a class={['priority', {primary: i === 0}]} href={report + '#fix-' + encodeURIComponent(fix.ruleId)}>
           <span class={['badge', {warning: fix.status === 'warn' || unverified}]}>
-            <span {@attach symbol(fix.ruleId.startsWith('links-') ? 'link' : 'issues')}></span>
+            <span><Icon name={fix.ruleId.startsWith('links-') ? 'link' : 'issues'} size={17} /></span>
             {#if !unverified}<span class="sr-only">{t(fix.status === 'warn' ? 'Warning' : 'Failed')}</span>{/if}
           </span>
           <span>{t(repairName(fix))}{#if i === 0 && issueAdvice(fix, fix.recommendation)}
             <small class="muted">{t(issueAdvice(fix, fix.recommendation))}</small>
           {/if}</span>
           <small class="affected muted">{unverified ? t('Needs verification') : affectedReach(fix)}</small>
-          <span class="muted" {@attach symbol('chevron')}></span>
+          <Icon class="muted" name="chevron" size={17} />
         </a>
         {#if i === 0}<SharedDestination {fix}/>{/if}
       {/each}

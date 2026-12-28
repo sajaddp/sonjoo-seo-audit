@@ -1,16 +1,9 @@
 import { brokenTargets } from '../studio/src/report/evidence.js';
-import Issues from '../studio/src/report/Issues.svelte';
-import { statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, decodeHash, reportSection } from '../studio/src/report/rules.js';
-import Header from '../studio/src/report/Header.svelte';
-import Navigation from '../studio/src/report/Navigation.svelte';
+import { statusLabels, findingHash, fixHash, needsReview, defaultClass, severityBreakdown, searchable } from '../studio/src/report/rules.js';
 import { SvelteMap } from 'svelte/reactivity';
-import { mount } from 'svelte';
-import Summary from '../studio/src/report/Summary.svelte';
 import { language, t } from './locale.js';
 import { citations } from './planning.js';
-import { renderSearchConsole } from './search-console.js';
-import { api, affectedReach, classificationLabels, counted, destinationCounts, statusClasses, indexabilityNames, sharedTarget, conservativeScoreBounds, el, emptyState, formatDate, getInfo, issueAction, issueAdvice, pageHeader, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld, urlDetailRoute } from './core.js';
-import Validation from '../studio/src/explorer/Validation.svelte';
+import { api, affectedReach, classificationLabels, counted, destinationCounts, statusClasses, indexabilityNames, sharedTarget, conservativeScoreBounds, getInfo, issueAction, issueAdvice, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld } from './core.js';
 
 const reasons = {
   'needs-browser': t('Browser rendering required'),
@@ -27,9 +20,7 @@ const reasons = {
   unspecified: t('Reason unavailable'),
 };
 
-const link = (href, text, className) => el('a', { href, ...(className ? { class: className } : {}) }, text);
-const button = (text, action, className = 'button') =>
-  el('button', { type: 'button', class: className, onClick: action }, text);
+
 const ruleStatus = (row) => {
   if (row.scoringRole === 'unmeasured') return 'not-measured';
   if (['not-applicable', 'unknown-applicability'].includes(row.scoringRole)) return row.scoringRole;
@@ -61,15 +52,6 @@ const architectureIssues = {
 };
 const priorityLabels = { high: t('Higher priority'), low: t('Lower priority') };
 const countFormat = new Intl.NumberFormat(language);
-function sectionHeading(title, caption) {
-  const wrapper = el('header', { class: 'report-section-heading' }, el('h2', { tabindex: '-1' }, title));
-  if (caption) wrapper.append(el('p', {}, caption));
-  return wrapper;
-}
-
-function showError(container, message) {
-  container.append(el('p', { class: 'report-feedback', role: 'alert' }, message));
-}
 
 function consumeCompletion() {
   try {
@@ -202,7 +184,7 @@ function askReport(entries, fixes) {
   return answer;
 }
 
-function reportSummary(host, context, entries, fixes) {
+export function reportSummary(context, entries, fixes) {
   const { result, audit } = context;
   const pages = result.coverage?.measured ?? result.crawledPages ?? audit?.pagesAudited;
   const count = (status) => entries.filter((entry) => entry.status === status).length;
@@ -346,10 +328,10 @@ function reportSummary(host, context, entries, fixes) {
   };
   const offer = context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
       && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0;
-  mount(Summary, { target: host, props: {
+  return {
     widgets, pages, attempted, result, bounds, lowerScore, count, status, offer, broken, answer: askReport(entries, fixes),
     context, setup, settings, scope,
-  } });
+  };
 }
 
 
@@ -425,34 +407,14 @@ function describe(context, entry, fix, fixQueue) {
   return { row, distribution, metadata, destinations, recommendation, examplePage, message, evidenceOnly, architectureFilter, explanation };
 }
 
-const evidence = { describe, scoringRoleLabels, priorityLabels, findingMessage, ruleStatus, reasons };
+export const evidence = { describe, scoringRoleLabels, priorityLabels, findingMessage, ruleStatus, reasons };
 
-export async function renderReport(main, route) {
+export async function loadReport(route) {
   const { id, retained } = route;
   const base = `/api/${retained ? 'runs' : 'audits'}/${encodeURIComponent(id)}`;
-  const loading = el('p', { class: 'route-loading', role: 'status' }, t('Opening report…'));
-  main.replaceChildren(loading);
-  main.setAttribute('aria-busy', 'true');
-  let payload;
   const info = getInfo().catch(() => null);
-  try {
-    payload = await api(retained ? base + '/result' : base);
-  } catch (error) {
-    main.removeAttribute('aria-busy');
-    const missing = error.status === 404;
-    const message = missing
-      ? retained ? t('Temporary reports expire after 15 minutes or when another audit starts. Open Reports to find saved audits.')
-        : t('This report is missing or has been removed from Reports.')
-      : (error.message ?? t('The report could not be opened.'));
-    const actions = el('div', { class: 'row' },
-      link('/history', t('Open saved reports'), 'button primary'),
-      missing ? link('/run', t('New audit'), 'button') : button(t('Retry'), () => renderReport(main, route)));
-    main.replaceChildren(pageHeader({ title: t('Report unavailable'), description: message, actions }));
-    document.title = 'Report unavailable · Sonjoo';
-    return;
-  }
+  const payload = await api(retained ? base + '/result' : base);
   const categories = (await info)?.categories ?? [];
-  main.removeAttribute('aria-busy');
   const context = {
     ...payload, ...route, base,
     architectureAvailable: payload.result.extras?.crawlIndex?.available === true,
@@ -467,28 +429,11 @@ export async function renderReport(main, route) {
       .filter(({ state }) => state === 'evidence-only').map(({ categoryId }) => categoryId)),
     justCompleted: consumeCompletion(),
   };
-  const page = el('div', { class: 'report-page', id: 'report' });
   const validation = context.result.extras?.fixValidation;
   const titleAddress = context.result.url ?? context.audit?.startUrl;
   const site = context.audit?.domain || (safeAddress(titleAddress) ? new URL(titleAddress).hostname : null);
   restoreSwitchedFilters(site);
   const date = context.audit?.completedAt ?? context.result.timestamp;
-  mount(Header, { target: page, props: {
-    context, site, date, titleAddress, rerun: rerunLink(context),
-    section: () => reportSection(decodeHash())[0],
-    remember(event, section) {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const filters = switchedFilters(section);
-      try {
-        if (filters) sessionStorage.setItem(switchKey, JSON.stringify({ site, href: event.currentTarget.href, filters }));
-      } catch { /* The link still works when tab storage is disabled. */ }
-    },
-  } });
-  if (site) {
-    const project = document.getElementById('project-link');
-    project.href = '/sites?' + new URLSearchParams({ domain: site });
-    project.textContent = site;
-  }
   const entries = reportEntries(context);
   const categoriesByRule = new Map(entries.map(({ id, categoryName }) => [id, categoryName]));
   const summary = context.result.reportSummary;
@@ -501,8 +446,6 @@ export async function renderReport(main, route) {
   const findingRules = new Set(entries.map(({ id: ruleId }) => ruleId));
   context.ruleHref = ({ ruleId }) => context.fixesByRule.has(ruleId) ? fixHash(context.fixesByRule.get(ruleId).ruleId)
     : findingRules.has(ruleId) ? findingHash(ruleId) : null;
-  const body = el('div', { class: 'report-body' });
-  const sections = new Map();
   const tabs = [
     ['report', t('Summary')],
     ['fix-validation', t('Validation'), null, !validation],
@@ -514,159 +457,14 @@ export async function renderReport(main, route) {
     ['audit-comparison', t('Compare'), null, retained],
     ['crawl-comparison', t('Crawl URLs'), null, retained || !context.result.extras?.crawlIndex?.available],
   ];
-  for (const [key, title, , unavailable] of tabs) {
-    if (unavailable) continue;
-    const host = el('section', { class: 'report-section', id: key === 'report' ? 'report-overview' : key, tabindex: '-1' });
-    host.hidden = true;
-    sections.set(key, { host, title });
-    body.append(host);
-  }
-  const sidebar = mount(Navigation, { target: document.getElementById('section-nav'), props: { tabs, sidebar: true } });
-  const navigation = mount(Navigation, { target: page, props: { tabs, priority: priorityTitle(fixes) } });
-  const navigationNote = el('p', { role: 'status', class: 'report-snapshot-note', hidden: true });
-  page.append(navigationNote, body);
-  main.replaceChildren(page);
-  let activeSection;
-  let urlOpener;
-
-  async function loadModule(section, key, focus) {
-    const { host } = section;
-    const titles = { 'crawl-comparison': t('Compare crawl URLs'), 'crawl-explorer': t('Crawl Explorer'), 'site-architecture': t('Site Architecture Explorer'), 'audit-comparison': t('Compare audits') };
-    const loading = { 'crawl-comparison': 'Loading comparisons…', 'crawl-explorer': 'Loading crawl inventory…', 'site-architecture': 'Loading site architecture…', 'audit-comparison': 'Loading comparisons…' };
-    const pending = el('p', { class: 'route-loading', role: 'status' }, loading[key]);
-    host.replaceChildren(pending);
-    host.setAttribute('aria-busy', 'true');
-    try {
-      if (key === 'site-architecture') {
-        const { renderArchitecture } = await import('./architecture.js');
-        section.openHash = renderArchitecture(host, context);
-      } else {
-        const module = await import('./investigate.js');
-        if (key === 'crawl-explorer') Object.assign(section, module.renderInventory(host, context));
-        else await module.renderComparison(host, context, key === 'crawl-comparison');
-      }
-      if (pending.isConnected) pending.remove();
-      if (activeSection === key) {
-        const keepFocus = focus && host.contains(document.activeElement);
-        const hash = decodeHash();
-        if (keepFocus) moveFocus(section, hash);
-        else section.openHash?.(hash, false);
-      }
-    } catch (error) {
-      host.replaceChildren(sectionHeading(titles[key]));
-      showError(host, error.message || t('This view could not be loaded.'));
-      host.append(button(t('Retry'), () => loadModule(section, key, true)));
-    } finally {
-      host.removeAttribute('aria-busy');
-    }
-  }
-
-  function show(hash, focus = false) {
-    if (!hash && validation) hash = 'fix-validation';
-    const [requested, ruleId] = reportSection(hash);
-    if (!requested && activeSection) return;
-    const key = sections.has(requested) ? requested : 'report';
-    navigationNote.hidden = !requested || requested === key;
-    if (!navigationNote.hidden) {
-      const name = tabs.find(([id]) => id === requested)?.[1] ?? 'That section';
-      const reason = requested === 'fix-validation' ? 'a fix validation report'
-        : requested === 'audit-comparison' ? 'a saved audit'
-        : requested === 'crawl-comparison' ? 'a saved crawl with a URL inventory'
-        : 'a crawl with a URL inventory';
-      navigationNote.replaceChildren(`The ${name} view requires ${reason}. Summary opened instead. `,
-        site ? link('/history?' + new URLSearchParams({ domain: site }), t('Choose another audit'))
-          : link('/run', t('Start a new audit')));
-      hash = key;
-      history.replaceState(null, '', '#' + key);
-    }
-    page.dataset.section = key;
-    const target = sections.get(key);
-    const restoreOpener = focus && activeSection === 'crawl-explorer' && urlOpener?.from === hash
-      && urlOpener.element.isConnected;
-    // Release the inspector’s native focus trap before restoring the originating link.
-    if (activeSection !== key) sections.get(activeSection)?.leave?.();
-    activeSection = key;
-    const origin = urlDetailRoute(hash)?.from;
-    const source = origin === 'validation-' + id && validation ? 'fix-validation' : reportSection(origin ?? hash)[0];
-    const parent = sections.has(source) ? source : key;
-    const sectionLabel = sections.get(parent)?.title ?? target.title;
-    sidebar.activate(key, parent);
-    navigation.activate(key, parent);
-    document.getElementById('topline-route').textContent =
-      [sectionLabel, hash.startsWith('crawl-url=') && t('URL details'), date && formatDate(date)].filter(Boolean).join(' / ');
-    for (const [id, section] of sections) {
-      section.host.hidden = id !== key && !(origin && id === parent && section.mounted);
-    }
-    if (!target.mounted) {
-      target.mounted = true;
-      if (key === 'report') reportSummary(target.host, context, entries, fixes);
-      else if (key === 'search-console') {
-        target.host.append(el('p', { role: 'status' }, t('Opening Search Console data…')));
-        api(base + '/search-console').catch(error => ({ error: error.message })).then(data => {
-          target.host.replaceChildren();
-          if (!data.performance && !data.inspection && !data.error) {
-            target.host.append(emptyState(t('No search data for this audit'), t('Choose Search Console or import Pages.csv when starting a new audit.'), link(rerunLink(context), t('Audit again'), 'button')));
-          } else renderSearchConsole(target.host, data, context);
-          if (activeSection === key && document.activeElement === target.host) moveFocus(target, hash);
-        });
-      }
-      else if (key === 'fix-validation') target.openHash = mount(Validation, { target: target.host, props: { context } }).openHash;
-      else if (['fix-queue', 'report-findings'].includes(key)) {
-        target.select = mount(Issues, { target: target.host, props: {
-          context, entries, fixes, fixQueue: key === 'fix-queue', linkFix: navigation.linkFix, evidence,
-        } }).select;
-      } else {
-        loadModule(target, key, focus);
-      }
-    }
-    if (target.select?.(ruleId, focus && !restoreOpener, hash)) {
-      if (restoreOpener) {
-        urlOpener.element.focus({ preventScroll: true });
-        urlOpener.element.scrollIntoView({ block: 'center' });
-        urlOpener = undefined;
-      }
-      return;
-    }
-    if (restoreOpener && (key === 'site-architecture' || key === 'search-console')) {
-      target.openHash?.(hash, false);
-      urlOpener.element.focus({ preventScroll: true });
-      urlOpener.element.scrollIntoView({ block: 'center' });
-      urlOpener = undefined;
-      return;
-    }
-    if (hash === 'ask-sonjoo') {
-      const input = document.getElementById('ask-sonjoo');
-      input.focus({ preventScroll: true });
-      input.scrollIntoView({ block: 'center' });
-    } else if (focus) moveFocus(target, hash);
-  }
-
-  function moveFocus(section, hash = '') {
-    const { host } = section;
-    if (section.openHash?.(hash)) return;
-    const heading = host.querySelector('h2') ?? host;
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
-  }
-
-  document.addEventListener('click', (event) => {
-    const anchor = event.target.closest('a[href^="#"]');
-    if (!anchor || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const destination = urlDetailRoute(anchor.hash);
-    if (destination?.from && ['fix-queue', 'report-findings', 'site-architecture', 'search-console'].includes(activeSection)) {
-      urlOpener = { from: destination.from, element: anchor };
-    }
-    // Return focus in the same interaction, before the browser schedules hashchange.
-    if (anchor.id === 'crawl-return' && urlOpener?.from === anchor.hash.slice(1) && urlOpener.element.isConnected) {
-      sections.get('crawl-explorer').leave();
-      urlOpener.element.focus({ preventScroll: true });
-    }
-    if (anchor.hash === location.hash) {
-      show(decodeHash(), true);
-    }
-  });
-  window.addEventListener('hashchange', () => show(decodeHash(), true));
-  const initialHash = decodeHash() || (validation ? 'fix-validation' : '');
-  show(initialHash, Boolean(initialHash) && Boolean(reportSection(initialHash)[0]));
+  return {
+    context, site, date, titleAddress, rerun: rerunLink(context), entries, fixes, tabs, validation,
+    remember(event, section) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const filters = switchedFilters(section);
+      try {
+        if (filters) sessionStorage.setItem(switchKey, JSON.stringify({ site, href: event.currentTarget.href, filters }));
+      } catch { /* The link still works when tab storage is disabled. */ }
+    },
+  };
 }

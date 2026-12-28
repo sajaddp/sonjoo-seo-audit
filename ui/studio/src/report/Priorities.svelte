@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { icon } from '../../../workbench/core.js';
+  import Icon from '../Icon.svelte';
   import { t } from '../../../workbench/locale.js';
-  const symbol = (name: string) => (node: Element) => { node.replaceChildren(icon(name, 18)); };
   type Repair = {
     symbol: string;
     href: string; name: string; status: string; label: string;
@@ -22,11 +21,11 @@
       <li>
         <a href={row.href}>
           <span class="priority-symbol" data-status={row.status}>
-            <span {@attach symbol(row.symbol)}></span>
+            <Icon name={row.symbol} size={18} />
           </span>
           <span><strong dir="auto">{row.name}</strong>{#if row.reason}<small dir="auto">{row.reason}</small>{/if}</span>
           <span>{#if row.status !== 'verify'}<small>{row.distribution || row.label}</small>{/if}<small>{row.reach}</small></span>
-          <span class="priority-arrow" {@attach symbol('chevron')}></span>
+          <Icon class="priority-arrow" name="chevron" size={18} />
         </a>
       </li>
     {/each}

@@ -2,7 +2,7 @@ import '../studio/src/studio.css';
 import { mount, flushSync } from 'svelte';
 import Rail from '../studio/src/Rail.svelte';
 import { translated, t } from './locale.js';
-import { el, getInfo, pageHeader } from './core.js';
+import RouteError from '../studio/src/RouteError.svelte';
 import Topline from '../studio/src/Topline.svelte';
 
 const select = (query) => document.querySelector(query);
@@ -44,8 +44,7 @@ function initializeShell() {
   for (const item of sidebar.querySelectorAll('a, summary')) {
     item.title = item.getAttribute('aria-label') || item.textContent.trim();
   }
-  const hint = el('span', { class: 'nav-hint', 'aria-hidden': 'true', hidden: true });
-  document.body.append(hint);
+  const hint = select('.nav-hint');
   function showHint(event) {
     const action = event.target.closest('a, summary, button');
     if (!action || phone.matches || !document.documentElement.classList.contains('compact')) return;
@@ -133,12 +132,6 @@ function initializeShell() {
   sidebar.addEventListener('click', event => {
     if (phone.matches && event.target.closest('#section-nav :is(a,button), a[href^="#"], [data-page-search]')) setMenu(false, false);
   }, { capture: true });
-  getInfo().then(({ version }) => {
-    if (!version) return;
-    const badge = select('#app-version');
-    badge.textContent = `v${version}`;
-    badge.hidden = false;
-  }).catch(() => {});
 }
 
 async function initializeRoute() {
@@ -174,7 +167,9 @@ async function initializeRoute() {
     const [, kind, id] = path.split('/');
     title = t('Audit report');
     tab = '/history';
-    render = async () => (await import('./report.js')).renderReport(main, { id, retained: kind === 'runs' });
+    render = async () => mount((await import('../studio/src/report/Report.svelte')).default, {
+      target: main, props: { route: { id, retained: kind === 'runs' } },
+    });
   }
   for (const link of document.querySelectorAll('.sidebar a')) {
     if (link.getAttribute('href') === tab && !link.classList.contains('wordmark')) {
@@ -217,6 +212,6 @@ function wireWallets() {
 
 initializeShell();
 initializeRoute().catch((error) => {
-  main.replaceChildren(pageHeader({ title: t('Could not open this page'), description: error.message,
-    actions: el('a', { class: 'button', href: controller.href }, t('Try again')) }));
+  main.replaceChildren();
+  mount(RouteError, { target: main, props: { error } });
 });

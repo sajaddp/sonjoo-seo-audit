@@ -1,4 +1,4 @@
-import { language, translated, t } from './locale.js';
+import { isolateLtr, language, translated, t } from './locale.js';
 export const classificationLabels = { issue: t('Issue'), warning: t('Warning'), opportunity: t('Opportunity') };
 
 export async function api(path, options) {
@@ -78,40 +78,10 @@ export const iconPaths = {
   'scope-list': 'M3.5 6h2m4 .2 11-.6 M3.5 12l2-.1m4 .3 10.5-.5 M3.5 18l2 .2m4-.2 11 .2',
 };
 
-export function icon(name, size = 20) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  if (name === 'arrow' || name === 'chevron' || name === 'panel') svg.classList.add('directional-icon');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', size);
-  svg.setAttribute('height', size);
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.65');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const path = document.createElementNS(svg.namespaceURI, 'path');
-  path.setAttribute('d', iconPaths[name] ?? iconPaths.chevron);
-  svg.append(path);
-  return svg;
-}
-
 export function siteIdentity(value) {
   const host = safeAddress(value) ? new URL(value).hostname : value || '';
   const color = Array.from(host).reduce((sum, c) => (sum + c.codePointAt(0)) % 4, 0);
   return { color, initial: host.slice(0, 1).toUpperCase() };
-}
-
-export function pageHeader({ title, description, actions, breadcrumb }) {
-  return el('header', { class: 'page-header' },
-    el('div', { class: 'page-heading' }, breadcrumb,
-      el('h1', {}, title), description && el('p', { class: 'page-description' }, description)),
-    actions && el('div', { class: 'page-actions' }, actions));
-}
-
-export function emptyState(title, message, action) {
-  return el('div', { class: 'empty-state' }, el('h2', {}, title), message && el('p', {}, message), action);
 }
 
 const dateFormat = new Intl.DateTimeFormat(translated ? language : undefined, { calendar: 'gregory', dateStyle: 'medium', timeStyle: 'short' });
@@ -232,9 +202,9 @@ export function historyScoreNote(report, compact = false) {
   if (insufficient) return t('Insufficient evidence');
   if (bounds) {
     if (compact) return provisionalScore(report)
-      ? el('span', {}, el('bdi', { dir: 'ltr' }, `${bounds.lower} / 100`), t(' minimum'))
+      ? isolateLtr(`${bounds.lower} / 100`) + t(' minimum')
       : boundLabel(report, bounds);
-    return `${boundLabel(report, bounds)} · ${t('Conservative lower bound')} ${bounds.lower} / 100`;
+    return `${boundLabel(report, bounds)} · ${t('Conservative lower bound')} ${isolateLtr(`${bounds.lower} / 100`)}`;
   }
   if (provisionalScore(report)) return t('Insufficient evidence');
   return null;

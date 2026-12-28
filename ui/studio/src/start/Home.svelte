@@ -125,7 +125,7 @@
 <svelte:window onhashchange={() => changeScope(filterDomain())} onfocus={refresh} onpageshow={event => event.persisted && refresh()} />
 
 {#snippet score(row)}
-  <span {@attach node => node.replaceChildren(historyScoreNote(row, true) ?? (row.overallScore == null ? t('No score') : row.overallScore + ' / 100'))}></span>
+  <span>{historyScoreNote(row, true) ?? (row.overallScore == null ? t('No score') : isolateLtr(row.overallScore + ' / 100'))}</span>
 {/snippet}
 {#snippet detail(href, label)}
   <a class="inline-action" {href}>{t(label)}<Icon name="arrow" size={16} /></a>
