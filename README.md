@@ -10,7 +10,7 @@
 
 Sonjoo is an open-source technical SEO crawler for Windows, macOS and Linux. Run audits locally without coding, an account or a subscription.
 
-![Sonjoo traces a broken link from /broken to /gone (HTTP 404).](docs/images/sonjoo-overview.webp)
+![Sonjoo’s audit report shows the score, priority fixes and local search.](docs/images/sonjoo-overview.webp)
 
 ## Quick start
 

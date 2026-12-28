@@ -3,13 +3,17 @@ title: Dashboard, scoring and report exports
 description: Match Search Console and GA4 data to URLs, review audit evidence, compare sites and export to PDF, Excel or Google Sheets.
 ---
 
-On your first visit, **Home** shows the audit form. Enter a URL to start without creating a project. Once you save an audit, Home shows recent reports, the latest audit’s page check results and suggested repairs. Select **Review fix** for evidence or **Open report** for the full summary. With multiple sites, use the site filter to narrow the overview. Your selection stays in the URL.
+On your first visit, **Home** shows the audit form. Enter a URL to start without creating a project. Once you save an audit, Home shows recent reports, the latest audit’s page check results and suggested repairs. Select a priority issue to see its evidence or **Open report** for the full summary. With multiple sites, use the site filter to narrow the overview. Your selection stays in the URL.
 
 Use **Sites** to open a site's latest audit, issues, page inventory, score history, profiles and scheduling. Use the arrow beside the site name in the header to search for another domain. **Reports** lists saved audits, **Activity** shows live runs, and **Schedules** manages recurring crawls. **Log analysis** has independent projects that can span multiple hosts.
 
-On desktop, site, report and log tools appear below the workspace links. **Collapse navigation** and **Expand navigation** control the width throughout the app. On small screens, use the menu for the workspace and the **Report section** or **Log view** selector for the current tool.
+On desktop, the sidebar puts the current report or project tools first. Expand **Workspace** for the main destinations. **Collapse navigation** and **Expand navigation** control the width throughout the app. On small screens, use the menu for the workspace and the **Report section** or **Log view** selector for the current tool.
 
-Open the date beside the site name in a saved report to switch to a recent audit of that domain. Check the URL and audit ID when two audits have the same timestamp. Use **Reports** to browse the full history.
+Open the date beside **Audit report** in a saved report to switch to a recent audit of that domain. Check the URL and audit ID when two audits have the same timestamp. Use **Reports** to browse the full history.
+
+Choose **Bookmark report** on a saved audit to add it to **Saved**. Bookmarks store report IDs in this browser. Removing a bookmark keeps the report.
+
+**Ask Sonjoo** searches the current report on this device. Try a rule name or select **What was not measured?** to see checks that lack evidence. Open a result to inspect the finding. This search does not send questions or report data to an AI provider. For AI content review, open **Pages → AI content review**.
 
 Report data is also available through the CLI, HTTP API, and MCP.
 
@@ -79,7 +83,7 @@ For business identity findings, compare the recorded JSON-LD entity, identifier 
 
 Use **Classification** to separate issues, warnings and opportunities. Set the classification in a crawl profile or the audit settings. The recorded outcome and priority remain visible.
 
-**Summary** shows up to three suggested repairs. Open **Issues → Prioritized fixes** for the full list, including actionable diagnostics. If a finding needs confirmation, the list is called **Prioritized issues**. Check the evidence for any item marked **Needs verification** before changing your site.
+**Summary** shows up to five suggested repairs. Open **Issues → Prioritized fixes** for the full list, including actionable diagnostics. If a finding needs confirmation, the list is called **Prioritized issues**. Check the evidence for any item marked **Needs verification** before changing your site.
 
 Search for a broken link by its destination, a path such as `/gone`, or a response code such as `404`. Search results keep their original priority numbers. Choose **Reset filters** after an empty search or **All issues** in the summary to see the full queue.
 
@@ -106,7 +110,9 @@ In **Issues → All checks**, search by rule ID, name or message and filter by c
 
 ## Work with the page inventory
 
-Open **Pages** in a saved or retained crawl report to use **Crawl Explorer**. Search across the collected inventory by URL or page metadata. Open **Filter URLs** to combine evidence such as HTTP status, indexability, discovery source, canonical state, missing metadata, and crawl depth. Select a column heading to sort, or use the page number to move directly to another part of the results.
+Open **Pages** in a saved or retained crawl report to use **Crawl Explorer**. Press **Ctrl+K** (**⌘K** on Mac) to focus page search in reports with a URL inventory. Elsewhere this shortcut opens the site picker. Use **Jump to row** to move through a long filtered list. Select a URL to inspect its evidence. Press **Escape** to return to the list.
+
+Search across the collected inventory by URL or page metadata. Open **Filter URLs** to combine evidence such as HTTP status, indexability, discovery source, canonical state, missing metadata, and crawl depth. Select a column heading to sort, or use the page number to move directly to another part of the results.
 
 Open **Columns** to show optional metadata, directives, link counts, response evidence, or recorded browser measurements. Drag a column edge or use its width control to resize it. Choose **Compact rows** to fit more URLs on screen. The browser remembers density, column visibility, widths and page size.
 

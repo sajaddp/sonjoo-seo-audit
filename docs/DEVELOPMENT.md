@@ -1,9 +1,25 @@
 # Sonjoo development
 
-Sonjoo embeds the dashboard shell, native browser modules, and styles from
-`ui/workbench/`. Restart `cargo run --locked -- serve` after editing an embedded
-file. The shared dashboard palette is in `ui/workbench/base.css`. The offline
-HTML export embeds `assets/report/theme.css` so downloaded reports can open
+Sonjoo embeds Audit Studio in the local Rust server. Svelte components live
+in `ui/studio/src/`. The feature modules, shared CSS and shell template live
+in `ui/workbench/`. Vite compiles the modules, Svelte components and Tailwind
+utilities into a single set of assets. Node is only needed to rebuild them.
+
+After editing the dashboard, use Node 24 and run the following from the repository root.
+
+```sh
+npm ci --prefix ui/studio
+npm run check --prefix ui/studio
+npm run build --prefix ui/studio
+cargo run --locked -- serve
+```
+
+Commit `ui/studio/dist/` with the source. CI checks the generated files.
+Keep language names, reading direction and interface translations in
+`ui/workbench/locales.json`. The server embeds this catalog separately.
+See the [workflow coverage matrix](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/ui/studio/README.md).
+
+The offline HTML export embeds `assets/report/theme.css` so downloaded reports can open
 without the application running.
 
 ## Rule and report boundaries
