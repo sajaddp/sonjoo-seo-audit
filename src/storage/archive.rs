@@ -45,7 +45,7 @@ pub(super) fn save_dashboard(
     let priorities = crate::reports::agent::priorities(summary);
     db.execute(
         "INSERT OR REPLACE INTO native_dashboard(audit_id,version,priorities,detail,inventory) VALUES(?1,?2,?3,zeroblob(?4),?5)",
-        params![id, env!("CARGO_PKG_VERSION"), serde_json::to_string(&priorities)?, length,super::graph::inventory_stats(db,id)?],
+        params![id, crate::explorer::INVENTORY_VERSION, serde_json::to_string(&priorities)?, length,super::graph::inventory_stats(db,id)?],
     )?;
     if length == 0 {
         return Ok(());
@@ -69,7 +69,7 @@ pub(super) fn write_dashboard(db: &Connection, id: &str, out: &mut dyn Write) ->
     let row = db
         .query_row(
             "SELECT rowid FROM native_dashboard WHERE audit_id=?1 AND version=?2 AND length(detail)>0",
-            params![id, env!("CARGO_PKG_VERSION")],
+            params![id, crate::explorer::INVENTORY_VERSION],
             |row| row.get::<_, i64>(0),
         )
         .optional()?;
@@ -84,7 +84,7 @@ pub(super) fn write_dashboard(db: &Connection, id: &str, out: &mut dyn Write) ->
 pub(super) fn priorities(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT priorities FROM native_dashboard WHERE audit_id=?1 AND version=?2",
-        params![id, env!("CARGO_PKG_VERSION")],
+        params![id, crate::explorer::INVENTORY_VERSION],
         |row| row.get(0),
     )
     .optional()

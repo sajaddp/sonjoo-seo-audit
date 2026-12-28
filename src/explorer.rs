@@ -1297,6 +1297,46 @@ fn page_indexability(
     }
 }
 
+// The dashboard and its immutable inventory keys are published in one transaction.
+pub(crate) const INVENTORY_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "/inventory-1");
+
+fn inventory_columns() -> impl Iterator<Item = &'static str> {
+    columns(true).chain(["customExtraction"])
+}
+
+pub(crate) fn inventory_insert(db: &rusqlite::Connection) -> Result<rusqlite::Statement<'_>> {
+    let names = inventory_columns().collect::<Vec<_>>();
+    let placeholders = vec!["?"; names.len() + 6].join(",");
+    Ok(db.prepare(&format!(
+        "INSERT INTO native_inventory(audit_id,{},path,titleState,descriptionState,h1State,foldedUrl)
+         VALUES({placeholders})", names.join(",")
+    ))?)
+}
+
+pub(crate) fn index_inventory_row(
+    insert: &mut rusqlite::Statement<'_>,
+    id: &str,
+    row: &Value,
+) -> Result<()> {
+    use rusqlite::types::Value as Sql;
+    let url = text(row, "url");
+    let keys = inventory_columns().map(|field| {
+        sort_key(row, field)
+            .map(SortKey::sqlite)
+            .unwrap_or(Sql::Null)
+    });
+    let path = url::Url::parse(url).ok().map(|u| u.path().to_owned());
+    let states = ["title", "metaDescription", "h1"]
+        .map(|field| Sql::Text(text_state(row[field].as_str()).into()));
+    let values = std::iter::once(Sql::Text(id.into()))
+        .chain(keys)
+        .chain([Sql::from(path)])
+        .chain(states)
+        .chain([Sql::Text(url.to_lowercase())]);
+    insert.execute(rusqlite::params_from_iter(values))?;
+    Ok(())
+}
+
 pub(crate) struct InventoryQuery<'a> {
     content: Option<history::ContentQuery<'a>>,
     search: Option<String>,
@@ -1364,9 +1404,7 @@ impl<'a> InventoryQuery<'a> {
             _ => bail!("Supply an extraction name and exact value (up to 256 and 512 bytes)."),
         };
         let sort = get("sort");
-        if sort.is_some_and(|field| {
-            field != "customExtraction" && !columns(true).any(|column| column == field)
-        }) {
+        if sort.is_some_and(|field| !inventory_columns().any(|column| column == field)) {
             bail!("Choose a supported inventory sort column.");
         }
         let order = choice(
@@ -1482,8 +1520,7 @@ impl<'a> InventoryQuery<'a> {
             })
     }
 
-    /// The indexed default order is already URL order. Only decode the requested
-    /// rows when the immutable audit has complete inventory counters.
+    /// Order narrow keys first, then read the full evidence for the requested window only.
     pub(crate) fn window(
         &self,
         source: &Source<'_>,
@@ -1495,12 +1532,12 @@ impl<'a> InventoryQuery<'a> {
         use rusqlite::OptionalExtension;
         let stats = match &source.rows {
             SourceRows::Indexed { db, id, counts }
-                if self.sort.is_none() && self.content.is_none() && !self.has_filters() =>
+                if self.content.is_none() && !self.has_filters() =>
             {
                 db.query_row(
                     "SELECT inventory FROM native_dashboard
                      WHERE audit_id=?1 AND version=?2 AND inventory IS NOT NULL",
-                    rusqlite::params![id, env!("CARGO_PKG_VERSION")],
+                    rusqlite::params![id, INVENTORY_VERSION],
                     |row| row.get::<_, String>(0),
                 )
                 .optional()?
@@ -1515,9 +1552,34 @@ impl<'a> InventoryQuery<'a> {
                 |r| r.get::<_, usize>(0),
             )?;
             anyhow::ensure!(n == count, "Incomplete saved crawl index section rows");
-            let mut query = db.prepare(
-                "SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url LIMIT ?2 OFFSET ?3"
-            )?;
+            // Only a static column name may enter SQL. URL breaks ties in either direction.
+            let field = inventory_columns()
+                .find(|&key| Some(key) == self.sort)
+                .unwrap_or("url");
+            let direction = if self.descending && self.sort.is_some() {
+                "DESC"
+            } else {
+                "ASC"
+            };
+            let sql = if field == "url" {
+                format!(
+                    "SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url {direction} LIMIT ?2 OFFSET ?3"
+                )
+            } else {
+                let indexed = db.query_row(
+                    "SELECT count(*) FROM native_inventory WHERE audit_id=?1",
+                    [id],
+                    |r| r.get::<_, usize>(0),
+                )?;
+                anyhow::ensure!(indexed == count, "Incomplete inventory keys");
+                format!(
+                    "SELECT (SELECT data FROM native_crawl_rows WHERE audit_id=?1 AND url=page.url)
+                         FROM (SELECT url,{field} AS k FROM native_inventory WHERE audit_id=?1
+                               ORDER BY k {direction} NULLS LAST,url LIMIT ?2 OFFSET ?3) AS page
+                         ORDER BY k {direction} NULLS LAST,url"
+                )
+            };
+            let mut query = db.prepare(&sql)?;
             let mut cursor = query.query(rusqlite::params![id, limit, offset])?;
             let mut lease = source.budget().acquire("inventory reader", 0)?;
             let mut selected = Vec::new();
@@ -1528,6 +1590,10 @@ impl<'a> InventoryQuery<'a> {
                 serde_json::to_writer(&mut *retained, &item)?;
                 selected.push(item);
             }
+            anyhow::ensure!(
+                selected.len() == limit.min(n.saturating_sub(offset)),
+                "Incomplete inventory window"
+            );
             let mut result: Value = serde_json::from_str(&stats)?;
             for key in ["scope", "coverage", "invalidRows"] {
                 result[key] = source.header[key].clone();
