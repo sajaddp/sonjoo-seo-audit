@@ -29,6 +29,13 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
     .await
     {
         Ok(Ok(value)) => good(value),
+        Ok(Err(e)) if e.downcast_ref::<StatusCode>() == Some(&StatusCode::TOO_MANY_REQUESTS) => {
+            fail(
+                StatusCode::TOO_MANY_REQUESTS,
+                "provider-quota",
+                e.to_string(),
+            )
+        }
         Ok(Err(e)) => option_error(e),
         Err(_) => option_error("Measurement interrupted."),
     }
@@ -45,12 +52,7 @@ pub(super) fn response_bytes(request: reqwest::blocking::RequestBuilder) -> Resu
         .send()
         .ok()
         .context("Provider unavailable or timed out.")?;
-    match reply.status().as_u16() {
-        401 | 403 => bail!("Permission denied. Check authorization and property access."),
-        429 => bail!("Quota reached. Retry later."),
-        200..=299 => (),
-        _ => bail!("Provider rejected the request. Check settings and API access."),
-    }
+    let status = reply.status().as_u16();
     let mut bytes = Vec::new();
     const LIMIT: u64 = 4 * 1024 * 1024;
     reply
@@ -59,6 +61,19 @@ pub(super) fn response_bytes(request: reqwest::blocking::RequestBuilder) -> Resu
         .ok()
         .context("Incomplete response.")?;
     ensure!(bytes.len() <= LIMIT as usize, "Response too large.");
+    match status {
+        429 | 403
+            if status == 429
+                || serde_json::from_slice(&bytes)
+                    .is_ok_and(|data| search_console::quota_exceeded(&data)) =>
+        {
+            return Err(anyhow::Error::msg(StatusCode::TOO_MANY_REQUESTS)
+                .context("Quota reached. Retry later."));
+        }
+        401 | 403 => bail!("Permission denied. Check authorization and property access."),
+        200..=299 => (),
+        _ => bail!("Provider rejected the request. Check settings and API access."),
+    }
     Ok(bytes)
 }
 
@@ -108,12 +123,19 @@ fn analytics(app: &App, input: &Value) -> Result<Value> {
     };
     let (start, end) = (date("start")?, date("end")?);
     ensure!(start <= end, "The start must precede the end.");
+    let offset = input
+        .get("offset")
+        .map_or(Some(0), Value::as_u64)
+        .filter(|offset| *offset < 20_000 && offset.is_multiple_of(1000))
+        .context("Invalid Analytics page offset.")?;
     let data=response(search_console::client()?.post(format!("https://analyticsdata.googleapis.com/v1beta/properties/{property}:runReport")).bearer_auth(token)
         .json(&json!({"dateRanges":[{"startDate":start,"endDate":end}],
             "dimensions":[{"name":"hostName"},{"name":"landingPagePlusQueryString"}],
             "metrics":[{"name":"sessions"},{"name":"keyEvents"}],
             "dimensionFilter":{"filter":{"fieldName":"sessionDefaultChannelGroup","stringFilter":{"matchType":"EXACT","value":"Organic Search"}}},
-            "orderBys":[{"metric":{"metricName":"sessions"},"desc":true}],"limit":"1000"})))?;
+            "orderBys":[{"metric":{"metricName":"sessions"},"desc":true},
+                {"dimension":{"dimensionName":"hostName"}},
+                {"dimension":{"dimensionName":"landingPagePlusQueryString"}}],"limit":"1000","offset":offset.to_string()})))?;
     Ok(
         json!({"rows":data["rows"],"total":data["rowCount"],"thresholded":data["metadata"]["subjectToThresholding"],"loss":data["metadata"]["dataLossFromOtherRow"]}),
     )

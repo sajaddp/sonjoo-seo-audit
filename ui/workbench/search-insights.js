@@ -235,7 +235,7 @@ function ctrReview(performance, rows, page) {
         results('CTR by query', ['Query', 'Page', ...metricNames, 'Site CTR', 'Gap (pp)', 'Peers', 'Peer impressions'],
           selected, r => [bdi(r.query), page(r.url), ...metrics(r), percent(r.baseline), gap(r.gap), r.peers, r.peerImpressions]));
     }
-    chart.replaceChildren(limited ? note('Results may be truncated at 10,000 rows.') : '',
+    chart.replaceChildren(limited ? note('Results may be truncated at 20,000 rows.') : '',
       bands.length ? table(['Position', 'Samples', 'Impressions', 'Clicks', 'CTR', 'Site CTR', 'Gap (pp)', 'Peers', 'Peer impressions'].map(v => t(v)),
         bands.map(g => [button(g.band, () => { drill(g.band); details.focus(); }), g.samples, g.impressions,
           bar(g.clicks, g.clicks, maxClicks), bar(g.ctr, percent(g.ctr)), bar(g.baseline, percent(g.baseline)),
@@ -306,7 +306,7 @@ function periodReview(queries, page) {
   return el('div', { class: 'stack' }, el('strong', {}, t('Earlier period'), ' · ', bdi(period.start + ' – ' + period.end + ' PT')),
     note('Earlier → selected period. Compare equal durations. A dash means unavailable. A higher position number is worse.'),
     note('Site clicks use property totals. A URL shift means one measured page lost clicks while another gained. Select a query to compare pages.'),
-    truncated && note('Results may be truncated at 10,000 rows.'), control('Query', filter), output);
+    truncated && note('Results may be truncated at 20,000 rows.'), control('Query', filter), output);
 }
 
 function internalLinks(rows, page, target, context) {
@@ -383,7 +383,7 @@ export function searchInsights(performance, context) {
   const output = el('div');
   const panel = el('details', { class: 'google-insights' }, el('summary', {}, t('Query analysis')),
     note('Google may omit queries. Page totals are measured separately.'),
-    truncated && note('Only the first 10,000 query and page pairs are included.'),
+    truncated && note('Only the first 20,000 query and page pairs are included.'),
     control('Analysis', choice), output);
   function show() { output.replaceChildren(views[choice.selectedIndex][1]()); }
   panel.ontoggle = () => { if (panel.open && !output.childElementCount) show(); };
@@ -422,7 +422,7 @@ export function repairExposure(performance, fixes) {
         const queries = driving.get(safeAddress(row[5])?.split('#')[0]);
         const label = queries ? el('button', { type: 'button', class: 'button', onclick: () => {
           box.replaceChildren(button('Back', show), bdi(row[5]),
-            queriesLimited ? note('Only the first 10,000 query and page pairs are included.') : '', results('Queries', ['Query', ...metricNames],
+            queriesLimited ? note('Only the first 20,000 query and page pairs are included.') : '', results('Queries', ['Query', ...metricNames],
             queries, r => [bdi(r.query), ...metrics(r)]));
         } }, t('Queries')) : note('No query data for this period.');
         return [el('div', {}, bdi(row[1]), label), row[6], row[7]];

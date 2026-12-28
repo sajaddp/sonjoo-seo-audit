@@ -35,7 +35,8 @@ export function matchLanding(urls, data) {
   const pages = new Map();
   for (const url of urls) pages.set(key(url), pages.has(key(url)) ? null : url);
   const seen = new Set();
-  const matches = (data.rows || []).map((row) => {
+  const unique = new Map((data.rows || []).map(row => [JSON.stringify(row.dimensionValues.map(v => v.value)), row]));
+  const matches = Array.from(unique.values(), (row) => {
     const [hostname, path] = row.dimensionValues.map((v) => v.value);
     const address = URL.parse('https://' + hostname + path);
     const k = path.startsWith('/') && address?.host === hostname.toLowerCase() ? key(address) : null;
@@ -310,6 +311,13 @@ function analytics(endpoint, selection, urlLink) {
   const status = el('p', { role: 'status' });
   const output = el('div', { class: 'stack' });
   const key = 'sonjoo.ga4.' + endpoint;
+  const budget = el('input', { type: 'number', min: 1, max: 20, value: 1, required: true });
+  let partial, stopped;
+  const cancel = action(t('Cancel'), () => {
+    stopped = cancel.disabled = true;
+    status.textContent = t('Stopping after the current request…');
+  });
+  cancel.hidden = true;
   const check = async () => {
     try {
       status.textContent = (await post({ action: 'status' })).connected
@@ -335,15 +343,17 @@ function analytics(endpoint, selection, urlLink) {
       file.value = '';
     }
   };
-  const display = async (snapshot) => {
-    const query = new URLSearchParams(selection());
-    const { rows, total } = await selectionRows(endpoint, () => query);
+  const display = async (snapshot, filters = selection().toString()) => {
+    const query = new URLSearchParams(filters);
+    const { rows, total } = await selectionRows(endpoint, () => query, 20000);
     if (query.toString() !== selection().toString()) throw Error('Page filters changed. Reload the Analytics data.');
     const data = snapshot.data;
     const matches = matchLanding(
       rows.map((r) => r.url),
       data
     );
+    const missing = matches.filter(row => row.state === 'Missing').length;
+    const duplicates = (data.rows?.length ?? 0) - (matches.length - missing);
     const list = el('div');
     const draw = (offset) => {
       const results = table(
@@ -375,10 +385,13 @@ function analytics(endpoint, selection, urlLink) {
           rows.length +
           ' of ' +
           total +
-          ' URLs in the selection at lookup time. ' +
+          ' URLs in the current selection. ' +
           (data.rows?.length
             ? data.rows.length + (data.total == null ? '' : ' of ' + data.total) + ' landing rows. '
             : 'GA4 returned no organic landing pages for this period. ') +
+          matches.filter(row => row.state === 'Matched').length + ' matched · ' +
+          missing + ' missing. ' + (duplicates ? duplicates + ' duplicate rows. ' : '') +
+          (data.incomplete || duplicates || rows.length < total ? 'Incomplete selection. ' : '') +
           'Exact host, path and query. Missing is unknown. ' +
           (data.thresholded ? 'Thresholding may apply. ' : '') +
           (data.loss ? 'Grouped rows may hide pages.' : '')
@@ -410,6 +423,8 @@ function analytics(endpoint, selection, urlLink) {
       action('Check access', check),
       action('Disconnect', async () => {
         try {
+          partial = null;
+          run.textContent = 'Read organic landing pages';
           await post({ action: 'disconnect' });
           await check();
         } catch (e) {
@@ -417,12 +432,12 @@ function analytics(endpoint, selection, urlLink) {
         }
       })
     ),
-    el('div', { class: 'row' }, field('GA4 property ID', property), field('From', start), field('Through', end)),
+    el('div', { class: 'row' }, field('GA4 property ID', property), field('From', start), field('Through', end), field(t('Request limit per run'), budget)),
     status,
     el(
       'div',
       { class: 'row' },
-      run,
+      run, cancel,
       action('Read saved snapshot', async () => {
         try {
           const saved = JSON.parse(localStorage.getItem(key));
@@ -442,17 +457,62 @@ function analytics(endpoint, selection, urlLink) {
   );
   form.onsubmit = async (e) => {
     e.preventDefault();
-    run.disabled = true;
-    output.replaceChildren();
-    status.textContent = t('Loading…');
+    if (run.disabled) return;
     const query = { action: 'analytics', property: property.value, start: start.value, end: end.value };
+    if (partial && Object.keys(query).some(key => query[key] !== partial[key])) {
+      partial = null;
+      run.textContent = 'Read organic landing pages';
+      status.textContent = 'Settings changed. Start a new GA4 request.';
+      return;
+    }
+    const controls = [...form.elements].filter(control => control !== cancel);
+    controls.forEach(control => { control.disabled = true; });
+    stopped = cancel.hidden = cancel.disabled = false;
+    output.replaceChildren();
+    const filters = selection().toString();
+    partial ??= { ...query, at: new Date().toISOString(), data: { rows: [] } };
+    const { data } = partial;
+    let message = '';
     try {
-      await display({ ...query, at: new Date().toISOString(), data: await post(query) });
-      status.textContent = '';
-    } catch (e) {
-      status.textContent = e.message;
+      for (let n = 0; n < budget.valueAsNumber && !stopped && data.rows.length < 20000; n++) {
+        if (!form.isConnected || filters !== selection().toString()) {
+          stopped = true;
+          break;
+        }
+        status.textContent = 'GA4 · ' + data.rows.length + ' rows · request ' + (n + 1);
+        const page = await post({ ...query, offset: data.rows.length });
+        const rows = page.rows ?? [];
+        if (!Array.isArray(rows) || rows.length > 1000) throw Error('Invalid GA4 response.');
+        data.rows.push(...rows);
+        data.total = page.total ?? data.total;
+        data.thresholded ||= page.thresholded;
+        data.loss ||= page.loss;
+        data.incomplete = data.total == null ? rows.length === 1000 : data.rows.length < data.total;
+        if (rows.length < 1000 || !data.incomplete) break;
+      }
+    } catch (error) {
+      data.incomplete = true;
+      message = error.message;
+    }
+    const resume = data.incomplete && data.rows.length < 20000 && data.rows.length % 1000 === 0;
+    try {
+      if (!form.isConnected) return;
+      if (filters !== selection().toString()) throw Error('Page filters changed. Reload the Analytics data.');
+      if (data.rows.length || !message) await display(partial, filters);
+      status.textContent = [message, stopped && 'Cancelled.', resume && 'Incomplete. Resume to continue from this offset.'].filter(Boolean).join(' ');
+    } catch (error) {
+      status.textContent = error.message;
     } finally {
-      run.disabled = false;
+      if (!resume) partial = null;
+      run.textContent = resume ? 'Resume GA4' : 'Read organic landing pages';
+      cancel.hidden = true;
+      controls.forEach(control => { control.disabled = false; });
+    }
+  };
+  form.oninput = event => {
+    if (event.target !== budget) {
+      partial = null;
+      run.textContent = 'Read organic landing pages';
     }
   };
   return form;

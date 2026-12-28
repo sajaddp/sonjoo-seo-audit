@@ -34,7 +34,7 @@ export function el(tag, attributes = {}, ...children) {
   return element;
 }
 
-export async function startAudit(body, endpoint = '/api/runs') {
+export async function startAudit(body, endpoint = '/api/runs', signal) {
   const { temporaryRunId } = await api('/api/runs/current');
   if (temporaryRunId) {
     const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, t('Cancel'));
@@ -55,7 +55,7 @@ export async function startAudit(body, endpoint = '/api/runs') {
     if (dialog.returnValue !== 'replace') return null;
   }
   return api(endpoint, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sonjoo-Temporary': temporaryRunId ?? 'none' }, body,
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-Sonjoo-Temporary': temporaryRunId ?? 'none' }, body,
   });
 }
 

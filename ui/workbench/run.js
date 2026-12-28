@@ -253,6 +253,7 @@ export function renderSetup(main, { url, welcome = false }) {
   const extractionSummary = el('span');
   const extractionPlan = term(t('Custom extraction'), extractionSummary);
   const submit = el('button', { type: 'submit', class: 'button primary run-submit', id: 'run-audit' }, t('Run audit'));
+  const cancelImport = el('button', { type: 'button', hidden: true }, t('Cancel') + ' · Search Console');
   const fieldError = statusMessage('run-feedback run-error', 'alert');
   fieldError.id = 'audit-input-error';
   const infoError = statusMessage('run-feedback run-notice', 'status');
@@ -265,7 +266,7 @@ export function renderSetup(main, { url, welcome = false }) {
       term(t('Search Console'), searchConsole.summary), evidencePlan,
       term(t('Rules'), ruleSummary), term(t('Crawl profile'), profileSummary), memoryPlan, extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, t('An unsaved report stays available for up to 15 minutes or until another audit starts.')),
-    fieldError, submit);
+    fieldError, submit, cancelImport);
   const form = el('form', { class: 'run-setup', id: 'audit-setup' },
     el('div', { class: 'run-editor' }, targetPanel, options), review);
   form.noValidate = true;
@@ -647,7 +648,10 @@ export function renderSetup(main, { url, welcome = false }) {
         showError(t('Use smaller files. The request must fit within 2 MiB.'), settings.searchConsole ? searchConsole.field : upload ? file : textarea);
         return;
       }
-      const started = await startAudit(body);
+      const controller = new AbortController();
+      cancelImport.hidden = settings.searchConsole?.method !== 'google';
+      cancelImport.onclick = () => controller.abort();
+      const started = await startAudit(body, '/api/runs', controller.signal);
       if (!started) {
         queueMicrotask(() => submit.focus());
         return;
@@ -656,6 +660,10 @@ export function renderSetup(main, { url, welcome = false }) {
       if (run) announceRun(run);
       location.assign(activityHref(runId, true));
     } catch (failure) {
+      if (failure.name === 'AbortError') {
+        showError(t('Cancelled'), searchConsole.field);
+        return;
+      }
       if (failure.code === 'search-console') {
         if (failure.status === 401) searchConsole.refresh();
         showError(failure.message, searchConsole.field);
@@ -677,6 +685,8 @@ export function renderSetup(main, { url, welcome = false }) {
       const samples = invalid.slice(0, 3).map((row) => `Row ${row.row}: ${row.reason ?? row.value}`).join(' ');
       showError([failure.message, samples].filter(Boolean).join(' '), invalid.length ? (upload ? file : textarea) : null);
     } finally {
+      cancelImport.hidden = true;
+      cancelImport.onclick = null;
       starting = false;
       sync();
     }

@@ -195,6 +195,7 @@ mod tests {
             token: "test".into(),
             expires: Instant::now() + Duration::from_secs(60),
             properties: vec![],
+            pending: None,
         };
         assert!(validate_status(429, &mut session).is_err());
         assert!(matches!(session, Session::Connected { .. }));

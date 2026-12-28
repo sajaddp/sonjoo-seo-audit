@@ -81,7 +81,7 @@ Use `status` to check the local session, `properties` to load verified propertie
 {"action":"analytics","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}
 ```
 
-Set `"includeQueries": true` in the Google `searchConsole` object or the `analytics` action to request query and page pairs for the same verified property and period. The default is off. Requests use final Web data in batches of 1,000 up to 10,000 rows per dimension set. A failed request saves no partial data.
+Set `"includeQueries": true` in the Google `searchConsole` object or the `analytics` action to request query and page pairs for the same verified property and period. The default is off. Requests use final Web data in batches of 1,000 up to 20,000 rows per dimension set. Set `requestLimit` (1–120, API default 120) to cap calls per attempt. A failed request saves no partial report. Retry with identical settings during the same OAuth session to reuse completed batches. Starting a different selection replaces that checkpoint.
 
 With queries enabled, add `"includeDevices": true` to fetch separate query, page and device rows. The optional `"compare": {"start":"2025-12-01","end":"2025-12-31"}` must end before the selected period. It requests earlier query and page pairs plus separate query totals for both periods. Only query totals use property aggregation. All other requests use page aggregation.
 
@@ -160,7 +160,7 @@ Use authenticated `POST /api/measurements` with a JSON body. Run one action per 
 
 | Action | Setup and scope |
 | --- | --- |
-| `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Performance, Google data and local files → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. The session is separate from Search Console. |
+| `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Performance, Google data and local files → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. Use `offset` in steps of 1,000 from 0 to 19,000. The session is separate from Search Console. |
 | `prompt-connect` | Supply `provider` (`ollama`, `lmstudio`, `openai`, `gemini` or `anthropic`) and an optional `apiKey` in the request body. Retrieves model names without submitting samples. External providers use a server key if the field is blank. Returns a `connectionId` and `models`. |
 | `prompt-accounts`, `prompt-connect` with `provider: "chatgpt"` | The first action returns the number of registered ChatGPT accounts. To connect, pass a zero-based `account` or `null` for a new registration. Open the returned `authorizationUrl` in the browser. After loopback sign-in, read `prompt-status` for the connection and model list. No API key is used. |
 | `prompt-connect` with `provider: "chatgpt"` and `accessToken` | Send a short-lived OAuth access token in the request body instead of `account`. Sonjoo verifies the OpenAI signature, issuer, audience, expiry and plan scopes before listing models. No refresh token is accepted. Use `provider: "openai"` with `apiKey` for separate API billing. |
@@ -173,7 +173,7 @@ Use authenticated `POST /api/measurements` with a JSON body. Run one action per 
 | `local-check`, `local` | Check the local runtime, then run Lighthouse on a selected page. See setup below. |
 | `reporting` | Select a scheduled audit and configure the Google Sheets destination below. |
 
-For lab runs, supply the saved `audit` ID, a measured `url` from its inventory and `device` set to `mobile` or `desktop`. The dashboard runs up to five selected URLs sequentially. Results are cached for one hour in this tab, up to 50 entries. Use **Clear cached results** to remove them. CrUX uses the separate `/api/crux` route and `SONJOO_CRUX_API_KEY`. Its field data excludes queries and can fall back to origin data. URL details and Performance share a separate in-memory cache for up to 100 CrUX requests per tab for one hour. **Clear cached results** also empties this cache.
+For lab runs, supply the saved `audit` ID, a measured `url` from its inventory and `device` set to `mobile` or `desktop`. The dashboard runs up to five local URLs or 50 confirmed PageSpeed URLs sequentially. Results are cached for one hour in this tab, up to 50 entries. Use **Clear cached results** to remove them. CrUX uses the separate `/api/crux` route and `SONJOO_CRUX_API_KEY`. Its field data excludes queries and can fall back to origin data. URL details and Performance share a separate in-memory cache for up to 100 CrUX requests per tab for one hour. **Clear cached results** also empties this cache.
 
 ### Local Lighthouse
 

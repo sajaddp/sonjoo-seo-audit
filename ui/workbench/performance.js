@@ -36,6 +36,7 @@ export function performancePanel(context, selection, urlLink) {
   const metric = el('select');
   const auditUrl = new URL(context.result.url ?? context.audit.startUrl);
   const selectionBox = el('select', { multiple: true, size: 6, class: 'measurement-urls' });
+  const urlField = field('Select up to five URLs', selectionBox);
   const host = auditUrl.hostname.replace(/\.+$/, '');
   const publicDomain = host.includes('.') && !/(?:^|\.)(?:local|localhost|[0-9]+)$/.test(host);
   const list = el('div', { class: 'stack measurement-results' });
@@ -144,6 +145,8 @@ export function performancePanel(context, selection, urlLink) {
     );
     show(records);
   }
+  const cached = url => !reload.checked && cache.find(r =>
+    r.source === source.value && r.device === device.value && r.url === url && Date.now() - r.cachedAt < 3600000);
   async function measure(row, signal) {
     const url = row.url,
       kind = source.value,
@@ -177,10 +180,8 @@ export function performancePanel(context, selection, urlLink) {
         metrics: { 'largest-contentful-paint': lcp, 'interaction-to-next-paint': inp, 'cumulative-layout-shift': cls },
       };
     }
-    const hit = cache.find(
-      (r) => r.source === kind && r.device === mode && r.url === url && Date.now() - r.cachedAt < 3600000
-    );
-    if (hit && !reload.checked) return hit;
+    const hit = cached(url);
+    if (hit) return hit;
     const data = await post({ action: kind, audit: context.id, url, device: mode }, signal);
     const record = { ...data, url, device: mode, source: kind, cachedAt: Date.now() };
     cache = [record, ...cache.filter((r) => !(r.source === kind && r.device === mode && r.url === url))].slice(0, 50);
@@ -191,10 +192,23 @@ export function performancePanel(context, selection, urlLink) {
   cancel.hidden = true;
   const run = action('Measure selected URLs', async () => {
     const selected = [...selectionBox.selectedOptions].map((o) => inventory[o.value]);
-    if (!selected.length || selected.length > 5) {
-      notice.textContent = 'Choose 1–5 URLs.';
+    const psi = source.value === 'psi';
+    const limit = psi ? 50 : 5;
+    if (!selected.length || selected.length > limit) {
+      notice.textContent = 'Choose 1–' + limit + ' URLs.';
       return;
     }
+    const reuse = new Map();
+    if (psi) {
+      for (const row of selected) {
+        const hit = cached(row.url);
+        if (hit) reuse.set(row.url, hit);
+      }
+      const requests = selected.length - reuse.size;
+      if (requests && !confirm('Send ' + requests + ' full URLs to Google PageSpeed Insights (' +
+        device.value + ')? ' + requests + ' requests · ' + reuse.size + ' cached.')) return;
+    }
+    let paused = false;
     const targets = source.value === 'crux'
       ? [...new Map(selected.map(row => [fieldAddress(row.url), row])).values()]
       : selected;
@@ -211,20 +225,23 @@ export function performancePanel(context, selection, urlLink) {
     controls.forEach((c) => (c.disabled = true));
     try {
       for (const [index, row] of targets.entries()) {
+        if (!root.isConnected || signal.aborted) break;
         notice.textContent = 'Measuring ' + (index + 1) + ' of ' + targets.length + '…';
         try {
-          const measurement = await measure(row, signal);
+          const measurement = reuse.get(row.url) ?? await measure(row, signal);
           if (signal.aborted) break;
           batch[index] = measurement;
         } catch (e) {
           if (signal.aborted) break;
           batch[index] = {url: row.url, source: source.value, device: device.value, error: e.message, at: new Date().toISOString()};
+          if (psi && e.status === 429) { paused = true; break; }
         }
         draw();
       }
       if (records !== batch) return;
-      for (const row of batch) if (row.state === 'Pending') row.state = 'Cancelled';
-      notice.textContent = signal.aborted ? 'Cancelled. Completed results are still available.' : 'Measurements finished.';
+      for (const row of batch) if (row.state === 'Pending') row.state = paused ? 'Paused' : 'Cancelled';
+      if (psi && (paused || signal.aborted)) reload.checked = false;
+      notice.textContent = paused ? 'Quota reached. Retry later to resume using cached results.' : signal.aborted ? 'Cancelled. Completed results are still available.' : 'Measurements finished.';
       draw();
     } finally {
       controls.forEach((c) => (c.disabled = false));
@@ -283,6 +300,7 @@ export function performancePanel(context, selection, urlLink) {
       : ['largest-contentful-paint', 'cumulative-layout-shift', 'interaction-to-next-paint'];
     metric.replaceChildren(...names.map(key => new Option(metrics[key][0], key)));
     if (names.includes(previous)) metric.value = previous;
+    urlField.firstChild.textContent = source.value === 'psi' ? 'Select up to 50 URLs' : 'Select up to five URLs';
     updateEligibility();
     device.disabled = source.value === 'browser';
     check.hidden = setup.hidden = source.value !== 'local';
@@ -334,7 +352,7 @@ export function performancePanel(context, selection, urlLink) {
       { class: 'stack investigation-disclosure-body' },
       load,
       scope,
-      field('Select up to five URLs', selectionBox),
+      urlField,
       el('div', { class: 'row' }, field(t('Source'), source), field('Device', device), field('Metric', metric)),
       help, setup,
       el('label', {}, reload, ' Refresh results cached for one hour in this tab'),

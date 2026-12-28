@@ -377,7 +377,7 @@ try {
   const overlap = main.locator('.google-overlap');
   await overlap.locator('summary').click();
   assert.equal(await overlap.getByRole('button').count(), 2);
-  await overlap.getByText(/Only the first 10,000/).waitFor();
+  await overlap.getByText(/Only the first 20,000/).waitFor();
   await overlap.getByRole('button', { name: /shared term/ }).click();
   const comparison = overlap.getByRole('region', { name: 'Possible keyword cannibalization' });
   await comparison.getByText('Landing <title>').waitFor();
@@ -540,17 +540,30 @@ try {
   await main.getByLabel('Start date').fill('2026-01-01');
   await main.getByLabel('End date').fill('2026-01-31');
   await page.route(base + '/api/runs', async route => {
-    assert.deepEqual(route.request().postDataJSON().searchConsole, {method:'google', property:site, start:'2026-01-01', end:'2026-01-31'});
+    assert.deepEqual(route.request().postDataJSON().searchConsole, {method:'google', property:site, start:'2026-01-01', end:'2026-01-31', requestLimit:20});
     await route.fulfill({status: 400, json: {error: {code:'search-console', message:'Search Console quota reached.'}}});
   });
   await submitPages.click();
   await main.getByText('Search Console quota reached.').waitFor();
+  let resumeImport;
+  const waitingForCancel = new Promise(resolve => { resumeImport = resolve; });
+  await page.route(base + '/api/runs', async route => {
+    await waitingForCancel;
+    await route.fulfill({ status: 204 });
+  }, { times: 1 });
+  const importing = page.waitForRequest(request => request.url() === base + '/api/runs' && request.method() === 'POST');
+  await submitPages.click();
+  await importing;
+  await main.getByText('Cancel · Search Console', { exact: true }).click();
+  resumeImport();
+  await main.getByText('Cancelled', { exact: true }).waitFor();
+  assert(await submitPages.isEnabled());
   const includeQueries = main.getByRole('checkbox', { name: 'Analyze queries and find competing pages' });
   assert(!await includeQueries.isChecked());
   await includeQueries.check();
   await page.route(base + '/api/runs', async route => {
     assert.deepEqual(route.request().postDataJSON().searchConsole,
-      { method: 'google', property: site, start: '2026-01-01', end: '2026-01-31', includeQueries: true });
+      { method: 'google', property: site, start: '2026-01-01', end: '2026-01-31', requestLimit: 20, includeQueries: true });
     await route.fulfill({ status: 400, json: { error: { message: 'Query selection checked.' } } });
   }, { times: 1 });
   await submitPages.click();

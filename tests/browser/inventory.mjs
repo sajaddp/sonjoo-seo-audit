@@ -413,6 +413,33 @@ try {
   await ga.getByText('Previous results').click();
   assert.equal(await organic.locator('tbody tr').count(), 50);
   await page.unroute('**/api/measurements');
+  const mockCrawl = '**/api/audits/*/crawl?*';
+  await page.route(mockCrawl, route => {
+    const params = new URL(route.request().url()).searchParams;
+    const start = Number(params.get('offset'));
+    const length = Math.min(Number(params.get('limit')), 1001 - start);
+    return route.fulfill({ json: { total: 1001, rows: Array.from({ length }, (_, i) =>
+      ({ url: 'https://example.org/' + (start + i), measurement: 'measured' })) } });
+  });
+  const offsets = [];
+  await page.route('**/api/measurements', route => {
+    const { offset, property, start } = route.request().postDataJSON();
+    assert.equal(property, '123');
+    assert.equal(start, '2026-01-01');
+    offsets.push(offset);
+    const rows = Array.from({ length: offset ? 2 : 1000 }, (_, i) => ({
+      dimensionValues: [{ value: 'example.org' }, { value: '/' + (offset ? 999 + i : i) }],
+      metricValues: [{ value: '1' }, { value: '0' }],
+    }));
+    return route.fulfill({ json: { rows, total: 1002 } });
+  });
+  await ga.getByText('Read organic landing pages').click();
+  await ga.getByText('Resume GA4', { exact: true }).click();
+  await ga.getByText(/1001 matched · 0 missing/).waitFor();
+  assert.deepEqual(offsets, [0, 1000]);
+  assert.match(await ga.innerText(), /1 duplicate rows. Incomplete/);
+  await page.unroute('**/api/measurements');
+  await page.unroute(mockCrawl);
   await analytics.click();
   const landing = main.locator('#landing-pages');
   await landing.locator('summary').click();
@@ -557,6 +584,33 @@ try {
   await page.unroute('**/api/crux');
   await urls.selectOption([available[0]]);
   assert.equal(await lab.getByText('Export measurements').count(), 0);
+  await page.route(mockCrawl, route => route.fulfill({ json: { total: 6, rows: Array.from({ length: 6 }, (_, i) =>
+    ({ url: 'https://example.org/' + i, measurement: 'measured' })) } }));
+  await lab.getByText('Load filtered URLs').click();
+  await lab.getByText(/6 of 6 URLs/).waitFor();
+  await lab.getByRole('combobox', { name: 'Source', exact: true }).selectOption('psi');
+  await urls.selectOption(['0','1','2','3','4','5']);
+  const psiCalls = [];
+  await page.route('**/api/measurements', route => {
+    const input = route.request().postDataJSON();
+    assert.equal(input.action, 'psi');
+    assert.equal(input.device, 'mobile');
+    psiCalls.push(input.url);
+    return psiCalls.length === 2 ? route.fulfill({ status: 429, json: { error: { message: 'Quota reached.' } } })
+      : route.fulfill({ json: { metrics: { 'largest-contentful-paint': 1200 } } });
+  });
+  page.once('dialog', dialog => dialog.dismiss());
+  await lab.getByText('Measure selected URLs').click();
+  assert.equal(psiCalls.length, 0);
+  for (const result of [/Quota reached. Retry/, /Measurements finished/]) {
+    page.once('dialog', dialog => { assert.match(dialog.message(), psiCalls.length ? /5 full URLs/ : /6 full URLs/); return dialog.accept(); });
+    await lab.getByText('Measure selected URLs').click();
+    await lab.getByText(result).waitFor();
+  }
+  assert.equal(psiCalls.length, 7);
+  assert.equal(new Set(psiCalls).size, 6);
+  await page.unroute(mockCrawl);
+  await page.unroute('**/api/measurements');
   await lab.locator('summary').first().click();
   const headers = () => table.locator('thead th').evaluateAll((cells) => cells.map((cell) => cell.dataset.column));
   assert.deepEqual(await headers(), ['url', 'status', 'indexability', 'title']);

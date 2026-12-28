@@ -77,6 +77,7 @@ function connection(settings) {
   const property = el('select', { id: 'google-property', required: true });
   const start = el('input', { id: 'google-start', type: 'date', required: true });
   const end = el('input', { id: 'google-end', type: 'date', required: true });
+  const requestLimit = el('input', { type: 'number', min: 1, max: 120, value: 20, required: true });
   const includeQueries = el('input', { type: 'checkbox', 'aria-describedby': 'google-query-note' });
   const devices = el('input', { type: 'checkbox' });
   const compare = el('input', { type: 'checkbox' });
@@ -95,10 +96,10 @@ function connection(settings) {
   end.value = day(1);
   const tools = el('div', { class: 'stack', hidden: true }, settings ? inspection(property) : [
     field(t('Search Console property'), property),
-    el('div', { class: 'row' }, field(t('Start date'), start), field(t('End date'), end)),
+    el('div', { class: 'row' }, field(t('Start date'), start), field(t('End date'), end), field(t('Request limit per run'), requestLimit)),
     el('label', { class: 'row' }, includeQueries, t('Analyze queries and find competing pages')), options,
-    el('small', { class: 'muted', id: 'google-query-note' }, t('Request up to 10,000 query and page pairs from Google. Search terms stay with this audit, including when saved locally.')),
-    el('p', { class: 'muted' }, t('Google receives the property and dates in Pacific time. Sonjoo matches up to 10,000 top pages locally.')),
+    el('small', { class: 'muted', id: 'google-query-note' }, t('Request up to 20,000 query and page pairs from Google. Search terms stay with this audit, including when saved locally.')),
+    el('p', { class: 'muted' }, t('Google receives the property and dates in Pacific time. Sonjoo matches up to 20,000 top pages locally.')),
   ]);
   const panel = el('div', { class: 'stack google-connection' },
     status, setup, el('div', { class: 'row' }, connect, authorize, refresh, disconnect), feedback, tools);
@@ -168,10 +169,11 @@ function connection(settings) {
     panel, refresh: () => run({ action: 'status' }),
     input() {
       if (tools.hidden) throw new Error(t('Connect to Google and select a verified property, or choose another option.'));
-      if (![property, start, end].every(input => input.reportValidity()) || start.value > end.value) {
+      if (![property, start, end, requestLimit].every(input => input.reportValidity()) || start.value > end.value) {
         throw new Error(t('Select a property and a valid date range.'));
       }
       const request = { method: 'google', property: property.value, start: start.value, end: end.value };
+      request.requestLimit = requestLimit.valueAsNumber;
       if (includeQueries.checked) {
         request.includeQueries = true;
         if (devices.checked) request.includeDevices = true;
@@ -247,7 +249,7 @@ function queryOverlap({ byQuery, titles, truncated }, count, percent) {
   const panel = el('details', { class: 'google-overlap' },
     el('summary', {}, heading, ' (', count(groups.length), ')'),
     el('p', { class: 'muted' }, t('Several pages can appear for the same query. Compare their titles and intent before making changes. Google may omit queries.')),
-    truncated && el('p', {}, t('Only the first 10,000 query and page pairs are included.')),
+    truncated && el('p', {}, t('Only the first 20,000 query and page pairs are included.')),
     filter, body);
   let page = '';
   let offset = 0;

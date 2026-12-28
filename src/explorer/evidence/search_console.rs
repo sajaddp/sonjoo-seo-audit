@@ -18,7 +18,8 @@ use std::{
 use url::{Url, form_urlencoded};
 
 const PAGE_SIZE: usize = 1000;
-pub(super) const LIMIT: usize = 10_000;
+const CSV_LIMIT: usize = 10_000;
+pub(super) const LIMIT: usize = 20_000;
 pub(super) const MISSING_SAMPLE: usize = 1000;
 const CSV_BYTES: usize = 1536 * 1024;
 pub(crate) const GA_SCOPE: &str = "https://www.googleapis.com/auth/analytics.readonly";
@@ -40,7 +41,7 @@ pub(crate) enum Input {
     Google(Analytics),
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Analytics {
     property: String,
@@ -51,6 +52,8 @@ pub(crate) struct Analytics {
     #[serde(default)]
     include_devices: bool,
     compare: Option<Period>,
+    #[serde(skip_serializing)]
+    request_limit: Option<usize>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -187,6 +190,7 @@ pub(crate) enum Session {
         token: String,
         expires: Instant,
         properties: Vec<String>,
+        pending: Option<Box<SearchProgress>>,
     },
 }
 
@@ -236,9 +240,8 @@ fn send(request: RequestBuilder) -> Result<Value> {
     decode(status, &body)
 }
 
-fn decode(status: u16, body: &[u8]) -> Result<Value> {
-    let data = serde_json::from_slice::<Value>(body).unwrap_or_default();
-    let quota = data["error"]["status"] == "RESOURCE_EXHAUSTED"
+pub(crate) fn quota_exceeded(data: &Value) -> bool {
+    data["error"]["status"] == "RESOURCE_EXHAUSTED"
         || data["error"]["errors"].as_array().is_some_and(|errors| {
             errors.iter().any(|e| {
                 matches!(
@@ -251,13 +254,17 @@ fn decode(status: u16, body: &[u8]) -> Result<Value> {
                     )
                 )
             })
-        });
+        })
+}
+
+fn decode(status: u16, body: &[u8]) -> Result<Value> {
+    let data = serde_json::from_slice::<Value>(body).unwrap_or_default();
     let (code, message) = match status {
         200 if data.is_object() => return Ok(data),
         200 => (StatusCode::BAD_GATEWAY, INVALID),
         401 => (StatusCode::UNAUTHORIZED, EXPIRED),
         429 => (StatusCode::TOO_MANY_REQUESTS, QUOTA),
-        403 if quota => (StatusCode::TOO_MANY_REQUESTS, QUOTA),
+        403 if quota_exceeded(&data) => (StatusCode::TOO_MANY_REQUESTS, QUOTA),
         403 => (
             StatusCode::FORBIDDEN,
             "Google denied permission. Check property access and enable the Search Console API.",
@@ -388,6 +395,7 @@ impl Session {
             token: token.into(),
             expires: Instant::now() + Duration::from_secs(seconds.min(3600)),
             properties: Vec::new(),
+            pending: None,
         };
         Ok(())
     }
@@ -400,7 +408,10 @@ impl Session {
     ) -> Result<Snapshot> {
         self.expire();
         let Self::Connected {
-            token, properties, ..
+            token,
+            properties,
+            pending,
+            ..
         } = self
         else {
             return Err(anyhow::Error::msg(StatusCode::UNAUTHORIZED).context(EXPIRED));
@@ -413,7 +424,7 @@ impl Session {
             contains(&request.property, target),
             "Choose a Search Console property that covers the audit URL."
         );
-        let data = request.fetch(token, cancelled);
+        let data = request.fetch(token, pending, cancelled);
         if data
             .as_ref()
             .is_err_and(|e| e.downcast_ref::<StatusCode>() == Some(&StatusCode::UNAUTHORIZED))
@@ -458,7 +469,10 @@ impl Session {
             _ => {}
         }
         let Self::Connected {
-            token, properties, ..
+            token,
+            properties,
+            pending,
+            ..
         } = self
         else {
             return Err(anyhow::Error::msg(StatusCode::UNAUTHORIZED).context(EXPIRED));
@@ -481,7 +495,7 @@ impl Session {
             }
             Action::Analytics(request) => {
                 ensure!(store.has_native_audit(audit)?, "Saved audit not found.");
-                request.fetch(token, cancelled).and_then(|data| {
+                request.fetch(token, pending, cancelled).and_then(|data| {
                     analytics(
                         store,
                         audit,
@@ -566,28 +580,31 @@ pub(super) fn contains(property: &str, page: &str) -> bool {
     })
 }
 
+// Keep only the interrupted request, scoped to this OAuth session. Offsets
+// count provider rows, including duplicates. Joins deduplicate afterwards.
+pub(crate) struct SearchProgress {
+    key: String,
+    completed: Value,
+    current: Vec<Value>,
+}
+
 fn fetch_pages(
+    rows: &mut Vec<Value>,
     cancelled: &dyn Fn() -> bool,
     mut fetch: impl FnMut(usize) -> Result<Value>,
-) -> Result<Value> {
-    let mut rows = Vec::new();
-    let check = || -> Result<()> {
+) -> Result<()> {
+    while rows.len() < LIMIT {
         ensure!(
             !cancelled(),
             "Search Analytics cancelled. No partial data saved."
         );
-        Ok(())
-    };
-    check()?;
-    while rows.len() < LIMIT {
         let mut reply = fetch(rows.len()).map_err(|error| {
             let message = format!(
-                "Search Analytics interrupted after {} rows. No partial data saved. {error}",
+                "Search Analytics interrupted after {} rows. No partial data saved. {error} Retry with the same settings to resume.",
                 rows.len()
             );
             error.context(message)
         })?;
-        check()?;
         let object = reply.as_object_mut().context(INVALID)?;
         let Some(page) = object.remove("rows") else {
             break;
@@ -602,14 +619,35 @@ fn fetch_pages(
             break;
         }
     }
-    let mut response = json!({});
-    response["rows"] = Value::Array(rows);
-    Ok(response)
+    Ok(())
 }
 
 // Keep page totals independent of Google's more selective query breakdown.
 impl Analytics {
-    fn fetch(&self, token: &str, cancelled: &dyn Fn() -> bool) -> Result<Value> {
+    fn fetch(
+        &self,
+        token: &str,
+        pending: &mut Option<Box<SearchProgress>>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Value> {
+        self.collect(pending, cancelled, |start, end, dimensions, offset| {
+            send(analytics_request(
+                token,
+                &self.property,
+                start,
+                end,
+                offset,
+                dimensions,
+            )?)
+        })
+    }
+
+    fn collect(
+        &self,
+        pending: &mut Option<Box<SearchProgress>>,
+        cancelled: &dyn Fn() -> bool,
+        mut fetch: impl FnMut(&str, &str, &[&str], usize) -> Result<Value>,
+    ) -> Result<Value> {
         ensure!(
             self.include_queries || (!self.include_devices && self.compare.is_none()),
             "Enable query analysis first."
@@ -621,34 +659,60 @@ impl Analytics {
                 "Choose an earlier, non-overlapping comparison period."
             );
         }
-        let rows = |start: &str, end: &str, dimensions: &[&str]| -> Result<Value> {
-            Ok(fetch_pages(cancelled, |offset| {
-                send(analytics_request(
-                    token,
-                    &self.property,
-                    start,
-                    end,
-                    offset,
-                    dimensions,
-                )?)
-            })?["rows"]
-                .take())
+        let mut remaining = self.request_limit.unwrap_or(120);
+        ensure!(
+            (1..=120).contains(&remaining),
+            "Choose 1–120 Search Analytics requests."
+        );
+        let key = serde_json::to_string(self)?;
+        if pending.as_ref().is_none_or(|p| p.key != key) {
+            *pending = Some(Box::new(SearchProgress {
+                key,
+                completed: json!({}),
+                current: Vec::new(),
+            }));
+        }
+        let progress = pending.as_mut().context(INVALID)?;
+        let mut read = |name: &str, start: &str, end: &str, dimensions: &[&str]| -> Result<()> {
+            if progress.completed.get(name).is_some() {
+                return Ok(());
+            }
+            fetch_pages(&mut progress.current, cancelled, |offset| {
+                ensure!(remaining > 0, "Request limit reached.");
+                remaining -= 1;
+                fetch(start, end, dimensions, offset)
+            })?;
+            progress.completed[name] = Value::Array(std::mem::take(&mut progress.current));
+            ensure!(
+                !cancelled(),
+                "Search Analytics cancelled. No partial data saved."
+            );
+            Ok(())
         };
-        let current = |dimensions: &[&str]| rows(&self.start, &self.end, dimensions);
-        let mut data = json!({});
-        data["rows"] = current(&["page"])?;
+        read("rows", &self.start, &self.end, &["page"])?;
         if self.include_queries {
-            data["queryRows"] = current(&["query", "page"])?;
+            read("queryRows", &self.start, &self.end, &["query", "page"])?;
             if self.include_devices {
-                data["deviceRows"] = current(&["query", "page", "device"])?;
+                read(
+                    "deviceRows",
+                    &self.start,
+                    &self.end,
+                    &["query", "page", "device"],
+                )?;
             }
             if let Some(previous) = &self.compare {
-                data["period"] = json!(previous);
-                data["totals"] = current(&["query"])?;
-                data["previousTotals"] = rows(&previous.start, &previous.end, &["query"])?;
-                data["previousRows"] = rows(&previous.start, &previous.end, &["query", "page"])?;
+                read("totals", &self.start, &self.end, &["query"])?;
+                read("previousTotals", &previous.start, &previous.end, &["query"])?;
+                read(
+                    "previousRows",
+                    &previous.start,
+                    &previous.end,
+                    &["query", "page"],
+                )?;
+                progress.completed["period"] = json!(previous);
             }
         }
+        let data = pending.take().context(INVALID)?.completed;
         Ok(data)
     }
 }
@@ -720,7 +784,7 @@ pub(super) fn pages_csv(input: &str) -> Result<Batch> {
 
     let mut rows = Vec::new();
     for (index, record) in reader.records().enumerate() {
-        ensure!(index < LIMIT, "Use at most 10,000 pages.");
+        ensure!(index < CSV_LIMIT, "Use at most 10,000 pages.");
         let row = index + 2;
         let record = record
             .ok()
@@ -1280,6 +1344,51 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn large_analytics_resumes_at_raw_offsets_across_budgets_and_quota() -> Result<()> {
+        let mut request = test_request("sc-domain:example.test");
+        request.request_limit = Some(6);
+        request.include_queries = true;
+        let mut pending = None;
+        let mut calls = Vec::new();
+        let mut fetch = |_: &str, _: &str, dimensions: &[&str], offset| {
+            calls.push((dimensions.len(), offset));
+            if calls.len() == 9 {
+                anyhow::bail!("Quota reached");
+            }
+            Ok(if dimensions.len() == 2 {
+                json!({})
+            } else {
+                json!({"rows":vec![json!({"keys":["https://example.test/"]}); if offset == 11000 { 1 } else { PAGE_SIZE }]})
+            })
+        };
+        for reason in ["limit reached", "Quota reached"] {
+            assert!(
+                request
+                    .collect(&mut pending, &|| false, &mut fetch)
+                    .unwrap_err()
+                    .to_string()
+                    .contains(reason)
+            );
+        }
+        request.request_limit = Some(10);
+        let result = request.collect(&mut pending, &|| false, &mut fetch)?;
+        assert_eq!(result["rows"].as_array().unwrap().len(), 11001);
+        assert!(pending.is_none());
+        assert_eq!(
+            calls[8..],
+            [
+                (1, 8000),
+                (1, 8000),
+                (1, 9000),
+                (1, 10000),
+                (1, 11000),
+                (2, 0)
+            ]
+        );
+        Ok(())
+    }
+
     fn test_request(property: &str) -> Analytics {
         serde_json::from_value(json!({"property":property,"start":"2026-01-01","end":"2026-01-31"}))
             .unwrap()
@@ -1292,6 +1401,7 @@ mod tests {
             token: "private".into(),
             expires: Instant::now() + Duration::from_secs(60),
             properties: vec![property.into()],
+            pending: None,
         };
         let mut request = |url, site| {
             session
@@ -1528,7 +1638,7 @@ mod tests {
         request.compare.as_mut().unwrap().end = request.start.clone();
         assert!(
             request
-                .fetch("token", &|| false)
+                .fetch("token", &mut None, &|| false)
                 .unwrap_err()
                 .to_string()
                 .contains("non-overlapping")
@@ -1580,7 +1690,7 @@ mod tests {
         let row = json!({"keys":["https://example.test/a"],"clicks":2,"impressions":5,"ctr":0.4,"position":1});
         let full = json!({"rows":vec![row; PAGE_SIZE]});
         let interrupted = std::cell::Cell::new(false);
-        let aborted = fetch_pages(&|| interrupted.get(), |offset| {
+        let aborted = fetch_pages(&mut Vec::new(), &|| interrupted.get(), |offset| {
             assert_eq!(offset, 0);
             interrupted.set(true);
             Ok(full.clone())
@@ -1588,7 +1698,8 @@ mod tests {
         .unwrap_err();
         assert!(aborted.to_string().contains("cancelled"));
         let mut offsets = Vec::new();
-        let data = fetch_pages(&|| false, |offset| {
+        let mut rows = Vec::new();
+        fetch_pages(&mut rows, &|| false, |offset| {
             offsets.push(offset);
             Ok(if offset == 2 * PAGE_SIZE {
                 json!({})
@@ -1596,6 +1707,7 @@ mod tests {
                 full.clone()
             })
         })?;
+        let data = json!({"rows":rows});
         assert_eq!(offsets, [0, PAGE_SIZE, 2 * PAGE_SIZE]);
         analytics(
             &store,
@@ -1610,7 +1722,7 @@ mod tests {
         assert_eq!(view.counts["duplicate"], 2 * PAGE_SIZE - 1);
         assert_eq!(view.rows[0][6], "2");
         for status in [StatusCode::TOO_MANY_REQUESTS, StatusCode::REQUEST_TIMEOUT] {
-            let error = fetch_pages(&|| false, |offset| {
+            let error = fetch_pages(&mut Vec::new(), &|| false, |offset| {
                 if offset == 0 {
                     Ok(full.clone())
                 } else {
@@ -1703,8 +1815,8 @@ mod tests {
             assert!(error.to_string().contains("row 3"));
             assert!(!error.to_string().contains("secret"));
         }
-        assert!(pages_csv(&format!("{header}{}", row.repeat(LIMIT))).is_ok());
-        assert!(pages_csv(&format!("{header}{}", row.repeat(LIMIT + 1))).is_err());
+        assert!(pages_csv(&format!("{header}{}", row.repeat(CSV_LIMIT))).is_ok());
+        assert!(pages_csv(&format!("{header}{}", row.repeat(CSV_LIMIT + 1))).is_err());
     }
 
     #[test]
