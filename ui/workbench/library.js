@@ -157,7 +157,7 @@ function siteMenu(domain, active, origin) {
   const link = document.getElementById('project-link');
   link.href = links[0][2];
   link.textContent = domain;
-  const nav = el('nav', { class: 'context-nav site-nav', 'aria-label': 'Site sections', 'data-heading': t('Site') },
+  const nav = el('nav', { class: 'context-nav site-nav', 'aria-label': t('Site sections'), 'data-heading': t('Site') },
     links.map(([name, symbol, href]) => localLink(href, [icon(symbol, 17), name], '',
       { title: name, 'aria-current': active === name ? 'page' : null })));
   document.getElementById('section-nav').replaceChildren(nav);

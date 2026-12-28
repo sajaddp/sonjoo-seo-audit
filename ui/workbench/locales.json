@@ -9,6 +9,7 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "Site sections": {"fa": "بخش‌های سایت", "ar": "أقسام الموقع", "zh-CN": "网站分区", "ru": "Разделы сайта", "tr": "Site bölümleri"},
     "Map zoom controls": {"fa": "کنترل‌های بزرگ‌نمایی نقشه", "ar": "عناصر التحكم في تكبير الخريطة", "zh-CN": "地图缩放控件", "ru": "Изменение масштаба карты", "tr": "Harita yakınlaştırma kontrolleri"},
     "Site architecture map": {"fa": "نقشهٔ ساختار سایت", "ar": "خريطة بنية الموقع", "zh-CN": "网站结构图", "ru": "Карта структуры сайта", "tr": "Site mimarisi haritası"},
     "Link legend": {"fa": "راهنمای پیوندها", "ar": "مفتاح الروابط", "zh-CN": "链接图例", "ru": "Условные обозначения ссылок", "tr": "Bağlantı göstergeleri"},
