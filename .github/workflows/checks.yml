@@ -187,6 +187,15 @@ jobs:
           npm ci
           npx playwright install --with-deps --no-shell chromium
           node --input-type=module -e 'import { chromium } from "playwright"; console.log("CHROMIUM_PATH=" + chromium.executablePath())' >> "$GITHUB_ENV"
+      - name: Verify the embedded Audit Studio assets
+        if: matrix.group == 'dashboard'
+        working-directory: ui/studio
+        run: |
+          npm ci
+          npm run check
+          npm run build
+          git diff --exit-code -- dist
+          test -z "$(git ls-files --others --exclude-standard dist)"
       - name: Exercise browser transport and log integrations
         if: matrix.group == 'dashboard'
         env:

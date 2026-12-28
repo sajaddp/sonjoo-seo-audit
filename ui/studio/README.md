@@ -15,3 +15,7 @@ The Rust server owns the local session, report data and URLs. Audit Studio owns 
 | /settings, /donate, /license | Appearance, languages, providers, integrations, database, support, legal | dashboard |
 
 Language names, text and direction live in `../workbench/locales.json`. English keys are the fallback. Preserve literal user data and isolate URLs from translated copy. External processing requires explicit consent.
+
+## Build
+
+Use Node 24, run `npm ci`, then `npm run check && npm run build` here after editing UI sources. Commit `dist/` alongside its source. Vite generates a closed list of assets for Rust to embed. Cargo builds, release packages and installed applications require no Node runtime. Never edit generated files by hand.

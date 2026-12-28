@@ -12,3 +12,4 @@ __pycache__/
 
 /tests/browser/node_modules/
 .DS_Store
+/ui/studio/node_modules/

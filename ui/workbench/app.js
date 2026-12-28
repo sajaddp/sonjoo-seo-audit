@@ -1,3 +1,4 @@
+import "../studio/src/studio.css";
 import { translated, t } from './locale.js';
 import { api, el, getInfo, icon, pageHeader, siteMark } from './core.js';
 import { subscribeRun } from './live.js';

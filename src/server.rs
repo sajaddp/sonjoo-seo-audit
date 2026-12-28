@@ -3056,13 +3056,6 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
             include_bytes!("../docs/site/public/donations/solana.svg"),
             "image/svg+xml",
         ),
-        "/workbench/base.css" => (include_bytes!("../ui/workbench/base.css"), CSS),
-        "/workbench/home.css" => (include_bytes!("../ui/workbench/home.css"), CSS),
-        "/workbench/run.css" => (include_bytes!("../ui/workbench/run.css"), CSS),
-        "/workbench/library.css" => (include_bytes!("../ui/workbench/library.css"), CSS),
-        "/workbench/report.css" => (include_bytes!("../ui/workbench/report.css"), CSS),
-        "/workbench/investigate.css" => (include_bytes!("../ui/workbench/investigate.css"), CSS),
-        "/workbench/architecture.css" => (include_bytes!("../ui/workbench/architecture.css"), CSS),
         "/workbench/locale.js" => (include_bytes!("../ui/workbench/locale.js"), JS),
         "/workbench/stopwords.json" => (
             include_bytes!("rules/group2/stopwords.json"),
@@ -3073,47 +3066,6 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
             "application/json; charset=utf-8",
         ),
         "/workbench/appearance.js" => (include_bytes!("../ui/workbench/appearance.js"), JS),
-        "/workbench/app.js" => (include_bytes!("../ui/workbench/app.js"), JS),
-        "/workbench/core.js" => (include_bytes!("../ui/workbench/core.js"), JS),
-        "/workbench/sheets.js" => (include_bytes!("../ui/workbench/sheets.js"), JS),
-        "/workbench/logs.js" => (include_bytes!("../ui/workbench/logs.js"), JS),
-        "/workbench/home.js" => (include_bytes!("../ui/workbench/home.js"), JS),
-        "/workbench/live.js" => (include_bytes!("../ui/workbench/live.js"), JS),
-        "/workbench/run.js" => (include_bytes!("../ui/workbench/run.js"), JS),
-        "/workbench/replay.js" => (include_bytes!("../ui/workbench/replay.js"), JS),
-        "/workbench/library.js" => (include_bytes!("../ui/workbench/library.js"), JS),
-        "/workbench/profiles.js" => (include_bytes!("../ui/workbench/profiles.js"), JS),
-        "/workbench/extraction-profile.js" => {
-            (include_bytes!("../ui/workbench/extraction-profile.js"), JS)
-        }
-        "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
-        "/workbench/search-console.js" => (include_bytes!("../ui/workbench/search-console.js"), JS),
-        "/workbench/search-insights.js" => {
-            (include_bytes!("../ui/workbench/search-insights.js"), JS)
-        }
-        "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
-        "/workbench/social.js" => (include_bytes!("../ui/workbench/social.js"), JS),
-        "/workbench/planning.js" => (include_bytes!("../ui/workbench/planning.js"), JS),
-        "/workbench/tools.js" => (include_bytes!("../ui/workbench/tools.js"), JS),
-        "/workbench/performance.js" => (include_bytes!("../ui/workbench/performance.js"), JS),
-        "/workbench/redirects.js" => (include_bytes!("../ui/workbench/redirects.js"), JS),
-        "/workbench/enrichment.js" => (include_bytes!("../ui/workbench/enrichment.js"), JS),
-        "/workbench/history-metrics.js" => {
-            (include_bytes!("../ui/workbench/history-metrics.js"), JS)
-        }
-        "/workbench/distributions.js" => (include_bytes!("../ui/workbench/distributions.js"), JS),
-        "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
-        "/workbench/architecture-graph.js" => {
-            (include_bytes!("../ui/workbench/architecture-graph.js"), JS)
-        }
-        "/workbench/prompts.js" => (include_bytes!("../ui/workbench/prompts.js"), JS),
-        "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
-        "/workbench/extraction-results.js" => {
-            (include_bytes!("../ui/workbench/extraction-results.js"), JS)
-        }
-        "/workbench/url-detail.js" => (include_bytes!("../ui/workbench/url-detail.js"), JS),
-        "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
-        "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
         "/workbench/export-font.css" => (crate::reports::EXPORT_FONT_CSS.as_bytes(), CSS),
         "/vazirmatn.woff2" => (include_bytes!("../ui/fonts/vazirmatn.woff2"), "font/woff2"),
         "/workbench/sonjoo-whiteboard.png" => (
@@ -3121,7 +3073,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
             "image/png",
         ),
         "/images/sonjoo-mark.png" => (include_bytes!("../ui/images/sonjoo-mark.png"), "image/png"),
-        _ => return None,
+        _ => include!("../ui/studio/dist/assets.rs"),
     })
 }
 

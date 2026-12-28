@@ -1,0 +1,10 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "../../workbench/base.css";
+@import "../../workbench/home.css";
+@import "../../workbench/run.css";
+@import "../../workbench/library.css";
+@import "../../workbench/report.css";
+@import "../../workbench/investigate.css";
+@import "../../workbench/architecture.css";
+@source "./**/*.svelte";
