@@ -223,6 +223,49 @@ mod tests {
     }
 
     #[test]
+    fn indexed_filters_keep_scope_counts_and_sorted_pages() -> Result<()> {
+        let source = saved_inventory(&[
+            json!({"url":"https://example.test/a/x","status":200.0,"title":"Z","depth":1,"inlinkCount":2,"contentType":"text/HTML","canonical":"https://example.test/É","canonicalState":"self","metaDescription":" ","indexability":"indexable","sources":["entry"]}),
+            json!({"url":"https://example.test/a/y","status":404,"title":" ","h1":"Y","depth":2,"orphanCandidate":true}),
+            json!({"url":"https://example.test/a/z","title":"A","indexability":"robots-blocked"}),
+            json!({"url":"https://example.test/b?q=/a/","title":"B","status":200,"sources":["link"]}),
+        ])?;
+        for (key, value) in [
+            ("path", "/a/"),
+            ("path", "%' OR 1=1 --"),
+            ("status", "200"),
+            ("status", "0200"),
+            ("measurement", "unmeasured"),
+            ("measurement", "robots-blocked"),
+            ("indexability", "indexable"),
+            ("orphans", "true"),
+            ("maxDepth", "1"),
+            ("minInlinks", "2"),
+            ("contentType", "HTML"),
+            ("canonical", "é"),
+            ("canonicalState", "self"),
+            ("titleState", "missing"),
+            ("titleState", "unmeasured"),
+            ("h1State", "present"),
+            ("descriptionState", "missing"),
+            ("source", "link"),
+            ("urlRegex", "/a/[xy]$"),
+        ] {
+            check_windows(&source, &[(key, value)], 1)?;
+            check_windows(
+                &source,
+                &[(key, value), ("sort", "title"), ("order", "desc")],
+                2,
+            )?;
+        }
+        check_windows(
+            &source,
+            &[("path", "/a/"), ("status", "200"), ("maxDepth", "1")],
+            1,
+        )
+    }
+
+    #[test]
     fn graph_projection_matches_staged_rows_and_rolls_back_on_edge_error() -> Result<()> {
         let root = "https://example.test/";
         let next = "https://example.test/next";

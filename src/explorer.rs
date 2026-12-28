@@ -1520,6 +1520,65 @@ impl<'a> InventoryQuery<'a> {
             })
     }
 
+    // Predicates refer only to stored keys. Rules needing the original JSON use matches().
+    fn indexed_filters(&self) -> Option<(String, Vec<rusqlite::types::Value>)> {
+        if self.content.is_some()
+            || self.url_regex.is_some()
+            || self.extraction.is_some()
+            || self.source.is_some()
+            || self.status_class.is_some()
+            || self.search.is_some()
+        {
+            return None;
+        }
+        let mut sql = String::new();
+        let mut args = Vec::new();
+        let mut add = |predicate: &str, value| {
+            sql.push_str(" AND ");
+            sql.push_str(predicate);
+            args.push(value);
+        };
+        for (predicate, value) in [
+            ("instr(path, ?)", self.path),
+            ("instr(canonical, ?)", self.canonical.as_deref()),
+            ("instr(contentType, ?)", self.content_type.as_deref()),
+            ("canonicalState = ?", self.canonical_state),
+            ("indexability = ?", self.indexability),
+            ("titleState = ?", self.text_states[0].1),
+            ("descriptionState = ?", self.text_states[1].1),
+            ("h1State = ?", self.text_states[2].1),
+        ] {
+            if let Some(value) = value {
+                add(predicate, SortKey::Text(value.to_owned()).sqlite());
+            }
+        }
+        if let Some(state) = self.measurement {
+            let (predicate, value) = if state == "unmeasured" {
+                ("measurement <> ?", "measured")
+            } else {
+                ("measurement = ?", state)
+            };
+            add(predicate, SortKey::Text(value.to_owned()).sqlite());
+        }
+        if let Some(status) = self.status {
+            let code = status.parse::<u16>().ok()?;
+            if !(100..600).contains(&code) || code.to_string() != status {
+                return None;
+            }
+            add("status = ?", SortKey::Number(code.into()).sqlite());
+        }
+        if self.orphans {
+            add("orphanCandidate = ?", SortKey::Bool(true).sqlite());
+        }
+        if let Some(max) = self.max_depth {
+            add("depth <= ?", SortKey::Number(max as f64).sqlite());
+        }
+        if let Some(min) = self.min_inlinks {
+            add("inlinkCount >= ?", SortKey::Number(min as f64).sqlite());
+        }
+        Some((sql, args))
+    }
+
     /// Order narrow keys first, then read the full evidence for the requested window only.
     pub(crate) fn window(
         &self,
@@ -1531,21 +1590,24 @@ impl<'a> InventoryQuery<'a> {
     ) -> Result<Option<Value>> {
         use rusqlite::OptionalExtension;
         let stats = match &source.rows {
-            SourceRows::Indexed { db, id, counts }
-                if self.content.is_none() && !self.has_filters() =>
-            {
-                db.query_row(
+            SourceRows::Indexed { db, id, counts } => db
+                .query_row(
                     "SELECT inventory FROM native_dashboard
                      WHERE audit_id=?1 AND version=?2 AND inventory IS NOT NULL",
                     rusqlite::params![id, INVENTORY_VERSION],
                     |row| row.get::<_, String>(0),
                 )
                 .optional()?
-                .map(|stats| (db, id, counts.0, stats))
-            }
+                .map(|stats| (db, id, counts.0, stats)),
             _ => None,
         };
-        if let Some((db, id, count, stats)) = stats {
+        if let Some((db, id, count, stats)) = stats
+            && let Some((filter, args)) = self.indexed_filters()
+        {
+            use rusqlite::{params_from_iter, types::Value as Sql};
+            let mut result: Value = serde_json::from_str(&stats)?;
+            let mut params = vec![Sql::Text(id.clone())];
+            params.extend(args);
             let n = db.query_row(
                 "SELECT count(*) FROM native_crawl_rows WHERE audit_id=?1",
                 [id],
@@ -1561,7 +1623,8 @@ impl<'a> InventoryQuery<'a> {
             } else {
                 "ASC"
             };
-            let sql = if field == "url" {
+            let mut total = count;
+            let sql = if field == "url" && filter.is_empty() {
                 format!(
                     "SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url {direction} LIMIT ?2 OFFSET ?3"
                 )
@@ -1572,15 +1635,29 @@ impl<'a> InventoryQuery<'a> {
                     |r| r.get::<_, usize>(0),
                 )?;
                 anyhow::ensure!(indexed == count, "Incomplete inventory keys");
+                if !filter.is_empty() {
+                    let (matches, measured) = db.query_row(
+                        &format!(
+                            "SELECT count(*), count(*) FILTER (WHERE measurement='measured')
+                                  FROM native_inventory WHERE audit_id=?1{filter}"
+                        ),
+                        params_from_iter(&params),
+                        |r| Ok((r.get::<_, usize>(0)?, r.get::<_, usize>(1)?)),
+                    )?;
+                    total = matches;
+                    result["measured"] = json!(measured);
+                }
                 format!(
                     "SELECT (SELECT data FROM native_crawl_rows WHERE audit_id=?1 AND url=page.url)
-                         FROM (SELECT url,{field} AS k FROM native_inventory WHERE audit_id=?1
-                               ORDER BY k {direction} NULLS LAST,url LIMIT ?2 OFFSET ?3) AS page
+                         FROM (SELECT url,{field} AS k FROM native_inventory WHERE audit_id=?1{filter}
+                               ORDER BY k {direction} NULLS LAST,url LIMIT ? OFFSET ?) AS page
                          ORDER BY k {direction} NULLS LAST,url"
                 )
             };
             let mut query = db.prepare(&sql)?;
-            let mut cursor = query.query(rusqlite::params![id, limit, offset])?;
+            params.push(Sql::Integer(limit.try_into()?));
+            params.push(Sql::Integer(offset.try_into()?));
+            let mut cursor = query.query(params_from_iter(&params))?;
             let mut lease = source.budget().acquire("inventory reader", 0)?;
             let mut selected = Vec::new();
             while let Some(row) = cursor.next()? {
@@ -1591,14 +1668,13 @@ impl<'a> InventoryQuery<'a> {
                 selected.push(item);
             }
             anyhow::ensure!(
-                selected.len() == limit.min(n.saturating_sub(offset)),
+                selected.len() == limit.min(total.saturating_sub(offset)),
                 "Incomplete inventory window"
             );
-            let mut result: Value = serde_json::from_str(&stats)?;
             for key in ["scope", "coverage", "invalidRows"] {
                 result[key] = source.header[key].clone();
             }
-            result["total"] = json!(n);
+            result["total"] = json!(total);
             result["population"] = json!(n);
             result["rows"] = Value::Array(selected);
             return Ok(Some(result));
