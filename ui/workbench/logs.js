@@ -1,4 +1,4 @@
-import { t } from './locale.js';
+import { isolateLtr, t } from './locale.js';
 import { exportButton, sheetDialog } from './sheets.js';
 import { api, confirmDeletion, el, icon, pageHeader } from './core.js';
 
@@ -35,7 +35,7 @@ const nameHint = t('Use 1–64 lowercase letters, digits, hyphens or underscores
 export function renderLogs(main) {
   const field = (title, control) => el('label', { class: 'field' },
     el('span', { class: 'label', ...(title !== 'Observed at (UTC)' && title.includes('UTC') && control.type === 'datetime-local' ? { 'data-zone-label': title } : {}) }, title), control);
-  const project = el('input', { required: true, maxlength: 64, pattern: '[a-z0-9_\\-]+', placeholder: 'example-site' });
+  const project = el('input', { dir: 'ltr', required: true, maxlength: 64, pattern: '[a-z0-9_\\-]+', placeholder: 'example-site' });
   const names = new Set();
   const picker = el('select', {}, el('option', { value: '' }, t('New project')));
   const savedProjects = field(t('Saved projects'), picker);
@@ -43,7 +43,7 @@ export function renderLogs(main) {
   const newProject = field(t('Project'), project);
   const hint = el('small', { class: 'muted', id: 'project-hint' }, nameHint);
   project.setAttribute('aria-describedby', hint.id);
-  const files = el('textarea', { required: true, rows: 3, placeholder: 'access.log.1.gz\naccess.log', spellcheck: false });
+  const files = el('textarea', { dir: 'ltr', required: true, rows: 3, placeholder: 'access.log.1.gz\naccess.log', spellcheck: false });
   const options = [
     ['host', 'Fallback host', ''], ['fields', 'Field mapping', 'auto'], ['stream', 'Stream', 'default'],
     ['trustedProxies', 'Trusted proxy CIDRs (comma-separated)', ''],
@@ -52,13 +52,13 @@ export function renderLogs(main) {
     ['maxEvents', 'Project event limit', 1000000], ['storageMib', 'Database limit (MiB)', 1024],
     ['inputMib', 'Decoded input limit (MiB)', 1024], ['cacheMib', 'SQLite cache (MiB)', 4],
     ['seconds', 'Time limit (seconds)', 3600],
-  ].map(([name, label, value]) => field(label, el('input', { name, value,
+  ].map(([name, label, value]) => field(t(label), el('input', { name, value, dir: 'ltr',
     ...(typeof value === 'number' ? { type: 'number', min: 1, required: true } : {}) })));
   const format = el('select', { name: 'format' }, ...['auto', 'common', 'w3c', 'elb', 'haproxy', 'json', 'csv', 'tsv'].map(value => el('option', { value }, value)));
   const header = el('input', { type: 'checkbox', name: 'header' });
   const start = el('button', { type: 'submit', class: 'button primary' }, t('Import logs'));
   const sample = el('button', { type: 'button', onclick: () => {
-    if ((dirty || evidence.hasDraft() || project.value) && !window.confirm('Replace these entries with a new sample project?')) return;
+    if ((dirty || evidence.hasDraft() || project.value) && !window.confirm(t('Replace these entries with a new sample project?'))) return;
     resetProject('');
     let name = 'sample-logs';
     for (let i = 2; names.has(name); i++) name = 'sample-logs-' + i;
@@ -69,7 +69,7 @@ export function renderLogs(main) {
   const stop = el('button', { type: 'button', class: 'button', hidden: true, onclick: () => {
     cancelling = true;
     stop.disabled = true;
-  } }, 'Cancel import');
+  } }, t('Cancel import'));
   const remove = el('button', { type: 'button', class: 'button danger', onclick: () => {
     if (project.reportValidity()) confirmDeletion(`Delete log project ${project.value}?`,
       'This removes the imported events and project settings. Source logs and exported backups remain on disk.',
@@ -80,15 +80,15 @@ export function renderLogs(main) {
     event.preventDefault();
     run('import');
   } }, el('h2', {}, t('Access logs')),
-  el('p', { class: 'muted' }, t('Place files, ZIPs or folders in '), el('code', {}, '~/.sonjoo/log-input'), t(' or the log-input folder of your custom Sonjoo home. Enter one name per line, oldest first.')),
+  el('p', { class: 'muted' }, t('Place files, ZIPs or folders in '), el('code', { dir: 'ltr' }, '~/.sonjoo/log-input'), t(' or the log-input folder of your custom Sonjoo home. Enter one name per line, oldest first.')),
   field(t('Access log filenames'), files),
   el('details', {}, el('summary', {}, t('Log format and resource limits')),
-    el('p', { class: 'muted' }, 'If your log omits the site name, enter its domain in Fallback host, for example shop.example.'),
-    el('div', { class: 'log-options' }, field('Access log format', format), options.slice(0, 4), field('HAProxy UTC offset', el('input', { name: 'timezone', value: '+00:00' }))),
-    el('label', {}, header, ' Skip header with manual CSV or TSV mapping'),
-    el('h3', {}, 'Filter incoming requests'), el('div', { class: 'log-options' }, options.slice(4, 8)),
-    el('h3', {}, 'Resource limits'), el('div', { class: 'log-options' }, options.slice(8))),
-  el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => form.reportValidity() && run('preview') }, t('Preview files')), start));
+    el('p', { class: 'muted' }, t('If your log omits the site name, enter its domain in Fallback host, for example shop.example.')),
+    el('div', { class: 'log-options' }, field(t('Access log format'), format), options.slice(0, 4), field(t('HAProxy UTC offset'), el('input', { name: 'timezone', dir: 'ltr', value: '+00:00' }))),
+    el('label', {}, header, t(' Skip header with manual CSV or TSV mapping')),
+    el('h3', {}, t('Filter incoming requests')), el('div', { class: 'log-options' }, options.slice(4, 8)),
+    el('h3', {}, t('Resource limits')), el('div', { class: 'log-options' }, options.slice(8))),
+  el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => form.reportValidity() && run('preview') }, t('Preview files')), start, sample));
   const optionsByPage = {
     Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['variant', 'most', 'frequency'],
     'Response Codes': ['status', 'most', 'responses'], 'Crawl Budget': ['url', 'most', 'budget'],
@@ -107,7 +107,7 @@ export function renderLogs(main) {
   const views = [...Object.keys(optionsByPage), 'Coverage', 'Data Import'];
   const symbols = ['summary', 'search', 'scope-list', 'code', 'scope-crawl', 'clock', 'activity', 'compare', 'download'];
   const panels = el('nav', { class: 'context-nav log-tabs', 'data-heading': t('Log analysis'), 'aria-label': t('Log analysis') },
-    views.map((label, index) => el('button', { type: 'button', title: t(label), onclick: () => {
+    views.map((label, index) => el('button', { type: 'button', value: label, title: t(label), onclick: () => {
       show(label);
       workspace.querySelector('form:not([hidden]) h2').focus();
     } }, icon(symbols[index], 17), el('span', {}, t(label)))));
@@ -120,49 +120,50 @@ export function renderLogs(main) {
   const management = el('details', { class: 'log-manage' }, el('summary', {}, t('Manage project')),
     el('div', { class: 'row' }, field('Project time zone (IANA)', zone),
       el('button', { type: 'button', onclick: savePreferences }, 'Save time zone'), remove));
-  const archive = el('input', { placeholder: 'shop.sonjoo', maxlength: 255, required: true });
-  const destination = el('input', { placeholder: 'shop-copy', maxlength: 64, required: true, pattern: '[a-z0-9_\\-]+' });
+  const archive = el('input', { dir: 'ltr', placeholder: 'shop.sonjoo', maxlength: 255, required: true });
+  const destination = el('input', { dir: 'ltr', placeholder: 'shop-copy', maxlength: 64, required: true, pattern: '[a-z0-9_\\-]+' });
   const budget = el('input', { type: 'number', min: 1, max: 16384, value: 1024, required: true });
   const transferResult = el('div', { role: 'status' });
-  const backup = el('button', { type: 'button', onclick: () => transfer('backup') }, 'Create backup');
+  const backup = el('button', { type: 'button', onclick: () => transfer('backup') }, t('Create backup'));
   const controls = el('fieldset', { class: 'stack' },
-    el('legend', {}, 'Local project transfer'),
-    el('p', {}, 'Backups contain sensitive data including IP addresses, paths and filenames. They are not encrypted. Only transfer them securely between trusted devices.'),
-    el('p', { class: 'muted' }, 'Save to or restore from log-input in your Sonjoo home (normally ~/.sonjoo). Copy the .sonjoo file into that folder on the receiving device.'),
-    el('div', { class: 'log-options' }, field('Backup filename', archive), field('Size limit per file (MiB)', budget)),
-    el('div', { class: 'row' }, backup, field('Restore as new project', destination),
-      el('button', { type: 'button', onclick: () => transfer('restorePreview') }, 'Preview restore')));
-  const cancelTransfer = el('button', { type: 'button', hidden: true, onclick: () => { cancelTransfer.disabled = true; } }, 'Cancel transfer');
+    el('legend', {}, t('Local project transfer')),
+    el('p', {}, t('Backups contain sensitive data including IP addresses, paths and filenames. They are not encrypted. Only transfer them securely between trusted devices.')),
+    el('p', { class: 'muted' }, t('Save to or restore from log-input in your Sonjoo home (normally ~/.sonjoo). Copy the .sonjoo file into that folder on the receiving device.')),
+    el('div', { class: 'log-options' }, field(t('Backup filename'), archive), field(t('Size limit per file (MiB)'), budget)),
+    el('div', { class: 'row' }, backup, field(t('Restore as new project'), destination),
+      el('button', { type: 'button', onclick: () => transfer('restorePreview') }, t('Preview restore'))));
+  const cancelTransfer = el('button', { type: 'button', hidden: true, onclick: () => { cancelTransfer.disabled = true; } }, t('Cancel transfer'));
   const transfers = el('details', {}, el('summary', {}, t('Backup and restore')), controls, transferResult, cancelTransfer);
   controls.oninput = () => transferResult.replaceChildren();
   async function transfer(action, checksum) {
     const writing = action === 'backup';
     if (!archive.reportValidity() || !budget.reportValidity() || (!writing && !destination.reportValidity())) return;
-    if (writing && !window.confirm('Save an unencrypted backup of ' + picker.value + ' to log-input?')) return;
+    if (writing && !window.confirm(t('Save an unencrypted backup of {project} to log-input?', { project: isolateLtr(picker.value) }))) return;
     const target = writing ? picker.value : destination.value;
     const limit = Number(budget.value);
     let request = { action, project: target, files: [archive.value], checksum, confirm: true, options: { storageMib: limit, inputMib: limit } };
     controls.disabled = workspace.inert = panels.inert = management.inert = true;
     sample.disabled = picker.disabled = status.disabled = true;
-    transferResult.textContent = 'Checking project…';
+    transferResult.textContent = t('Checking project…');
     try {
       let result = await logRequest(request);
       while (result.state === 'running') {
         cancelTransfer.hidden = false;
-        transferResult.textContent = writing ? 'Creating backup…' : 'Restoring a new project…';
+        transferResult.textContent = t(writing ? 'Creating backup…' : 'Restoring a new project…');
         await new Promise(resolve => setTimeout(resolve, 400));
         result = await logRequest({ project: target, action: cancelTransfer.disabled ? 'cancel' : 'status' });
       }
       if (writing) {
-        transferResult.textContent = 'Saved ' + archive.value + ' in log-input · ' + result.size.toLocaleString() + ' bytes';
+        transferResult.textContent = t('Saved {file} in log-input · {size} bytes', { file: isolateLtr(archive.value), size: result.size.toLocaleString() });
       } else if (action === 'restorePreview') {
-        transferResult.replaceChildren(el('p', {}, 'Source ' + result.project + ' · Format v' + result.version + ' · ' +
-          result.size.toLocaleString() + ' bytes · ' + (result.conflict ? 'Name already in use. Choose another name.' : 'New project ' + target)));
-        if (!result.conflict) transferResult.append(el('button', { type: 'button', onclick: () => transfer('restore', result.checksum) }, 'Restore as new project'));
+        transferResult.replaceChildren(el('p', {},
+          t('Source {project} · Format v{version} · {size} bytes', { project: isolateLtr(result.project), version: result.version, size: result.size.toLocaleString() }),
+          ' · ', result.conflict ? t('Name already in use. Choose another name.') : t('New project {name}', { name: isolateLtr(target) })));
+        if (!result.conflict) transferResult.append(el('button', { type: 'button', onclick: () => transfer('restore', result.checksum) }, t('Restore as new project')));
       } else {
         addProject(target);
         savedProjects.hidden = false;
-        transferResult.textContent = 'Restored ' + target + '. Open it from Saved projects.';
+        transferResult.textContent = t('Restored {project}. Open it from Saved projects.', { project: isolateLtr(target) });
       }
     } catch (error) {
       transferResult.textContent = error.message;
@@ -176,14 +177,14 @@ export function renderLogs(main) {
     form, evidence.form, evidence.coverage, activity.form);
   for (const heading of workspace.querySelectorAll('h2')) heading.tabIndex = -1;
   const listError = el('p', { class: 'muted', role: 'status' });
-  main.replaceChildren(pageHeader({ title: t('Log analysis'), actions: [sample, status, stop] }),
+  main.replaceChildren(pageHeader({ title: t('Log analysis'), actions: [status, stop] }),
     el('section', { class: 'log-header' },
       el('div', { class: 'row log-project' }, savedProjects, newProject, timeLabel, hint),
       listError, el('div', { class: 'row log-tools' }, management, transfers), output), workspace);
   function show(label, load = true) {
     switcher.value = label;
     if (!panels.hidden) {
-      document.getElementById('topline-route').textContent = project.value + ' / ' + label;
+      document.getElementById('topline-route').textContent = project.value + ' / ' + t(label);
       if (load) {
         const state = { logProject: picker.value, logView: label };
         if (history.state?.logProject !== picker.value) history.replaceState(state, '');
@@ -191,7 +192,7 @@ export function renderLogs(main) {
       }
     }
     for (const button of panels.children) {
-      const selected = button.textContent === label;
+      const selected = button.value === label;
       button.setAttribute('aria-pressed', String(selected));
     }
     form.hidden = label !== 'Data Import';

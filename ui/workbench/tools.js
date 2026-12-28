@@ -76,7 +76,7 @@ export function renderTools(main, path) {
   ];
   const tool = tools.find(item => item.href === path);
   const title = t('SEO tools');
-  const directory = () => el('ul', { class: 'panel tool-directory' }, tools.map(item =>
+  const directory = () => el('ul', { class: 'tool-directory' }, tools.map(item =>
     el('li', {}, el('a', { href: item.href },
       icon(item.icon, 22), el('div', {}, el('h2', {}, item.title), el('p', {}, item.description)), icon('arrow', 18)))));
   main.replaceChildren(el('div', { class: 'seo-tools' },

@@ -303,7 +303,7 @@
 }
 
 /* Workspace settings and consent for the two separate Google permissions. */
-.workspace-settings { max-width: 68rem; }
+.route-content:has(> .workspace-settings) { max-width: 58rem; }
 .workspace-settings section {
   display: grid;
   grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
@@ -313,7 +313,7 @@
   padding-block: 24px;
 }
 .workspace-settings h2 + p { color: var(--muted); margin-block-start: 6px; max-width: 48ch; }
-.settings-appearance select { width: min(100%, 14rem); }
+.settings-appearance select { width: min(100%, 18rem); }
 .workspace-settings .stack, .google-connection, .google-connection .stack, .sheets-dialog .stack, .google-results, .google-performance {
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
@@ -407,6 +407,7 @@
 }
 
 /* Log projects combine records from any number of sites. Keep their scope visible above each query. */
+.route-content:has(.log-project .field:not([hidden]) input) { max-width: 54rem; }
 .log-header, .log-workspace { min-width: 0; overflow-wrap: anywhere; }
 .log-header { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding-block: 12px; border-block: 1px solid var(--line); }
 .log-project { flex: 1 1 300px; }
@@ -496,7 +497,8 @@
   .log-activity-form > h2 { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; }
 }
 @media (max-width: 740px) {
-  .log-header, .log-workspace { padding-block-start: 10px; }
+  .route-content:has(.log-project .field:not([hidden]) input) { max-width: 54rem; }
+.log-header, .log-workspace { padding-block-start: 10px; }
   .log-project .field { flex: 1 1 100%; }
   .log-project .field :is(input, select) { min-width: 0; }
   .log-header .row { gap: 4px 12px; }

@@ -1,5 +1,5 @@
 import { searchInsights } from './search-insights.js';
-import { t } from './locale.js';
+import { isolateLtr, language, translated, t } from './locale.js';
 import { api, el, formatDate, reportHref, safeAddress, startAudit, table, urlDetailHref } from './core.js';
 
 const field = (title, input) => el('div', { class: 'field' }, el('label', { class: 'label', for: input.id }, title), input);
@@ -322,21 +322,21 @@ export function renderSearchConsole(host, { performance, inspection, error }, co
     const clicks = total(6);
     const impressions = total(7);
     const measured = value => value != null && value !== '' && Number.isFinite(Number(value));
-    const count = value => measured(value) ? Number(value).toLocaleString() : '—';
-    const percent = value => Number(value).toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 });
+    const count = value => measured(value) ? Number(value).toLocaleString(language) : '—';
+    const percent = value => Number(value).toLocaleString(language, { style: 'percent', maximumFractionDigits: 2 });
     const overlap = performance.queries && queryOverlap(performance.queries, count, percent);
-    const metrics = [['Matched pages', matched.length], [t('Clicks'), matched.length ? clicks : null],
+    const metrics = [[t('Matched pages'), matched.length], [t('Clicks'), matched.length ? clicks : null],
       [t('Impressions'), matched.length ? impressions : null], ['CTR', impressions ? percent(clicks / impressions) : null]];
     const search = el('input', { type: 'search', placeholder: t('Filter by URL'), 'aria-label': t('Filter by URL') });
-    const match = el('select', { 'aria-label': 'Filter by page match' }, new Option('All pages', ''),
-      [['matched', 'In both'], ['unmatched', 'Search Console only'], ['missing', 'No Google match'], ['invalid', 'Invalid URL'], ['duplicate', 'Duplicate'], ['ambiguous', 'Ambiguous']]
-        .flatMap(([key, label]) => {
+    const matches = new Map([['matched', 'In both'], ['unmatched', 'Search Console only'], ['missing', 'No Google match'], ['invalid', 'Invalid URL'], ['duplicate', 'Duplicate'], ['ambiguous', 'Ambiguous']]);
+    const match = el('select', { 'aria-label': t('Filter by page match') }, new Option(t('All pages'), ''),
+      [...matches].flatMap(([key, label]) => {
           const count = rows.filter(row => row[0] === key).length;
-          return count ? [new Option(label + ' (' + count.toLocaleString() + ')', key)] : [];
+          return count ? [new Option(t(label) + ' (' + count.toLocaleString(language) + ')', key)] : [];
         }));
-    const order = el('select', { 'aria-label': 'Sort pages by' }, new Option('Report order', ''),
-      new Option('Most impressions', '7'), new Option('Most clicks', '6'), new Option('Lowest CTR', '8'),
-      new Option('Best position', '9'));
+    const order = el('select', { 'aria-label': t('Sort pages by') }, new Option(t('Report order'), ''),
+      new Option(t('Most impressions'), '7'), new Option(t('Most clicks'), '6'), new Option(t('Lowest CTR'), '8'),
+      new Option(t('Best position'), '9'));
     const list = el('div', { class: 'stack google-performance' });
     const saved = history.state?.searchConsole;
     if (saved) {
@@ -351,7 +351,7 @@ export function renderSearchConsole(host, { performance, inspection, error }, co
       }
     }
     window.addEventListener('hashchange', remember);
-    const labels = [t('Page'), 'Match', t('Clicks'), t('Impressions'), 'CTR', t('Avg. position')];
+    const labels = [t('Page'), t('Match'), t('Clicks'), t('Impressions'), 'CTR', t('Avg. position')];
     let starting = false;
     function pageCell(status, url, page, httpStatus) {
       const target = url || page;
@@ -379,12 +379,18 @@ export function renderSearchConsole(host, { performance, inspection, error }, co
           audit.textContent = t('Audit URL');
         }
       });
-      audit.setAttribute('aria-label', t('Audit URL ') + target);
+      audit.setAttribute('aria-label', t('Audit URL') + ' ' + isolateLtr(target));
       return el('div', { class: 'google-page' }, el('bdi', {}, target),
         el('div', { class: 'google-actions' },
-          issues && el('a', { href: issues, 'aria-label': label + ' for ' + target }, label), overlap?.forPage(safeAddress(page || url)?.split('#')[0]), audit), message);
+          issues && el('a', { href: issues, 'aria-label': t('{action} for {url}', { action: label, url: isolateLtr(target) }) }, label), overlap?.forPage(safeAddress(page || url)?.split('#')[0]), audit), message);
     }
+    const clear = button(t('Clear filters'), () => {
+      search.value = match.value = '';
+      show();
+      search.focus();
+    });
     function show(start = 0) {
+      clear.hidden = !search.value && !match.value;
       const query = search.value.trim().toLowerCase();
       const selected = rows.filter(row => (!match.value || match.value === row[0])
         && [row[1], row[5]].some(url => url.toLowerCase().includes(query)));
@@ -403,10 +409,10 @@ export function renderSearchConsole(host, { performance, inspection, error }, co
         const volume = el('span', { class: 'google-volume' }, count(impressions),
           max > 0 && measured(impressions) && el('meter', { 'aria-hidden': 'true', max, value: impressions }));
         const values = [count(clicks), volume, measured(ctr) ? percent(ctr) : '—', measured(position) ? Number(position).toFixed(2) : '—'];
-        return [pageCell(status, url, page, httpStatus), el('span', { class: 'google-match' }, status), ...values.map((value, i) =>
+        return [pageCell(status, url, page, httpStatus), el('span', { class: 'google-match' }, translated ? t(matches.get(status) ?? status) : status), ...values.map((value, i) =>
           [el('span', { class: 'google-stat-label', 'aria-hidden': 'true' }, labels[i + 2]), value])];
       });
-      const results = cells.length ? table(labels, cells, { label: 'Search performance by page' })
+      const results = cells.length ? table(labels, cells, { label: t('Search performance by page') })
         : el('p', { role: 'status' }, t('No matching pages. Check the URL or choose a different match filter.'));
       list.replaceChildren(results);
       if (selected.length > 50) {
@@ -418,21 +424,21 @@ export function renderSearchConsole(host, { performance, inspection, error }, co
         const next = button(t('Next'), () => navigate(end));
         previous.disabled = !start;
         next.disabled = end === selected.length;
-        list.append(el('div', { class: 'row' }, previous, (start + 1) + '–' + end + ' of ' + selected.length, next));
+        list.append(el('div', { class: 'row' }, previous, t('{range} of {total}', { range: isolateLtr(count(start + 1) + '–' + count(end)), total: count(selected.length) }), next));
       }
     }
     order.onchange = match.onchange = search.oninput = () => show();
     host.append(el('div', { class: 'stack google-results' },
       el('p', { class: 'muted' }, source.endsWith(' · Imported') ? source + ' ' + performance.date + ' UTC' : source),
-      el('h3', {}, 'Search performance for matched pages'),
+      el('h3', {}, t('Search performance for matched pages')),
       el('dl', { class: 'google-metrics' }, metrics.map(([name, value]) =>
-        el('div', {}, el('dt', { class: 'muted' }, name), el('dd', {}, value?.toLocaleString() ?? '—')))),
+        el('div', {}, el('dt', { class: 'muted' }, name), el('dd', {}, value?.toLocaleString(language) ?? '—')))),
       note && el('p', { class: 'muted' }, note),
       retained && rows.length > 0 && el('strong', {}, 'A new audit replaces this temporary report. Save it first to keep it.'),
       overlap?.panel,
       performance.queries && searchInsights(performance, context),
-      rows.length > 1 && el('div', { class: 'row google-filters' }, search, match, order),
-      rows.length > 1 && el('small', { class: 'muted' }, 'Filters apply to the table. Bars compare impressions with the highest value in the selection.'),
+      rows.length > 1 && el('div', { class: 'row google-filters' }, search, match, order, clear),
+      rows.length > 1 && el('small', { class: 'muted' }, t('Filters apply to the table. Bars compare impressions with the highest value in the selection.')),
       list));
     show(offset);
   }

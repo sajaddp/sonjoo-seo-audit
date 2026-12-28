@@ -1,5 +1,7 @@
 import { aiSettings } from './prompts.js';
-import { languages, t } from './locale.js';
+import { mount } from 'svelte';
+import Preferences from '../studio/src/Preferences.svelte';
+import { t } from './locale.js';
 import { clearFieldCache } from './tools.js';
 import { searchConsoleSettings } from './search-console.js';
 import { api, confirmDeletion, el, pageHeader } from './core.js';
@@ -38,29 +40,10 @@ export function renderSettings(main) {
       });
   };
 
-  const language = el('select', { id: 'settings-language' },
-    Object.entries(languages).map(([code, { name, dir }]) => el('option', { value: code, lang: code, dir }, name)));
-  language.value = document.documentElement.lang;
-  const languageHint = el('p', { role: 'status' }, t('This changes the interface on this device. Audited content stays in its original language.'));
-  language.onchange = () => {
-    try {
-      localStorage.setItem('sonjoo-language', language.value);
-      location.reload();
-    } catch {
-      language.value = document.documentElement.lang;
-      languageHint.textContent = t('Could not save your language. Allow site storage and try again.');
-    }
-  };
-
-  const theme = el('select', { id: 'settings-theme' },
-    el('option', { value: 'system' }, t('System')), el('option', { value: 'light' }, t('Light')), el('option', { value: 'dark' }, t('Dark')));
-  theme.value = document.documentElement.dataset.theme || 'system';
-  main.append(pageHeader({ title: t('Settings') }), el('div', { class: 'workspace-settings' },
-    el('section', { class: 'settings-appearance' },
-      el('div', {}, el('h2', {}, el('label', { for: language.id }, t('Dashboard language'))), languageHint), language),
-    el('section', { class: 'settings-appearance' },
-      el('div', {}, el('h2', {}, el('label', { for: theme.id }, t('Appearance'))),
-        el('p', {}, t('System follows the theme on this device.'))), theme),
+  const settings = el('div', { class: 'workspace-settings' });
+  mount(Preferences, { target: settings });
+  main.append(pageHeader({ title: t('Settings') }), settings);
+  settings.append(
     aiSettings(),
     searchConsoleSettings(),
     el('section', { 'aria-labelledby': 'sheets-title' },
@@ -72,5 +55,5 @@ export function renderSettings(main) {
     el('section', { class: 'settings-database', 'aria-labelledby': 'local-database-title' },
       el('div', {}, el('h2', { id: 'local-database-title' }, t('Local database')),
         el('p', {}, t('Delete reports, comparisons and schedules on this device. Logs and downloaded files stay on disk.'))),
-      el('div', { class: 'row' }, clear, status))));
+      el('div', { class: 'row' }, clear, status)));
 }

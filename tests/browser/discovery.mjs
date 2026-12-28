@@ -192,6 +192,13 @@ try {
   assert.equal(await filter.inputValue(), 'google-only');
   assert.equal(await match.inputValue(), 'unmatched');
   assert.equal(await metrics.getByRole('link').count(), 0);
+  await main.locator('.google-filters').getByRole('button', { name: 'Clear filters' }).click();
+  assert.equal(await filter.inputValue(), '');
+  assert.equal(await match.inputValue(), '');
+  assert.equal(await sort.inputValue(), '7', 'Clearing the filters preserves sorting');
+  assert(await filter.evaluate(node => document.activeElement === node));
+  await match.selectOption('matched');
+  await filter.fill('static');
   await filter.fill('');
   await match.selectOption('');
   for (const url of [jsUrl, staticUrl]) {
