@@ -90,9 +90,9 @@ pub(super) fn analyze(
             check()?;
             let Some(key) = phrase(query) else { continue };
             for url in targets.as_object().into_iter().flat_map(|map| map.keys()) {
-                let target = destinations.get(url.as_str()).or_else(|| {
-                    normalized(url).and_then(|key| destinations.get(key.as_str()))
-                });
+                let target = destinations
+                    .get(url.as_str())
+                    .or_else(|| normalized(url).and_then(|key| destinations.get(key.as_str())));
                 if let Some(&id) = target {
                     ensure!(queries < 20_000, "{LIMIT}");
                     phrases
@@ -157,6 +157,13 @@ pub(super) fn analyze(
                 let end = pos + word.len();
                 let left = body.ceil_char_boundary(start.saturating_sub(80));
                 let right = body.floor_char_boundary((end + 80).min(body.len()));
+                let mut passage = body[left..right].to_owned();
+                if left > 0 {
+                    passage.insert(0, '…');
+                }
+                if right < body.len() {
+                    passage.push('…');
+                }
                 for &(id, evidence) in targets {
                     attempts += 1;
                     ensure!(attempts <= 100_000, "{LIMIT}");
@@ -169,7 +176,7 @@ pub(super) fn analyze(
                         src,
                         dst,
                         &body[start..end],
-                        &body[left..right],
+                        passage,
                         evidence,
                         j + 1,
                         sample["bodyLimited"] != false,

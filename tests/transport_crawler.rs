@@ -3172,7 +3172,7 @@ fn landing_pages_are_seeds_without_inventing_links() {
     let unavailable = fail.clone();
     let site = Server::new(move |r| match r.path.as_str() {
         "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked"),
-        "/" => Response::html("<title>Start</title><a href='/parent'>Parent</a>"),
+        "/" => Response::html("<title>Start</title><a class='skip' href='/parent'>Parent</a>"),
         "/parent" if unavailable.load(Ordering::Relaxed) => Response::new(500, "unavailable"),
         "/parent" => Response::html("<title>Parent</title><a href='/later'>Later</a>"),
         "/alone" | "/later" => Response::html("<title>Landing</title>"),
@@ -3183,7 +3183,7 @@ fn landing_pages_are_seeds_without_inventing_links() {
         &serde_json::json!({"crawler":{"delay_ms":0,"per_host_delay_ms":0},
             "rules":{"enable":["core-title-present"]}}),
     );
-    let audit = |max_pages| {
+    let audit = |max_pages, settings| {
         engine::audit_configured(
             &engine::AuditOptions {
                 url: site.url("/"),
@@ -3200,13 +3200,13 @@ fn landing_pages_are_seeds_without_inventing_links() {
                 .into(),
                 ..Default::default()
             },
-            &config,
+            settings,
             Arc::default(),
             |_| {},
         )
         .unwrap()
     };
-    let report = audit(10);
+    let report = audit(10, &config);
     let rows = report["extras"]["crawlIndex"]["rows"].as_array().unwrap();
     let row = |path| rows.iter().find(|r| r["url"] == site.url(path)).unwrap();
     let sources = &report["coverage"]["discovery"]["bySource"];
@@ -3221,12 +3221,26 @@ fn landing_pages_are_seeds_without_inventing_links() {
     assert_eq!(row("/later")["orphanCandidate"], false);
     assert_eq!(row("/blocked")["orphanCandidate"], false);
     assert_eq!(row("/alone")["linkCoverage"], "complete");
+    let mut filtered = config.clone();
+    filtered["crawler"]["exclude_link_selectors"] = serde_json::json!([".skip"]);
+    let scoped = audit(10, &filtered);
+    let later = scoped["extras"]["crawlIndex"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["url"] == site.url("/later"))
+        .unwrap();
+    assert_eq!(later["linkCoverage"], "incomplete");
+    assert!(later["orphanCandidate"].is_null());
     for limit in [2, 10] {
         fail.store(limit == 10, Ordering::Relaxed);
-        let limited = audit(limit);
+        let limited = audit(limit, &config);
         let rows = limited["extras"]["crawlIndex"]["rows"].as_array().unwrap();
         assert!(rows.iter().all(|r| r["orphanCandidate"] != true));
-        let alone = rows.iter().find(|r| r["url"] == site.url("/alone")).unwrap();
+        let alone = rows
+            .iter()
+            .find(|r| r["url"] == site.url("/alone"))
+            .unwrap();
         assert_eq!(alone["linkCoverage"], "incomplete");
         assert!(alone["orphanCandidate"].is_null());
     }
@@ -3499,7 +3513,7 @@ fn product_alternatives_must_be_supported_and_cannot_borrow_a_foreign_offer() {
 fn appearance_checks_recipe_and_profile_in_all_three_formats() {
     let report = appearance(
         r#"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
-          {"@type":"Recipe","name":"Tea","image":"https://example.com/t"},
+          {"@type":"Recipe","name":"Tea","image":"https://example.com/t","nutrition":{"calories":"3"},"recipeYield":"4 servings"},
           {"@type":"ProfilePage","mainEntity":{"@type":"Person","name":"Jo"}}
         ]}</script>
         <div itemscope itemtype="https://schema.org/Recipe">
@@ -3517,10 +3531,15 @@ fn appearance_checks_recipe_and_profile_in_all_three_formats() {
           <div property="mainEntity" typeof="Person"><span property="name">Jo</span></div>
         </div>"#,
     );
-    let rows = report["details"]["structuredData"]["entities"].as_array().unwrap();
+    let rows = report["details"]["structuredData"]["entities"]
+        .as_array()
+        .unwrap();
     for format in ["JSON-LD", "Microdata", "RDFa"] {
         for kind in ["Recipe", "ProfilePage"] {
-            let row = rows.iter().find(|r| r["format"] == format && r["type"] == kind).unwrap();
+            let row = rows
+                .iter()
+                .find(|r| r["format"] == format && r["type"] == kind)
+                .unwrap();
             assert_eq!(row["search"]["eligibility"], "meets-checked-requirements");
             assert_eq!(row["advisory"][0]["range"], "supported");
         }
@@ -3542,7 +3561,10 @@ fn appearance_resolves_local_types_and_separates_advice_from_missing_fields() {
     let details = &report["details"]["structuredData"];
     assert_eq!(details["coverageVersion"], 2);
     let rows = details["entities"].as_array().unwrap();
-    assert_eq!(rows[0]["search"]["eligibility"], "meets-checked-requirements");
+    assert_eq!(
+        rows[0]["search"]["eligibility"],
+        "meets-checked-requirements"
+    );
     assert_eq!(rows[1]["search"]["eligibility"], "incomplete");
     assert_eq!(rows[1]["advisory"][0]["range"], "unresolved");
     assert_eq!(rows[2]["search"]["eligibility"], "missing-or-invalid");
@@ -3587,7 +3609,10 @@ fn appearance_tracks_only_references_that_affect_the_requirement() {
     assert_eq!(rows[0]["search"]["eligibility"], "incomplete");
     assert_eq!(rows[0]["search"]["unresolved"][0], "nutrition.calories");
     assert_eq!(rows[1]["search"]["eligibility"], "missing-or-invalid");
-    assert_eq!(rows[2]["search"]["eligibility"], "meets-checked-requirements");
+    assert_eq!(
+        rows[2]["search"]["eligibility"],
+        "meets-checked-requirements"
+    );
 
     assert_eq!(rows[5]["search"]["eligibility"], "incomplete");
     assert_eq!(rows[6]["search"]["eligibility"], "incomplete");
@@ -3607,7 +3632,9 @@ fn appearance_tracks_only_references_that_affect_the_requirement() {
     }
     graph.push(serde_json::json!({"@id":"#0","@type":"Product"}));
     let data = serde_json::json!({"@context":"https://schema.org","@graph":graph});
-    let report = appearance(&format!(r#"<script type="application/ld+json">{data}</script>"#));
+    let report = appearance(&format!(
+        r#"<script type="application/ld+json">{data}</script>"#
+    ));
     assert_eq!(
         report["details"]["structuredData"]["entities"][0]["search"]["eligibility"],
         "incomplete"

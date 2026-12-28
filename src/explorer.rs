@@ -804,7 +804,11 @@ pub(crate) fn capture_from_source(
             "unknown"
         };
         if landing || (has_seed && opts.seed_urls.is_empty() && !opts.sitemap_only) {
-            row["linkCoverage"] = json!(if complete_links { "complete" } else { "incomplete" });
+            row["linkCoverage"] = json!(if complete_links {
+                "complete"
+            } else {
+                "incomplete"
+            });
         }
         row["orphanCandidate"] = if incomplete {
             Value::Null

@@ -57,7 +57,7 @@ async function landingCandidates(run, search, analytics) {
   let excluded = 0;
   const inputs = [];
   for (const [status, , , , , page] of search ?? []) {
-    if (status === 'matched' || status === 'unmatched') inputs.push([page, 'gsc']);
+    if (status === 'matched' || status === 'unmatched') inputs.push([page, 'gsc', status]);
   }
   for (const row of analytics ?? []) {
     const hostname = String(row?.dimensionValues?.[0]?.value ?? '');
@@ -73,8 +73,11 @@ async function landingCandidates(run, search, analytics) {
     });
     normalized.forEach((url, index) => {
       if (!url) { excluded++; return; }
-      if (!candidates.has(url)) candidates.set(url, new Set());
-      candidates.get(url).add(batch[index][1]);
+      if (!candidates.has(url)) candidates.set(url, { sources: new Set() });
+      const item = candidates.get(url);
+      const [, source, match] = batch[index];
+      item.sources.add(source);
+      if (match && item.match !== 'matched') item.match = match;
     });
   }
   return { candidates, excluded };
@@ -101,7 +104,7 @@ export function landingPageCrawl({ base, result, audit, id }) {
       } catch (error) { ga = null; warnings.push('GA4: ' + error.message); }
       for (const warning of warnings) preview.append(el('p', {}, warning));
       const { candidates, excluded } = await landingCandidates(scope, performance?.rows, ga?.data?.rows);
-      const rows = [...candidates];
+      const rows = [...candidates].sort((a, b) => Number(b[1].match === 'unmatched') - Number(a[1].match === 'unmatched'));
       status.textContent = t('Unique URLs: {count} · Excluded: {excluded}', { count: rows.length, excluded });
       if (!rows.length) return;
       const selected = new Map();
@@ -117,16 +120,18 @@ export function landingPageCrawl({ base, result, audit, id }) {
       };
       function draw(offset) {
         const batch = rows.slice(offset, offset + 25);
-        const checks = batch.map(([address, sources]) => {
+        const checks = batch.map(([address, { sources, match }]) => {
           const check = el('input', { type: 'checkbox', checked: selected.has(address), 'aria-label': address });
           check.onchange = () => {
             if (check.checked) selected.set(address, [...sources]);
             else selected.delete(address);
             refresh();
           };
-          return [check, el('bdi', {}, address), [...sources].map(s => s === 'gsc' ? 'Search Console' : 'GA4').join(', ')];
+          return [check, el('bdi', {}, address), [...sources].map(s => s === 'gsc' ? 'Search Console' : 'GA4').join(', '),
+            match ? t(match === 'matched' ? 'Matched' : 'Unmatched') : '—'];
         });
-        const grid = table([t('Select'), t('URL'), t('Source')], checks, { label: t('Landing pages') });
+        const grid = table([t('Select'), t('URL'), t('Source'), t('Search Console match')], checks, { label: t('Landing pages') });
+        grid.classList.add('landing-preview');
         list.replaceChildren(grid, el('div', { class: 'row' },
           action(t('Select this page'), () => {
             for (const [check] of checks) { check.checked = true; check.onchange(); }
@@ -151,9 +156,9 @@ export function landingPageCrawl({ base, result, audit, id }) {
           status.textContent = error.message;
         } finally { starting = load.disabled = false; refresh(); }
       };
-      preview.append(performance && el('p', {}, performance.source),
-        ga && el('p', {}, 'GA4 · ' + ga.property + ' · ' + ga.start + ' – ' + ga.end),
-        el('p', {}, t('Choose up to 1,000 URLs. The new saved crawl shares one page budget across links, sitemaps and selected URLs.')), form);
+      if (performance) preview.append(el('p', {}, performance.source));
+      if (ga) preview.append(el('p', {}, 'GA4 · ' + ga.property + ' · ' + ga.start + ' – ' + ga.end));
+      preview.append(el('p', {}, t('Choose up to 1,000 URLs. The new saved crawl shares one page budget across links, sitemaps and selected URLs.')), form);
     } catch (error) {
       status.textContent = error.message;
     } finally { load.disabled = false; }
@@ -220,7 +225,7 @@ export function inspectionBatch(base, selection) {
       const pending = records.filter(row => row.state === 'Pending');
       const estimate = el('span', { role: 'status' });
       const status = el('p', { role: 'status' });
-      const grid = el('div');
+      const grid = el('div', { class: 'inspection-preview' });
       const headers = ['URL', 'Lookup', 'Google verdict', 'Coverage', 'Indexing state', 'Google-selected canonical', 'Last Google crawl', 'Lookup time (UTC)'];
       const cells = row => [row.url, row.state, ...(row.values ?? Array(6).fill(''))];
       const save = action(t('Download results'), () => {
@@ -236,6 +241,9 @@ export function inspectionBatch(base, selection) {
       stop.hidden = true;
       const render = () => {
         const next = new Set(pending.slice(0, budget.validity.valid ? budget.valueAsNumber : 0));
+        feedback.textContent = t('{selected} of {total} rows · {excluded} excluded · {count} new requests', {
+          selected: rows.length, total, excluded: data.excluded.length, count: pending.length,
+        });
         estimate.textContent = t('Requests this run: {count}', { count: next.size });
         grid.replaceChildren(table(headers.map(h => t(h)), records.map(row =>
           cells(row).map((cell, index) => {
@@ -277,9 +285,6 @@ export function inspectionBatch(base, selection) {
         status.textContent = [message, t('{count} pending', { count: pending.length })].filter(Boolean).join(' · ');
         run.textContent = t('Resume inspections');
         render();
-      });
-      feedback.textContent = t('{selected} of {total} rows · {excluded} excluded · {count} new requests', {
-        selected: rows.length, total, excluded: data.excluded.length, count: data.requests,
       });
       render();
       output.append(el('bdi', {}, site),

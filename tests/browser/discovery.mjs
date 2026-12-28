@@ -223,7 +223,7 @@ try {
   await page.goto(base + full.path);
   const inventory = await openCrawl();
   await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 4 0', exact: true }).waitFor();
-  await main.getByText('Performance, GA4 and local files', { exact: true }).click();
+  await main.getByText('Performance, Google data and local files', { exact: true }).click();
   const evidence = main.locator('#crawl-evidence');
   await evidence.locator(':scope > summary').click();
   await evidence.getByRole('cell', { name: '0.25', exact: true }).waitFor();

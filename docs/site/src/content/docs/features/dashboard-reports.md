@@ -157,7 +157,7 @@ Segments may overlap. The same URL can count in several segments, so their total
 
 - In **Page distributions**, compare recorded HTML and rendered robots tags, canonical links, titles, descriptions, internal links and external links. Missing, failed and incomplete captures are outside the comparable count. A change to links can include additions and removals together. Select a band to review examples or export the selection.
 - Open **Page budgets · bytes** to set optional limits on decoded response bodies. The total includes the final document, captured frame documents and observed subresource responses, including repeats and redirect bodies. It excludes headers and cache hits with no request. A partial sum can prove an overrun but cannot establish a pass.
-- **Performance, GA4 and local files → Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, select up to five and choose the source. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
+- **Performance, Google data and local files → Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, select up to five and choose the source. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
 - **Redirecting links and rules** shows observed source and destination pairs. Update links at the source where possible. Review mappings, choose a server and status and preview rules before download. Test in staging. Sonjoo never changes the server.
 - Open a URL and choose **Keyphrases** for English or Persian text recorded during the crawl. Suggestions use up to 16 KiB and 2,048 words. Repeated two- and three-word phrases rank by frequency and length. **JSON-LD editor** prepares an editable draft from available evidence. Verify facts before publishing. Validation cannot guarantee a rich result.
 
@@ -167,13 +167,13 @@ Open **Score and coverage history** in a saved summary or **Affected page histor
 
 For a keyword check, open **Summary → Google rank history**. Enter the keyword, location and device. Each lookup uses SerpApi quota and checks the first organic results page for the site's host. If the host is absent, its position is unknown. This browser retains the latest 200 observations per site. Use **Clear site history** to remove them.
 
-In **Performance, GA4 and local files → URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
+In **Performance, Google data and local files → URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
 
 Review [Google access by feature](../../api/evidence-and-exports/#google-access) and [optional measurement setup](../../api/evidence-and-exports/#optional-measurements) for provider credentials, quotas and local Lighthouse installation.
 
 ### Google Analytics 4
 
-Use **Pages → Performance, GA4 and local files → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
+Use **Pages → Performance, Google data and local files → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
 
 1. Enable **Google Analytics Data API** in the project that owns your Desktop OAuth client. You can reuse the [Search Console client JSON](#connect-to-google-search-console). Choose the file under **Desktop OAuth client**, select **Authorize Google Analytics**, grant read-only access and return to **Check access**.
 2. In Google Analytics, select the property and open **Admin → Property settings → Property details**. Copy the numeric **Property ID**. A stream ID can also be numeric. Use the ID from Property details, never a stream ID, measurement ID (`G-…`) or Tag Manager container ID (`GTM-…`).
@@ -185,64 +185,13 @@ Sonjoo compares up to 1,000 landing rows ordered by sessions with up to 1,000 fi
 
 ### Find orphan pages
 
-Open **Pages → Performance, GA4 and local files → Find orphan pages**. Preview the saved Search Console results and GA4 snapshot, select same-origin URLs and set a page budget. Preview does not contact Google. **Start linked crawl** starts a new saved audit and applies robots rules and crawl exclusions.
+Open **Pages → Performance, Google data and local files → Find orphan pages**. Preview the saved Search Console results and GA4 snapshot, select same-origin URLs and set a page budget. Unmatched Search Console URLs appear first. A missing match alone does not establish that a page is an orphan. Preview does not contact Google. **Start linked crawl** starts a new saved audit and applies robots rules and crawl exclusions.
 
 Filter the new inventory by discovery source. A landing URL can have both sources. Neither source counts as an incoming link. Check fetch status and inlinks in the inventory or export. An indexable landing page with no observed links is only an orphan candidate when link coverage is complete.
 
-### Compare social meta tags
+### Review content and links
 
-Open **Pages → Social meta tags** on a crawl. Filter by platform or tag status. Select a URL to inspect its evidence, or choose **Download all matching tags CSV** for the full filtered selection across pages.
-
-Each column identifies the tag and its source. An absent X title, description or image can fall back to Open Graph. Repeated Open Graph images may be alternatives. Relative URLs show the recorded value and its resolution. The table reads saved tags without loading images. Missing means no usable value was found in the captured head. Not measured means the capture is unavailable, for example on private responses.
-
-**Open Graph markup** checks the recorded title, type, image and URL together. A description is recommended. This summary adds no score penalty and does not test whether an image can be downloaded.
-
-Choose **Preview & edit** beside a URL to estimate how Facebook, LinkedIn and X might crop the image and clip the text. Previews use supported images saved in this crawl and show a placeholder when none is available. Sonjoo never requests a preview image from the live site. Change a field or switch platforms to compare drafts. **Reset edits** restores the starting values. Closing the preview discards edits.
-
-In a single-page report, expand **Open Graph markup** in **Summary** and choose **Preview & edit**. Check the title, type, image and URL. The description is recommended. Markup completeness does not confirm image reachability.
-
-Select the groups to include in **HTML preview**, then choose **Copy HTML** or **Download HTML**. You can include page metadata, Open Graph, X Card and mobile app tags. Use one image URL per line to keep multiple Open Graph images. Replace matching tags in the page head instead of appending duplicates. Review canonical and robots settings yourself. They start blank, as do conflicting single values. Fallbacks appear in the preview only. The draft stays in this tab and the CSV always contains recorded evidence.
-
-### Review anchor text and findings
-
-Expand **Content, links and segment findings**. **Anchor totals** groups recorded text by assessment and counts occurrences, distinct sources, destinations and nofollow links. **Link occurrences** includes the source URL, destination, relationship, scope and discovery method. Filter by text, URL, assessment or link type. Download the matching rows as CSV.
-
-The segment selects source pages. A destination can be outside the segment or the site. Counts cover recorded HTTP(S) anchors and any recorded JavaScript links. Earlier reports may lack external links or language evidence. Text includes image alternatives when used as labels and is limited to 200 characters. The generic-label check uses the existing English rule. Empty text is reported for all languages.
-
-**Findings by rule** counts distinct selected URLs with each recorded warning or failure, separating advisory evidence. Aggregate reports without exact page results cannot supply these counts.
-
-### Find internal link suggestions
-
-Enable **Save text for content analysis** before crawling. In **Pages**, filter the inventory if needed. Under **Content, links and segment findings**, choose **Internal link suggestions**. Optionally include saved Search Console queries, then select **Find link suggestions**.
-
-Sonjoo looks for short titles, keyphrases and selected query evidence in other indexable pages in the same selection and origin. It checks up to six words per phrase. Matches backed by saved queries rank first, followed by longer anchors. It excludes recorded links, including nofollow links. Check the passage and live page before editing. Clipped text, missing samples and incomplete link capture can hide matches or existing links.
-
-Use **Download evidence CSV** for the ranked list. The comparison runs locally, makes no edits and does not affect scores. Narrow the selection if it exceeds 10,000 eligible pages, 20,000 query associations, 100,000 candidate comparisons or three minutes.
-
-### Analyze content in a segment
-
-**Phrase frequencies** counts one to five consecutive words in stored titles (300 characters), internal link labels (200 characters), body text or headings. A phrase cannot cross two headings or links. The CSV gives total occurrences and distinct source URLs. Missing input and recorded samples with zero matches are separate. Unicode word boundaries and lowercase matching can split compounds and perform poorly in languages without spaces. There is no stemming or language-specific tokenizer.
-
-For body or heading analysis, enable **Save text for content analysis** before crawling. This adds the first 16 KiB of extracted visible body text, up to 64 headings of 256 characters each and up to 16 KiB of JSON-LD (32 entities, 24 levels) to the report for [content comparisons](../history-scheduling/#compare-content-by-url). New samples exclude hidden and ARIA-hidden subtrees. Earlier samples may include them. CSS visibility and dynamically inserted text can differ from this HTTP sample. Treat exported reports as sensitive. Deleting separate private captures leaves these report samples intact.
-
-**Spelling and grammar** reviews the selected pages locally. Choose the visible body sample or headings, enter any words to ignore (up to 50 comma-separated words, 512 characters), and select **Review selection**. Open a source URL to check the excerpt before using a suggestion. The CSV contains excerpts, so treat it as site content.
-
-The built-in checks look for common misspellings, repeated words and selected pronoun–verb agreement patterns. They use the primary HTML language tag for English, Persian and Portuguese. Unsupported or missing language tags and samples with no reviewable words are counted separately. Script changes can indicate mixed content, but a second language using the same script may go undetected. Zero suggestions does not guarantee correct writing. Review up to 1,000 URLs, 2 MiB of text and 5,000 suggestions at a time. Narrow the segment for larger sites. Suggestions do not affect scoring.
-
-Under **Content, links and segment findings**, choose **Semantic similarity**. Pick a model, optionally enter a reference URL in the selection and select **Analyze selection**. Use **Cancel analysis** to stop. Open **Model and coverage** to see how text was processed. Missing samples, unsupported languages, capture limits and model truncation are reported separately.
-
-**Word vectors** are the default. Prepare a trusted UTF-8 word2vec text file with a vocabulary-size and dimension header, lowercase words and up to 512 dimensions. Index it once and start the dashboard with the index path.
-
-```sh
-python3 scripts/index_embeddings.py model.vec model.db --languages en
-SONJOO_EMBEDDINGS="$PWD/model.db" sonjoo serve
-```
-
-Declare only languages sharing the model’s vector space. Sonjoo matches the primary HTML language tag, sums matched word vectors and normalizes the result. A sample passage is chosen from the 40-word blocks closest to the page vector. The results show vocabulary coverage, language gaps, the model SHA-256 and the cosine threshold. A reference URL sorts results by similarity.
-
-**Sentence embeddings · MiniLM** is optional. [Set up the local model and Python environment](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/sentence-embeddings.md) before starting Sonjoo. Select up to 250 English, Persian or Portuguese URLs. Sonjoo processes up to 1,008 subword tokens per page on the CPU. It never downloads a model or sends text to a service. Compare scores only within the same model and preprocessing settings.
-
-Topics use the nearest qualifying seed in URL order. A page below the threshold starts a new topic. Focus compares each page with the normalized mean of the selected page vectors. It needs at least two usable vectors and a nonzero mean. Narrow the selection when it exceeds 64 topics, two million input words for embeddings or two million phrase occurrences. Frequency, topic and focus results are diagnostics. They do not establish duplication or affect the score.
+From **Pages**, [compare social meta tags](../content-links-schema/#compare-social-meta-tags) or expand **Content, links and segment findings**. Use the filtered pages to [review anchors](../content-links-schema/#review-anchor-text-and-findings), [find internal link suggestions](../content-links-schema/#find-internal-link-suggestions) or [analyze phrases, spelling and semantic similarity](../content-links-schema/#analyze-content-in-a-segment).
 
 ### Review page content with an optional model
 
@@ -252,7 +201,7 @@ In **Pages → AI content review**, compare how selected pages answer a visitor�
 
 ### Import local URL evidence
 
-In a saved crawl report, open **Pages → Performance, GA4 and local files → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved crawl report, open **Pages → Performance, Google data and local files → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders
@@ -308,7 +257,7 @@ Select Compare with an earlier period before the audit to enable Query changes. 
 
 For **URL Inspection**, open **Settings → Google Search Console**. If needed, select **Refresh properties**. Open **Inspect a URL from a saved crawl**, choose a property and a saved crawl, then paste an exact URL from its inventory. Check for private query parameters before you select **Inspect URL**. That action sends the selected property and full URL to Google. It costs one [URL Inspection request](https://developers.google.com/webmaster-tools/limits). Sonjoo does not retry automatically.
 
-For a batch, filter **Pages** in a saved audit, then open **Performance, GA4 and local files → URL inspection**. Load your verified properties and select **Preview inspections**. Preview checks the first 100 filtered rows locally, removes duplicates and excludes URLs outside the property. Check the property and full URLs, including query parameters, before sending. Adjust **Request limit per run** and choose **Send to Google**.
+For a batch, filter **Pages** in a saved audit, then open **Performance, Google data and local files → URL inspection**. Load your verified properties and select **Preview inspections**. Preview checks the first 100 filtered rows locally, removes duplicates and excludes URLs outside the property. Check the property and full URLs, including query parameters, before sending. Adjust **Request limit per run** and choose **Send to Google**.
 
 Requests run one at a time. Cancel stops after the current request. **Resume inspections** continues pending URLs with a new request budget. If Google reports a quota limit, wait for the quota to reset before resuming. After reopening the report, preview again to reuse successful lookups from the same audit and property. **Download results** saves JSON with one row per URL. Retained snapshots show their original lookup time. Pending, excluded, denied, unavailable and failed lookups do not establish indexing status.
 

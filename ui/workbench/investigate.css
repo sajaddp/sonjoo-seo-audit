@@ -43,6 +43,11 @@
 .inventory-tools .investigation-filter-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .inventory-tools .investigation-filter-actions { flex-wrap: wrap; }
 .inventory-tools .table-scroll { margin-bottom: 10px; }
+.inspection-preview { min-width: 0; }
+.landing-preview, .inspection-preview .table-scroll { max-height: 60dvh; }
+.landing-preview table { min-width: 34rem; }
+.landing-preview th, .inspection-preview th { min-width: 6rem; }
+.inspection-preview table { min-width: 62rem; }
 .inventory-tools [aria-label="Organic Search"] :is(th, td):not(:first-child) { overflow-wrap: normal; }
 .inventory-filter-groups { display: grid; gap: 14px 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .inventory-filter-groups fieldset { display: grid; align-content: start; gap: 10px; margin: 0; padding: 0; border: 0; }

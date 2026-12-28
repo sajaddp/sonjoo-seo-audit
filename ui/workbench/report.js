@@ -1124,7 +1124,7 @@ function structuredEvidence(details, translate = t) {
           ['Known type', knownType ? translate('Yes') : translate('No')], ['Unknown properties', unknownProperties.join(', ')],
           ['Missing or invalid requirements', search.requiredIssues?.map(key => ({
             'mainEntity.name': 'mainEntity must be a Person or Organization with a name',
-            recipeYield: 'recipeYield must be a positive whole number when calories are supplied',
+            recipeYield: 'Include a serving count in recipeYield when supplying calories (e.g. 4 or “4 servings”)',
             image: 'image must be an HTTP(S) URL or an ImageObject with a URL',
           })[key] ?? key).join(', ')],
           ['Unresolved requirements', search.unresolved?.join(', ')],

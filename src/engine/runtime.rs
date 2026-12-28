@@ -1199,6 +1199,7 @@ fn analyze_contexts_with_rows(
                     || server_error
                     || !filters.include.is_empty()
                     || !filters.exclude.is_empty()
+                    || !filters.exclude_link_selectors.is_empty()
                     || failures > 0
                     || crawl_report["stoppedByDeadline"] == true
                     || crawl_report["notFetched"]

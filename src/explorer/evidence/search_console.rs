@@ -510,9 +510,8 @@ impl Session {
                 }
                 let (page, request) = inspection_request(token, &property, &url, store, audit)?;
                 ensure!(!cancelled(), "URL inspection cancelled.");
-                send(request).and_then(|data| {
-                    inspection(store, audit, &property, page, data, pending_only)
-                })
+                send(request)
+                    .and_then(|data| inspection(store, audit, &property, page, data, pending_only))
             }
             _ => unreachable!(),
         };

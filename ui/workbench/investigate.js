@@ -771,7 +771,7 @@ export function renderInventory(host, context) {
     disclosure(t('AI content review'), prompts.form, { id: 'ai-content-review' }), insights.root, social.root);
   utilities.append(redirectPanel(endpoint,()=>applied,context.result.url || context.audit?.startUrl || location.origin));
   if (!context.retained) {
-    utilities.append(disclosure(t('Performance, GA4 and local files'), [
+    utilities.append(disclosure(t('Performance, Google data and local files'), [
       performancePanel(context, () => applied, inventoryUrl),
       analyticsPanel(endpoint, () => applied, inventoryUrl),
       disclosure(t('URL inspection'), inspections.form, { id: 'inspection-batch' }),

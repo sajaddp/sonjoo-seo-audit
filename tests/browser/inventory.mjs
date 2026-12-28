@@ -382,7 +382,7 @@ try {
   await enabled.uncheck();
   await review.locator('summary').first().click();
   await page.unroute('**/api/measurements');
-  await main.getByText('Performance, GA4 and local files', { exact: true }).click();
+  await main.getByText('Performance, Google data and local files', { exact: true }).click();
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
   await analytics.click();
   const ga = analytics.locator('..').locator('form');
@@ -422,6 +422,10 @@ try {
       ['unmatched', '', '', '', '', 'https://other.example/'],
     ] },
   } }));
+  await page.evaluate(id => localStorage.removeItem('sonjoo.ga4./api/audits/' + id + '/crawl'), auditId);
+  await landing.getByText('Preview landing pages').click();
+  await landing.getByRole('checkbox', { name: alpha }).waitFor();
+  assert.doesNotMatch(await landing.innerText(), /null|undefined/);
   await page.evaluate(({ auditId, alpha }) => {
     const { host, pathname } = new URL(alpha);
     localStorage.setItem('sonjoo.ga4./api/audits/' + auditId + '/crawl', JSON.stringify({
@@ -432,15 +436,18 @@ try {
   await landing.getByText('Preview landing pages').click();
   await landing.getByText('Unique URLs: 1 · Excluded: 1').waitFor();
   await landing.getByText('Search Console, GA4').waitFor();
+  await landing.getByText('Unmatched', { exact: true }).waitFor();
   const launch = landing.getByRole('button', { name: 'Start linked crawl' });
   assert(await launch.isDisabled());
   await landing.getByRole('checkbox', { name: alpha }).check();
   assert(await launch.isEnabled());
   await checkAccessibility('landing page preview');
   await page.route('**/api/runs', route => route.fulfill({ status: 204 }));
-  const posted = page.waitForRequest(request => request.url() === base + '/api/runs' && request.method() === 'POST');
+  const posted = page.waitForResponse(response => response.url() === base + '/api/runs' && response.request().method() === 'POST');
   await launch.click();
-  const body = (await posted).postDataJSON();
+  const response = await posted;
+  assert.equal(response.status(), 204);
+  const body = response.request().postDataJSON();
   assert.equal(body.sourceAuditId, auditId);
   assert.deepEqual(body.landingPages, { [alpha]: ['gsc', 'ga4'] });
   await page.unroute('**/api/runs');
@@ -499,6 +506,7 @@ try {
   await inspections.getByText('Resume inspections').click();
   await inspections.getByText('Failed', { exact: true }).waitFor();
   assert.equal(calls.length, 5);
+  await inspections.getByText(/· 0 new requests$/).waitFor();
   const exported = page.waitForEvent('download');
   await inspections.getByText('Download results').click();
   const snapshot = JSON.parse(await readFile(await (await exported).path(), 'utf8'));
@@ -506,6 +514,12 @@ try {
   assert.deepEqual(snapshot.results.slice(0, 6).map(row => row.Lookup),
     ['Retained', 'Fresh', 'Denied', 'Unavailable', 'Failed', 'Excluded']);
   await checkAccessibility('inspection batch');
+  const batchSize = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await inspections.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  assert(await inspections.getByRole('region', { name: 'URL inspection' })
+    .evaluate(node => node.scrollWidth > node.clientWidth && node.tabIndex === 0));
+  await page.setViewportSize(batchSize);
   await page.unroute('**/api/audits/*/search-console');
   await page.unroute('**/api/search-console');
   await inspections.locator('summary').click();

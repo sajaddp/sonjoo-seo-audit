@@ -224,7 +224,10 @@ impl RuleAnalysis {
         url: &str,
         cancelled: impl Fn() -> bool,
     ) -> Result<RuleMatches, (usize, &'static str)> {
-        let store = self.db.as_ref().map_err(|reason| (self.candidates, *reason))?;
+        let store = self
+            .db
+            .as_ref()
+            .map_err(|reason| (self.candidates, *reason))?;
         let matches = store.read(|db|{
             let mut matches=RuleMatches{candidates:self.candidates,..Default::default()};
             let mut memberships=db.prepare_cached("SELECT cohort,n,count(*) FROM members JOIN cohorts ON cohort=id WHERE url=?1 GROUP BY cohort")?;
@@ -256,7 +259,9 @@ impl RuleAnalysis {
             }
             Ok(matches)
         });
-        store.check().map_err(|_| (self.candidates, "interrupted"))?;
+        store
+            .check()
+            .map_err(|_| (self.candidates, "interrupted"))?;
         Ok(matches)
     }
 }
@@ -348,11 +353,12 @@ mod tests {
 
     #[test]
     fn repeated_bands_count_once_across_directories_and_stop_on_budget_or_cancellation() {
-        let pages = [("/sale/a", 0), ("/catalog/b", 1), ("/archive/c", 2)]
-            .map(|(url, start)| ShingledPage {
+        let pages = [("/sale/a", 0), ("/catalog/b", 1), ("/archive/c", 2)].map(|(url, start)| {
+            ShingledPage {
                 url: url.into(),
                 shingles: (start..start + 200).collect(),
-            });
+            }
+        });
         let result = RuleAnalysis::build(pages.clone(), 0.8, 3, 100, || false);
         result.check().unwrap();
         let found = result.for_url("/sale/a", || false).unwrap();
@@ -376,7 +382,10 @@ mod tests {
         assert!(stopped.check().is_err());
         assert!(stopped.for_url("/sale/a", || false).is_err());
         let retry = RuleAnalysis::build(pages.into_iter().rev(), 0.8, 3, 100, || false);
-        assert_eq!(retry.for_url("/sale/a", || false).unwrap().first, found.first);
+        assert_eq!(
+            retry.for_url("/sale/a", || false).unwrap().first,
+            found.first
+        );
     }
 
     #[test]
