@@ -184,6 +184,9 @@ try {
   await report.getByRole('button', { name: 'What should I fix first?' }).press('Enter');
   await answer.locator('a').first().waitFor();
   assert.equal(await answer.locator('a').first().getAttribute('href'), '#fix-' + queue[0].ruleId);
+  if (queue.length > 3) {
+    await answer.locator('a[href="#fix-queue"]').getByText('First 3 of ' + queue.length).waitFor();
+  }
   await prompt.fill('private-test-prompt');
   await prompt.press('Enter');
   await answer.getByText('No matching results.', { exact: false }).waitFor();

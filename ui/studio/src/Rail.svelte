@@ -40,13 +40,6 @@
       location.hash = 'crawl-explorer';
     }
   }
-  function shortcut(event:KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !document.querySelector('dialog:modal')) {
-      event.preventDefault();
-      if (pages) searchPages();
-      else document.querySelector<HTMLButtonElement>('[aria-controls="project-picker"]')?.click();
-    }
-  }
   onMount(() => {
     readBookmarks();
     function projects(event: Event) {
@@ -67,7 +60,7 @@
   });
 </script>
 
-<svelte:window onkeydown={shortcut} onstorage={e => { if (!e.key || e.key === key) readBookmarks(); }} />
+<svelte:window onstorage={e => { if (!e.key || e.key === key) readBookmarks(); }} />
 
 <div class="rail-top flex items-center justify-between">
   <a class="wordmark" href="/" aria-label={t('Sonjoo workspace')}><img src="/workbench/sonjoo-whiteboard.png" alt="" width="28" height="28"/>Sonjoo</a>

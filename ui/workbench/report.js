@@ -319,24 +319,24 @@ function restoreSwitchedFilters(site) {
 }
 
 function auditPicker({ id }, site, date) {
-  const toggle = el('summary', { 'aria-label': 'Switch audit, ' + formatDate(date) },
+  const toggle = el('summary', { 'aria-label': t('Switch audit, {date}', { date: formatDate(date) }) },
     icon('schedule', 16), el('time', { datetime: date }, formatDate(date)));
   const picker = reportMenu(toggle);
   picker.classList.add('report-picker');
   const historyUrl = '/history?' + new URLSearchParams({ domain: site });
-  const list = el('ul', { class: 'report-download-menu', 'aria-label': 'Recent audits for ' + site });
+  const list = el('ul', { class: 'report-download-menu', 'aria-label': t('Recent audits for {site}', { site: isolateLtr(site) }) });
   picker.append(list);
   picker.addEventListener('toggle', async () => {
     if (!picker.open) return;
-    const status = el('li', { role: 'status' }, 'Looking up recent audits…');
-    const history = el('li', {}, link(historyUrl, 'All reports for ' + site));
+    const status = el('li', { role: 'status' }, t('Looking up recent audits…'));
+    const history = el('li', {}, link(historyUrl, t('All reports for {site}', { site: isolateLtr(site) })));
     list.replaceChildren(status, history);
     try {
       const recent = await api('/api/audits?' + new URLSearchParams({ domain: site, limit: 8 }));
       if (status.parentNode !== list) return;
       const rows = recent.filter(row => row.auditId !== id);
       if (!rows.length) {
-        status.textContent = 'No other reports for this site.';
+        status.textContent = t('No other reports for this site.');
         return;
       }
       const section = reportSection(decodeHash())[0];
@@ -604,7 +604,7 @@ function categoryIssues(entries) {
   const chart = el('section', { class: 'report-category-chart' },
     el('h3', {}, t('Rules by category')),
     el('div', { class: 'category-key' },
-      el('span', {}, rows.length > 5 ? 'Top 5 of ' + rows.length + ' with issues' : t('Categories with issues')),
+      el('span', {}, rows.length > 5 ? t('Top 5 of {count} with issues', { count: countFormat.format(rows.length) }) : t('Categories with issues')),
       el('span', {}, t('Failed')), el('span', {}, t('Warnings'))));
   for (const { id, name, fail, warn } of rows.slice(0, 5)) {
     const bar = el('span', { class: 'category-distribution', 'aria-hidden': 'true' });
@@ -642,22 +642,29 @@ function reportPriorities(entries, fixes) {
 // Search only evidence loaded for this audit. No provider, network request or saved prompt.
 function askReport(entries, fixes) {
   const target = el('section', { class: 'report-ask' });
+  function preview(results, total, href) {
+    if (total > results.length) results.push({
+      title: t('First {count} of {total}', { count: countFormat.format(results.length), total: countFormat.format(total) }),
+      detail: t(href === '#fix-queue' ? 'All issues' : 'Review all checks'), href,
+    });
+    return results;
+  }
   function answer(question) {
     const query = searchable(question).replace(/[?؟？]+$/u, '');
     const matches = text => query === searchable(text).replace(/[?؟？]+$/u, '');
     if (matches(t('What should I fix first?')) || matches(t('Priority fixes'))) {
-      return fixes.length ? fixes.slice(0, 3).map(fix => ({
+      return fixes.length ? preview(fixes.slice(0, 3).map(fix => ({
         href: fixHash(fix.ruleId), title: t(repairName(fix)),
         detail: [needsReview(fix) && t('Needs verification'), affectedReach(fix), t(fix.priorityReason)].filter(Boolean).join(' · '),
-      })) : [{ title: t('No prioritized fixes'), href: '#report-findings' }];
+      })), fixes.length, '#fix-queue') : [{ title: t('No prioritized fixes'), href: '#report-findings' }];
     }
     const missing = matches(t('What was not measured?')) || matches(t('Not measured'));
     const rows = missing ? entries.filter(entry => entry.status === 'not-measured')
       : entries.filter(entry => query && (entry.haystack.includes(query) || entry.pageText.includes(query)));
-    return rows.slice(0, 5).map(entry => ({
+    return preview(rows.slice(0, 5).map(entry => ({
       href: findingHash(entry.id), title: entry.name,
       detail: [t(statusLabels[entry.status]), findingMessage(entry.row) || reasons[entry.row.reason]].filter(Boolean).join(' · '),
-    }));
+    })), rows.length, missing ? '#report-findings?status=not-measured' : '#report-findings');
   }
   mount(Ask, { target, props: { answer } });
   return target;
@@ -682,10 +689,10 @@ function summaryLayout(host, widgets, ask) {
   const reset = button(t('Reset layout'), () => {
     order = defaults.slice();
     hidden.clear();
-    render('Default layout restored.', true);
+    render(t('Default layout restored.'), true);
   });
   const editor = disclosure(t('Customize summary'),
-    el('p', { class: 'muted' }, 'Show or move sections across reports in this browser. Exports stay the same.'),
+    el('p', { class: 'muted' }, t('Show or move sections across reports in this browser. Exports stay the same.')),
     list, el('div', { class: 'row' }, reset, status));
   host.append(el('h2', { tabindex: '-1', class: 'sr-only' }, t('Summary')), editor, layout);
 
@@ -695,28 +702,28 @@ function summaryLayout(host, widgets, ask) {
     layout.replaceChildren();
     for (const [index, id] of order.entries()) {
       const [label, node] = widgets[id];
-      const show = el('input', { type: 'checkbox', checked: !hidden.has(id), 'aria-label': 'Show ' + label });
+      const show = el('input', { type: 'checkbox', checked: !hidden.has(id), 'aria-label': t('Show {label}', { label }) });
       show.onchange = () => {
         if (show.checked) hidden.delete(id);
         else hidden.add(id);
-        render(label + (show.checked ? ' added.' : ' hidden.'));
+        render(t(show.checked ? '{label} added.' : '{label} hidden.', { label }));
         list.children[index].querySelector('input').focus();
       };
       const move = (delta, name) => {
         const target = index + delta;
-        const control = button(name, () => {
+        const control = button(t(name), () => {
           order.splice(target, 0, ...order.splice(index, 1));
-          render(`${label} moved to position ${target + 1}.`);
+          render(t('{label} moved to position {position}.', { label, position: target + 1 }));
           const row = list.children[target];
           const next = row.querySelectorAll('button')[delta < 0 ? 0 : 1];
           (next.disabled ? row.querySelector('button:enabled') : next).focus();
         });
-        control.setAttribute('aria-label', `Move ${label} ${name.toLowerCase()}`);
+        control.setAttribute('aria-label', t(delta < 0 ? 'Move {label} up' : 'Move {label} down', { label }));
         control.disabled = target < 0 || target >= order.length;
         return control;
       };
       list.append(el('li', {}, el('label', {}, show, el('span', {}, label,
-        !node && el('small', { class: 'muted' }, 'Unavailable in this audit'))), move(-1, 'Up'), move(1, 'Down')));
+        !node && el('small', { class: 'muted' }, t('Unavailable in this audit')))), move(-1, 'Up'), move(1, 'Down')));
       if (!node || hidden.has(id)) continue;
       node.dataset.widget = id;
       layout.append(node);
@@ -726,13 +733,13 @@ function summaryLayout(host, widgets, ask) {
       }
     }
     if (hidden.has('repairs')) layout.append(ask);
-    if (hidden.has('coverage') && widgets.coverage[1]) layout.append(disclosure('Review rule coverage', widgets.coverage[1]));
+    if (hidden.has('coverage') && widgets.coverage[1]) layout.append(disclosure(t('Review rule coverage'), widgets.coverage[1]));
     if (!message) return;
     status.textContent = message;
     try {
       if (restore) localStorage.removeItem(key);
       else localStorage.setItem(key, JSON.stringify({ order, hidden: [...hidden] }));
-    } catch { status.textContent = 'Layout changed for this page only. Browser storage unavailable.'; }
+    } catch { status.textContent = t('Layout changed for this page only. Browser storage unavailable.'); }
   }
   render();
   return layout;
@@ -902,11 +909,11 @@ function reportSummary(host, context, entries, fixes) {
     ['Staging mode', run.staging ? t('Enabled') : null], ['Categories', categories],
   ], 'report-small-facts');
   const layout = summaryLayout(host, {
-    score: ['Score and totals', overview],
+    score: [t('Score and totals'), overview],
     repairs: [t('Repair priorities'), priorities],
     http: [t('HTTP status'), http],
     indexability: [t('Indexability'), inventoryBreakdown(inventory, 'indexability', t('Indexability'), indexabilityNames)],
-    severity: ['Issue severity and focus areas', severity.childElementCount ? severity : null],
+    severity: [t('Issue severity and focus areas'), severity.childElementCount ? severity : null],
     coverage: [t('Rule coverage'), coverage.childElementCount ? coverage : null],
   }, askReport(entries, fixes));
   if (layout.contains(priorities) && context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
@@ -1191,7 +1198,7 @@ function inspectPageLink(context, entry, url, fixQueue) {
   if (!context.result.extras?.crawlIndex?.available || !safeAddress(url)) return null;
   const from = (fixQueue ? 'fix-' : 'finding-') + entry.id;
   return el('a', { href: urlDetailHref(url, from), class: 'report-inspect-url',
-    'aria-label': `Inspect URL ${url}` }, t('Inspect URL'));
+    'aria-label': t('Inspect URL') + ' ' + isolateLtr(url) }, t('Inspect URL'));
 }
 
 function evidencePages(context, entry, fixQueue, referring = false) {

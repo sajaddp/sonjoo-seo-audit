@@ -146,7 +146,7 @@ export function renderArchitecture(host, context) {
   const resultRows = el('div');
   const previous = button('Previous URLs', () => changePage(-1));
   const next = button('Next URLs', () => changePage(1));
-  const pagination = el('nav', { class: 'architecture-actions', 'aria-label': 'Architecture pages' }, previous, next);
+  const pagination = el('nav', { class: 'architecture-actions', 'aria-label': t('Architecture pages') }, previous, next);
   const results = el('section', { class: 'panel architecture-results', 'aria-labelledby': resultsHeading.id, hidden: true },
     resultsHeading, resultRows, pagination);
   const jump = button(t('Jump to URL table'), () => resultsHeading.focus(), { hidden: true });
@@ -455,7 +455,7 @@ export function renderArchitecture(host, context) {
           class: 'architecture-result-url', dir: 'ltr', 'aria-pressed': String(selected === node), dataset: { architectureUrl: node.url },
         }), quantity(observedDistances === false ? node.depth : node.linkDistance), status(node), indexabilityNames[node.indexability] ?? t('Unavailable'),
         data.coverage.graphAvailable ? quantity(node.inlinkCount) : t('Unavailable'), quantity(node.linkScore),
-      ]), { label: 'Recorded URL evidence' }));
+      ]), { label: t('Recorded URL evidence') }));
   }
 
   async function load({ focusResults = false, focusGraph = false } = {}) {

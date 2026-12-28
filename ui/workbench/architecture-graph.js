@@ -400,22 +400,22 @@ export function createArchitectureGraph({ onSelect }) {
   const brokenSample = el('span', { class: 'architecture-edge-broken', 'aria-hidden': 'true' });
   const layer = el('div', { class: 'architecture-map-layer' });
   const world = el('div', { class: 'architecture-map-world' }, layer);
-  const viewport = el('div', { class: 'architecture-map-viewport', dir: 'ltr', role: 'region', 'aria-label': 'Site architecture map',
+  const viewport = el('div', { class: 'architecture-map-viewport', dir: 'ltr', role: 'region', 'aria-label': t('Site architecture map'),
     'aria-describedby': 'architecture-map-help', tabindex: 0 }, world);
   const frame = el('div', { class: 'architecture-map-frame' }, canvas, edgeSample, activeSample, brokenSample, viewport);
   const zoomIn = el('button', { type: 'button', 'aria-label': t('Zoom in') }, '+');
   const zoomOut = el('button', { type: 'button', 'aria-label': t('Zoom out') }, '−');
   const fit = el('button', { type: 'button', 'aria-label': t('Fit map to view') }, t('Fit'));
-  const size = el('output', { class: 'architecture-map-scale', 'aria-label': 'Map zoom', 'aria-live': 'off' }, '100%');
+  const size = el('output', { class: 'architecture-map-scale', 'aria-label': t('Map zoom'), 'aria-live': 'off' }, '100%');
   const scoreKey = el('span', {}, t('Internal link score / 100'));
   const relation = el('span', { class: 'architecture-link-marker' });
   const element = el('div', { class: 'architecture-map panel' },
     el('div', { class: 'architecture-map-toolbar' },
-      el('div', { class: 'architecture-map-legend', role: 'group', 'aria-label': 'Link legend' },
+      el('div', { class: 'architecture-map-legend', role: 'group', 'aria-label': t('Link legend') },
         el('span', { class: 'architecture-link-marker' }, t('Followed link')),
         el('span', { class: 'architecture-link-marker is-dashed' }, t('Nofollow only')),
         el('span', { class: 'architecture-link-marker is-broken' }, t('Broken destination')), relation, scoreKey),
-      el('div', { class: 'architecture-map-zoom', role: 'group', 'aria-label': 'Map zoom controls' }, zoomOut, size, zoomIn, fit)),
+      el('div', { class: 'architecture-map-zoom', role: 'group', 'aria-label': t('Map zoom controls') }, zoomOut, size, zoomIn, fit)),
     el('p', { class: 'sr-only', id: 'architecture-map-help' }, t('Arrows point to link destinations. Use arrow keys from a URL to move focus and Enter to inspect it.')),
     frame);
 

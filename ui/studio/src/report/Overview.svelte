@@ -35,7 +35,9 @@
       <dt>{metric.name}</dt>
       <dd>
         {#if metric.href && metric.value}
-          <a href={metric.href}>{numbers.format(metric.value)}<span class="sr-only"> {metric.name}</span></a>
+          <a href={metric.href} aria-label={t('Review {count} {label}', {
+            count: numbers.format(metric.value), label: metric.name.toLocaleLowerCase(language)
+          })}>{numbers.format(metric.value)}</a>
         {:else}
           {metric.value == null ? '—' : numbers.format(metric.value)}
         {/if}

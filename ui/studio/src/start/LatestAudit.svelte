@@ -15,6 +15,7 @@
 
   interface Fix {
     status: string;
+    reviewState?: string;
     ruleId: string;
     recommendation: string;
   }
@@ -78,15 +79,16 @@
         <a class="inline-action" href={report + '#fix-queue'}>{t('All issues')} <span {@attach symbol('arrow')}></span></a>
       </header>
       {#each fixes as fix, i}
+        {const unverified = $derived(fix.reviewState === 'needs-verification')}
         <a class={['priority', {primary: i === 0}]} href={report + '#fix-' + encodeURIComponent(fix.ruleId)}>
-          <span class={['badge', {warning: fix.status === 'warn'}]}>
+          <span class={['badge', {warning: fix.status === 'warn' || unverified}]}>
             <span {@attach symbol(fix.ruleId.startsWith('links-') ? 'link' : 'issues')}></span>
-            <span class="sr-only">{t(fix.status === 'warn' ? 'Warning' : 'Failed')}</span>
+            {#if !unverified}<span class="sr-only">{t(fix.status === 'warn' ? 'Warning' : 'Failed')}</span>{/if}
           </span>
           <span>{t(repairName(fix))}{#if i === 0 && issueAdvice(fix, fix.recommendation)}
             <small class="muted">{t(issueAdvice(fix, fix.recommendation))}</small>
           {/if}</span>
-          <small class="affected muted">{affectedReach(fix)}</small>
+          <small class="affected muted">{unverified ? t('Needs verification') : affectedReach(fix)}</small>
           <span class="muted" {@attach symbol('chevron')}></span>
         </a>
         {#if i === 0}<div {@attach node => node.replaceChildren(sharedDestination(fix) ?? '')}></div>{/if}

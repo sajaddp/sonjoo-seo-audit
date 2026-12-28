@@ -274,7 +274,7 @@ export function renderLogs(main) {
     if (!project.value) restoreView();
   }).catch(() => {
     status.hidden = false;
-    listError.textContent = 'Could not load projects. Enter a project name and check its status.';
+    listError.textContent = t('Could not load projects. Enter a project name and check its status.');
   });
   const resultLink = el('button', { type: 'button', onclick: () => {
     show('Overview');

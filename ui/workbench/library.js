@@ -121,14 +121,14 @@ function siteRows(domains, schedules) {
     const monitored = schedules?.get(websiteOrigin(target));
     const monitoring = schedules ? scheduleState(monitored) : null;
     const schedule = monitoring ? localLink(pathFor('/schedules', { domain }), monitoring, 'lib-state-link',
-      { 'aria-label': `${monitoring.textContent}, monitoring for ${domain}.` }) : null;
+      { 'aria-label': t('{state}, monitoring for {domain}.', { state: monitoring.textContent, domain: isolateLtr(domain) }) }) : null;
     const newAudit = target ? localLink(pathFor('/run', { url: String(target) }), t('New audit'), 'button lib-small-button',
-      { 'aria-label': `New audit for ${domain}` }) : null;
+      { 'aria-label': t('{action} for {url}', { action: t('New audit'), url: isolateLtr(domain) }) }) : null;
     const manageProfiles = target ? localLink(profileHref(target), t('Crawl profiles'), 'lib-subtle-link',
-      { 'aria-label': `Crawl profiles for ${domain}` }) : null;
+      { 'aria-label': t('{action} for {url}', { action: t('Crawl profiles'), url: isolateLtr(domain) }) }) : null;
     const latestScore = report ? localLink(report, [
       historyScoreNote(latest, true) ?? score(latest.overallScore),
-      el('span', { class: 'sr-only' }, `, latest report for ${domain}`),
+      el('span', { class: 'sr-only' }, ', ' + t('latest report for {domain}', { domain: isolateLtr(domain) })),
     ], 'lib-score-link') : '—';
     return [
       siteName(domain, [
@@ -140,7 +140,7 @@ function siteRows(domains, schedules) {
       el('div', {}, latestScore, latest && el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion)),
         el('div', { class: 'lib-site-compact lib-site-difference' }, delta.cloneNode(true))),
       el('div', {}, delta, sparkline(scores)),
-      localLink(pathFor('/history', { domain }), auditCount, 'lib-number', { 'aria-label': counted(auditCount, 'audit') + ' for ' + domain }),
+      localLink(pathFor('/history', { domain }), auditCount, 'lib-number', { 'aria-label': t('{action} for {url}', { action: counted(auditCount, 'audit'), url: isolateLtr(domain) }) }),
       el('div', {}, schedule ?? '—', target && el('small', { class: 'lib-meta' }, websiteOrigin(target))),
       newAudit ?? '—',
     ];
@@ -253,7 +253,7 @@ export async function renderSites(main, { url }) {
   const order = options(t('Sort sites'), [['recent', t('Most recent')], ['domain', t('Domain A–Z')], ['score', t('Lowest score')], ['change', t('Lowest score difference')]], url.searchParams.get('sort'));
   const filter = options(t('Schedule state'), [['', t('All schedules')], ['active', t('Active')], ['paused', t('Paused')], ['none', t('Unscheduled')]], url.searchParams.get('state'));
   const controls = el('div', { class: 'lib-toolbar' }, labeled(t('Search domains'), search), labeled(t('Sort sites'), order), labeled(t('Schedule state'), filter));
-  const summary = el('dl', { class: 'lib-summary', 'aria-label': 'Portfolio totals', hidden: true });
+  const summary = el('dl', { class: 'lib-summary', 'aria-label': t('Portfolio totals'), hidden: true });
   const tableSlot = el('div', { class: 'lib-content-slot', 'aria-busy': 'true' }, loading('Loading audited sites…'));
   const state = el('p', { role: 'status', class: 'lib-results-count muted' });
   const scheduleStatus = el('div');
@@ -357,7 +357,7 @@ function reportRows(reports) {
           row.hasCaptures && replayButton('/api' + reportHref(row.auditId) + '/captures'),
           row.projectName && row.projectName !== 'default' && el('div', { class: 'lib-meta' }, row.projectName),
           el('div', { class: 'lib-meta lib-archive-compact' }, `${pages} · ${source}`,
-            el('div', {}, `Scored checks · ${failures}, ${warnings}`)))),
+            el('div', {}, `${t('Scored checks')} · ${failures}, ${warnings}`)))),
       auditStamp(row.auditId, row.startedAt),
       row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
         : el('div', {}, historyScoreNote(row, true) ?? score(row.overallScore),

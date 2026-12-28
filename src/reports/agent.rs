@@ -322,6 +322,8 @@ pub(crate) fn read_priorities(reader: &mut dyn Read) -> Result<Value> {
             json!({
                 "ruleId": fix["ruleId"], "ruleName": fix["ruleName"], "status": fix["status"],
                 "relationship": fix["sharedCause"]["kind"],
+                "reviewState": fix["reviewState"], "targetScope": fix["targetScope"],
+                "checkedUrls": fix["checkedUrls"], "brokenDestinations": fix["brokenDestinations"],
                 "sharedCause": fix["sharedCause"], "affectedUrls": fix["affectedUrls"],
                 "affectedUrlExamples": fix["affectedUrlExamples"],
                 "recommendation": fix["recommendation"],
@@ -1151,6 +1153,24 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dashboard_priorities_keep_scope_and_verification_without_extra_evidence() {
+        let report = json!({"categoryResults": [], "reportSummary": {"fixQueue": [], "repairQueue": [
+            {"targetScope":"site","affectedUrls":1,"checkedUrls":9},
+            {"reviewState":"needs-verification","evidence":"PRIVATE"},
+            {"brokenDestinations":{"observed":2,"sampled":true}},
+            {"ruleId":"outside-preview"}
+        ]}});
+        let bytes = serde_json::to_vec(&report).unwrap();
+        let rows = read_priorities(&mut bytes.as_slice()).unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), 3);
+        assert_eq!(rows[0]["targetScope"], "site");
+        assert_eq!(rows[0]["checkedUrls"], 9);
+        assert_eq!(rows[1]["reviewState"], "needs-verification");
+        assert_eq!(rows[2]["brokenDestinations"]["observed"], 2);
+        assert!(!rows.to_string().contains("PRIVATE"));
+    }
 
     #[test]
     fn version_three_separates_provisional_scores_and_mixed_repair_evidence() {

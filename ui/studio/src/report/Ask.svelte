@@ -25,7 +25,7 @@
   event.preventDefault();
   void ask(query);
 }}>
-  <input id="ask-sonjoo" type="text" autocomplete="off" dir="auto" bind:this={input}
+  <input id="ask-sonjoo" type="text" autocomplete="off" dir={query ? "auto" : undefined} bind:this={input}
     placeholder={t('Ask about this audit…')} aria-label={t('Ask about this audit…')}
     maxlength="200" bind:value={query} />
   <div class="ask-actions flex items-center justify-between gap-2">

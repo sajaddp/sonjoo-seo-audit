@@ -49,7 +49,7 @@ function initializeShell() {
   function showHint(event) {
     const action = event.target.closest('a, summary, button');
     if (!action || phone.matches || !document.documentElement.classList.contains('compact')) return;
-    hint.textContent = action.title || action.textContent.trim();
+    hint.textContent = action.title || action.getAttribute('aria-label') || action.textContent.trim();
     const box = action.getBoundingClientRect();
     hint.style.top = Math.min(innerHeight - 36, Math.max(4, box.top)) + 'px';
     hint.hidden = false;
@@ -93,7 +93,7 @@ function initializeShell() {
   closeMenu.addEventListener('click', () => setMenu(false));
   shade.addEventListener('click', () => setMenu(false));
   sidebar.addEventListener('keydown', (event) => {
-    if (!document.body.classList.contains('nav-open')) return;
+    if (!document.body.classList.contains('nav-open') || event.target.closest('dialog:modal')) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       setMenu(false);
@@ -111,9 +111,20 @@ function initializeShell() {
       }
     }
   });
+  window.addEventListener('keydown', event => {
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || select('dialog:modal')) return;
+    event.preventDefault();
+    if (phone.matches) setMenu(false, false);
+    (select('[data-page-search]') ?? select('[aria-controls="project-picker"]'))?.click();
+  });
   phone.addEventListener('change', () => {
     hideHint();
-    if (phone.matches) return;
+    const modal = sidebar.querySelector('dialog:modal');
+    if (modal) modal.close();
+    if (phone.matches) {
+      if (modal) menu.focus();
+      return;
+    }
     const wasOpen = document.body.classList.contains('nav-open');
     setMenu(false, false);
     if (wasOpen) (sidebar.querySelector('[aria-current]') ?? sidebar.querySelector('.wordmark')).focus();
