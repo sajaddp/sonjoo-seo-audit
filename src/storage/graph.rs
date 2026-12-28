@@ -52,6 +52,39 @@ pub(super) fn write(db: &Connection, id: &str, index: &Staged) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn inventory_stats(db: &Connection, id: &str) -> Result<Option<String>> {
+    let Some((pages, _)) = counts(db, id)? else {
+        return Ok(None);
+    };
+    let mut sources = std::collections::BTreeSet::new();
+    let mut measured = 0usize;
+    let mut count = 0usize;
+    let mut lease = crate::resource::MemoryBudget::reader().acquire("inventory reader", 0)?;
+    let mut query = db.prepare("SELECT data FROM native_crawl_rows WHERE audit_id=?1")?;
+    let mut cursor = query.query([id])?;
+    while let Some(row) = cursor.next()? {
+        let data = row.get_ref(0)?.as_str()?;
+        lease.cover_json(data.as_bytes())?;
+        let row: Value = serde_json::from_str(data)?;
+        count += 1;
+        measured += usize::from(crate::explorer::measurement(&row) == "measured");
+        for source in row["sources"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if !sources.contains(source) {
+                sources.insert(source.to_owned());
+            }
+        }
+    }
+    ensure!(count == pages, "Incomplete saved crawl index section rows");
+    Ok(Some(
+        json!({"measured":measured,"sources":sources}).to_string(),
+    ))
+}
+
 pub(super) fn counts(db: &Connection, id: &str) -> Result<Option<(usize, usize)>> {
     Ok(db
         .query_row(
@@ -136,6 +169,7 @@ mod tests {
         )?;
         let mut db = Connection::open_in_memory()?;
         db.execute_batch(AUDIT_SCHEMA)?;
+        db.execute_batch(archive::SCHEMA)?;
         db.execute_batch(SCHEMA)?;
         db.execute("INSERT INTO native_audits(audit_id,domain,source,result)VALUES('test','example.test','cli',?1)",[serde_json::to_string(&json!({"extras":{"crawlIndex":staged.header}}))?])?;
         db.execute_batch("CREATE TRIGGER fail_edge BEFORE INSERT ON native_crawl_edges BEGIN SELECT raise(ABORT,'disk full'); END;")?;
@@ -147,6 +181,8 @@ mod tests {
         db.execute_batch("DROP TRIGGER fail_edge;")?;
         write(&db, "test", &staged)?;
         assert_eq!(counts(&db, "test")?, Some((2, 3)));
+        archive::write(&db, "test", std::io::Cursor::new([1u8]), 1)?;
+        archive::save_dashboard(&db, "test", &json!({}), |out| Ok(out.write_all(b"{}")?))?;
         let expected = serde_json::to_value(&staged)?;
 
         for section in [Section::Overview, Section::Outlinks, Section::Inlinks] {
@@ -172,6 +208,20 @@ mod tests {
                 counts: (2, 3),
             },
         };
+        for status in [None, Some("200"), Some("404")] {
+            let query =
+                explorer::InventoryQuery::parse(|key| if key == "status" { status } else { None })?;
+            for offset in [0, 1, 2] {
+                let scan =
+                    query.listing(offset, 1, &mut Default::default(), Value::clone, |visit| {
+                        source.visit("rows", visit)?;
+                        Ok(Some(staged.header.clone()))
+                    })?;
+                let window =
+                    query.window(&source, offset, 1, &mut Default::default(), Value::clone)?;
+                assert_eq!(window, scan);
+            }
+        }
         for name in ["rows", "links"] {
             let mut actual = Vec::new();
             source.visit(name, |row| {

@@ -1,7 +1,7 @@
 //! Indexed chunks of the gzip stream.
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, Write};
 
 const CHUNK_BYTES: usize = 1024 * 1024;
 
@@ -10,12 +10,85 @@ CREATE TABLE IF NOT EXISTS native_audit_archives (
     audit_id TEXT PRIMARY KEY REFERENCES native_audits(audit_id) ON DELETE CASCADE,
     bytes INTEGER NOT NULL CHECK (bytes > 0)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS native_dashboard (
+    audit_id TEXT PRIMARY KEY REFERENCES native_audit_archives(audit_id) ON DELETE CASCADE,
+    version TEXT NOT NULL,
+    priorities TEXT NOT NULL,
+    inventory TEXT,
+    detail BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS native_audit_chunks (
     audit_id TEXT NOT NULL REFERENCES native_audit_archives(audit_id) ON DELETE CASCADE,
     ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
     data BLOB NOT NULL CHECK (length(data) BETWEEN 1 AND 1048576),
     PRIMARY KEY (audit_id, ordinal)
 ) WITHOUT ROWID;";
+
+// Saved audits are immutable. Rebuild from the canonical archive if this version
+// has different rule metadata or the audit predates the dashboard projection.
+pub(super) fn save_dashboard(
+    db: &Connection,
+    id: &str,
+    summary: &serde_json::Value,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<()> {
+    let mut file = tempfile::tempfile()?;
+    crate::reports::write_gzip_json(&mut file, write)?;
+    let length = file.stream_position()?;
+    // The full archive is chunked and can exceed SQLite's single-value limit.
+    let length = if length <= super::NATIVE_TEXT_LIMIT as u64 {
+        length
+    } else {
+        0
+    };
+    file.rewind()?;
+    let priorities = crate::reports::agent::priorities(summary);
+    db.execute(
+        "INSERT OR REPLACE INTO native_dashboard(audit_id,version,priorities,detail,inventory) VALUES(?1,?2,?3,zeroblob(?4),?5)",
+        params![id, env!("CARGO_PKG_VERSION"), serde_json::to_string(&priorities)?, length,super::graph::inventory_stats(db,id)?],
+    )?;
+    if length == 0 {
+        return Ok(());
+    }
+    let mut blob = db.blob_open(
+        rusqlite::MAIN_DB,
+        "native_dashboard",
+        "detail",
+        db.last_insert_rowid(),
+        false,
+    )?;
+    ensure!(
+        io::copy(&mut file, &mut blob)? == length,
+        "Truncated dashboard projection"
+    );
+    blob.close()?;
+    Ok(())
+}
+
+pub(super) fn write_dashboard(db: &Connection, id: &str, out: &mut dyn Write) -> Result<bool> {
+    let row = db
+        .query_row(
+            "SELECT rowid FROM native_dashboard WHERE audit_id=?1 AND version=?2 AND length(detail)>0",
+            params![id, env!("CARGO_PKG_VERSION")],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?;
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    let blob = db.blob_open(rusqlite::MAIN_DB, "native_dashboard", "detail", row, true)?;
+    io::copy(&mut flate2::read::GzDecoder::new(blob), out)?;
+    Ok(true)
+}
+
+pub(super) fn priorities(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT priorities FROM native_dashboard WHERE audit_id=?1 AND version=?2",
+        params![id, env!("CARGO_PKG_VERSION")],
+        |row| row.get(0),
+    )
+    .optional()
+}
 
 /// The caller inserts the report metadata and findings in the same transaction.
 pub(super) fn write(db: &Connection, id: &str, mut source: impl Read, bytes: u64) -> Result<()> {

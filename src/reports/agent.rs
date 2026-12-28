@@ -314,7 +314,11 @@ fn summary_header(reader: impl Read) -> Result<Value> {
 
 pub(crate) fn read_priorities(reader: &mut dyn Read) -> Result<Value> {
     let header = summary_header(reader)?;
-    Ok(summary::repair_queue(&header["reportSummary"])
+    Ok(priorities(&header["reportSummary"]))
+}
+
+pub(crate) fn priorities(summary: &Value) -> Value {
+    summary::repair_queue(summary)
         .unwrap_or_default()
         .iter()
         .take(3)
@@ -329,7 +333,7 @@ pub(crate) fn read_priorities(reader: &mut dyn Read) -> Result<Value> {
                 "recommendation": fix["recommendation"],
             })
         })
-        .collect())
+        .collect()
 }
 
 pub fn read_summary(reader: impl Read) -> Result<Value> {

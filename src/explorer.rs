@@ -1482,6 +1482,67 @@ impl<'a> InventoryQuery<'a> {
             })
     }
 
+    /// The indexed default order is already URL order. Only decode the requested
+    /// rows when the immutable audit has complete inventory counters.
+    pub(crate) fn window(
+        &self,
+        source: &Source<'_>,
+        offset: usize,
+        limit: usize,
+        retained: &mut crate::resource::OwnedDocument,
+        project: impl Fn(&Value) -> Value,
+    ) -> Result<Option<Value>> {
+        use rusqlite::OptionalExtension;
+        let stats = match &source.rows {
+            SourceRows::Indexed { db, id, counts }
+                if self.sort.is_none() && self.content.is_none() && !self.has_filters() =>
+            {
+                db.query_row(
+                    "SELECT inventory FROM native_dashboard
+                     WHERE audit_id=?1 AND version=?2 AND inventory IS NOT NULL",
+                    rusqlite::params![id, env!("CARGO_PKG_VERSION")],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .map(|stats| (db, id, counts.0, stats))
+            }
+            _ => None,
+        };
+        if let Some((db, id, count, stats)) = stats {
+            let n = db.query_row(
+                "SELECT count(*) FROM native_crawl_rows WHERE audit_id=?1",
+                [id],
+                |r| r.get::<_, usize>(0),
+            )?;
+            anyhow::ensure!(n == count, "Incomplete saved crawl index section rows");
+            let mut query = db.prepare(
+                "SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url LIMIT ?2 OFFSET ?3"
+            )?;
+            let mut cursor = query.query(rusqlite::params![id, limit, offset])?;
+            let mut lease = source.budget().acquire("inventory reader", 0)?;
+            let mut selected = Vec::new();
+            while let Some(row) = cursor.next()? {
+                let raw = row.get_ref(0)?.as_str()?;
+                lease.cover_json(raw.as_bytes())?;
+                let item = project(&serde_json::from_str(raw)?);
+                serde_json::to_writer(&mut *retained, &item)?;
+                selected.push(item);
+            }
+            let mut result: Value = serde_json::from_str(&stats)?;
+            for key in ["scope", "coverage", "invalidRows"] {
+                result[key] = source.header[key].clone();
+            }
+            result["total"] = json!(n);
+            result["population"] = json!(n);
+            result["rows"] = Value::Array(selected);
+            return Ok(Some(result));
+        }
+        self.listing(offset, limit, retained, project, |visit| {
+            source.visit("rows", visit)?;
+            Ok(Some(source.header.clone()))
+        })
+    }
+
     /// Scan a saved or staged inventory in its recorded order. Only an explicit
     /// sort needs a disk index. The response owns just the requested window.
     pub(crate) fn listing(

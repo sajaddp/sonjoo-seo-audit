@@ -1099,10 +1099,17 @@ impl Store {
         Ok(out)
     }
     pub fn detail(&self, id: &str) -> Result<Value> {
-        self.audit_detail(id, true, None)
+        let connection = self.connection()?;
+        Self::project_detail(&connection.unchecked_transaction()?, id, None)
     }
     pub fn report(&self, id: &str) -> Result<Value> {
-        self.audit_detail(id, false, None)
+        let connection = self.connection()?;
+        let snapshot = connection.unchecked_transaction()?;
+        let mut meta = audit_history_row(&snapshot, id)?;
+        let raw = Self::read_snapshot(&snapshot, id, Self::decode_report)?;
+        meta["totalRules"] = json!(finding_count(&raw));
+        meta["run"] = raw["run"].clone();
+        Ok(audit_data(raw, meta, false))
     }
 
     /// Render a saved text report by scanning its recorded page results.
@@ -1181,93 +1188,67 @@ impl Store {
     }
 
     pub(crate) fn write_detail(&self, id: &str, out: &mut dyn Write) -> Result<()> {
+        let connection = self.connection()?;
+        let snapshot = connection.unchecked_transaction()?;
+        if archive::write_dashboard(&snapshot, id, out)? {
+            return Ok(());
+        }
         let mut fields = Deferred::new()?;
-        let detail = self.audit_detail(id, true, Some(&mut fields))?;
+        let detail = Self::prepare_dashboard(snapshot, id, &mut fields)?;
         fields.write(&detail, out)
     }
-    fn audit_detail(
-        &self,
+
+    pub(crate) fn dashboard_priorities(&self, id: &str) -> Result<Value> {
+        let connection = self.connection()?;
+        let snapshot = connection.unchecked_transaction()?;
+        audit_history_row(&snapshot, id)?;
+        if let Some(json) = archive::priorities(&snapshot, id)? {
+            return Ok(serde_json::from_str(&json)?);
+        }
+        if archive::Reader::open(&snapshot, id)?.is_none() {
+            return Self::read_snapshot(&snapshot, id, crate::reports::agent::read_priorities);
+        }
+        let detail = Self::prepare_dashboard(snapshot, id, &mut Deferred::new()?)?;
+        Ok(crate::reports::agent::priorities(
+            &detail["result"]["reportSummary"],
+        ))
+    }
+
+    // Older archives pay for one scan, whichever view the user opens first.
+    // Publish in the same snapshot so a concurrent delete cannot repopulate it.
+    fn prepare_dashboard(
+        snapshot: rusqlite::Transaction<'_>,
         id: &str,
-        aggregate: bool,
-        mut fields: Option<&mut Deferred>,
+        fields: &mut Deferred,
     ) -> Result<Value> {
-        let mut connection = self.connection()?;
-        let snapshot = connection.transaction()?;
-        let mut meta = audit_history_row(&snapshot, id)?;
-        let projection = if aggregate {
-            Some(Self::read_snapshot(&snapshot, id, |reader| {
-                detail::read_with_fields(
-                    reader,
-                    detail::Projection::Dashboard,
-                    None,
-                    fields.as_deref_mut(),
-                )
-            })?)
-        } else {
-            None
-        };
-        let mut value = if let Some(projected) = projection {
-            meta["totalRules"] = json!(projected.finding_count);
-            meta["run"] = projected.raw["run"].clone();
-            let weights = category_weights(&projected.raw);
-            wrap_audit(projected.raw, meta, weights)
-        } else {
-            ensure!(fields.is_none(), "Ambiguous stored audit");
-            let raw = Self::read_snapshot(&snapshot, id, Self::decode_report)?;
-            meta["totalRules"] = json!(finding_count(&raw));
-            meta["run"] = raw["run"].clone();
-            audit_data(raw, meta, aggregate)
-        };
-        if !aggregate {
-            return Ok(value);
-        }
-        let result = value["result"]
-            .as_object_mut()
-            .expect("audit result object");
-        if let Some(Value::Object(mut page)) = result.remove("page") {
-            let metadata = page.contains_key("socialMeta");
-            page.retain(|key, value| match key.as_str() {
-                "customExtraction" => value.as_array().is_some_and(|entries| !entries.is_empty()),
-                "openGraph" => true,
-                "socialMeta" | "canonicalEvidence" | "contentStats" | "title" | "description"
-                | "documentUrl" => metadata,
-                _ => false,
-            });
-            if !page.is_empty() {
-                result.insert("page".into(), Value::Object(page));
+        let detail = Self::project_detail(&snapshot, id, Some(fields))?;
+        if archive::Reader::open(&snapshot, id)?.is_some()
+            && archive::priorities(&snapshot, id)?.is_none()
+        {
+            let saved =
+                archive::save_dashboard(&snapshot, id, &detail["result"]["reportSummary"], |out| {
+                    fields.write(&detail, out)
+                })
+                .and_then(|_| Ok(snapshot.commit()?));
+            // Reading an existing audit must still work when the optional index
+            // cannot be saved (e.g. another writer changed the snapshot).
+            if let Err(error) = saved {
+                eprintln!("Could not cache the saved audit view: {error}");
             }
         }
-        let scoring_version = result
-            .get("run")
-            .and_then(|run| run.get("scoringVersion"))
-            .cloned();
-        let scoring_rules_selected = result
-            .get("run")
-            .and_then(|run| run.get("scoringRulesSelected"))
-            .cloned();
-        for key in ["schemaVersion", "run", "warnings"] {
-            result.remove(key);
-        }
-        if let Some(version) = scoring_version {
-            result.insert("scoringVersion".into(), version);
-        }
-        if let Some(selected) = scoring_rules_selected {
-            result.insert("scoringRulesSelected".into(), selected);
-        }
-        let mut extras = result
-            .get_mut("extras")
-            .and_then(Value::as_object_mut)
-            .map(std::mem::take)
-            .unwrap_or_default();
-        for key in ["scoreCap", "waivedCaps"] {
-            if let Some(v) = result.get(key) {
-                extras.insert(key.into(), v.clone());
-            }
-        }
-        if !extras.is_empty() {
-            result.insert("extras".into(), Value::Object(extras));
-        }
-        Ok(value)
+        Ok(detail)
+    }
+
+    fn project_detail(
+        snapshot: &rusqlite::Transaction<'_>,
+        id: &str,
+        fields: Option<&mut Deferred>,
+    ) -> Result<Value> {
+        let meta = audit_history_row(snapshot, id)?;
+        let projected = Self::read_snapshot(snapshot, id, |reader| {
+            detail::read_with_fields(reader, detail::Projection::Dashboard, None, fields)
+        })?;
+        Ok(dashboard_detail(projected, meta))
     }
     pub fn trend(&self, domain: &str, limit: usize) -> Result<Vec<Value>> {
         let mut out = self
@@ -1594,6 +1575,60 @@ fn rank(status: &str) -> u8 {
 pub fn detail(raw: Value, meta: Value) -> Value {
     audit_data(raw, meta, true)
 }
+fn dashboard_detail(projected: detail::StoredDetail, mut meta: Value) -> Value {
+    meta["totalRules"] = json!(projected.finding_count);
+    meta["run"] = projected.raw["run"].clone();
+    let weights = category_weights(&projected.raw);
+    let mut value = wrap_audit(projected.raw, meta, weights);
+    let result = value["result"]
+        .as_object_mut()
+        .expect("audit result object");
+    if let Some(Value::Object(mut page)) = result.remove("page") {
+        let metadata = page.contains_key("socialMeta");
+        page.retain(|key, value| match key.as_str() {
+            "customExtraction" => value.as_array().is_some_and(|entries| !entries.is_empty()),
+            "openGraph" => true,
+            "socialMeta" | "canonicalEvidence" | "contentStats" | "title" | "description"
+            | "documentUrl" => metadata,
+            _ => false,
+        });
+        if !page.is_empty() {
+            result.insert("page".into(), Value::Object(page));
+        }
+    }
+    let scoring_version = result
+        .get("run")
+        .and_then(|run| run.get("scoringVersion"))
+        .cloned();
+    let scoring_rules_selected = result
+        .get("run")
+        .and_then(|run| run.get("scoringRulesSelected"))
+        .cloned();
+    for key in ["schemaVersion", "run", "warnings"] {
+        result.remove(key);
+    }
+    if let Some(version) = scoring_version {
+        result.insert("scoringVersion".into(), version);
+    }
+    if let Some(selected) = scoring_rules_selected {
+        result.insert("scoringRulesSelected".into(), selected);
+    }
+    let mut extras = result
+        .get_mut("extras")
+        .and_then(Value::as_object_mut)
+        .map(std::mem::take)
+        .unwrap_or_default();
+    for key in ["scoreCap", "waivedCaps"] {
+        if let Some(v) = result.get(key) {
+            extras.insert(key.into(), v.clone());
+        }
+    }
+    if !extras.is_empty() {
+        result.insert("extras".into(), Value::Object(extras));
+    }
+    value
+}
+
 fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
     let cat_weights = category_weights(&raw);
     if aggregate {
@@ -2335,13 +2370,17 @@ fn insert_saved_audit(
     project: Option<&str>,
     config: Option<&Value>,
 ) -> Result<()> {
-    insert_audit_rows(c, id, &audit, source, project, config)?;
     let result = audit.header();
     // Skip the text buffer when the compact findings alone exceed its limit.
     // Smaller spools can still cross it as indexed evidence expands.
-    let payload = if result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES
-        || matches!(&audit, AuditSource::Spooled(report) if report.finding_bytes > NATIVE_TEXT_LIMIT)
-    {
+    let large = result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES
+        || matches!(&audit, AuditSource::Spooled(report) if report.finding_bytes > NATIVE_TEXT_LIMIT);
+    let mut grouped = match audit {
+        AuditSource::Spooled(report) if large => Some(detail::DashboardIndex::new(report)),
+        _ => None,
+    };
+    insert_audit_rows(c, id, &audit, source, project, config, &mut grouped)?;
+    let payload = if large {
         NativePayload::Gzip(NativePayload::encoder()?)
     } else {
         NativePayload::Text(Vec::new())
@@ -2404,6 +2443,20 @@ fn insert_saved_audit(
             if let Some(index) = &report.inventory {
                 graph::write(c, id, index)?;
             }
+            if let Some(mut groups) = grouped {
+                let mut fields = Deferred::new()?;
+                let raw = detail::spooled(report, &mut fields, Some(&mut groups))?;
+                let finding_count = (0..raw["categoryResults"].as_array().unwrap().len())
+                    .map(|index| report.row_count(index))
+                    .sum();
+                let value = dashboard_detail(
+                    detail::StoredDetail { raw, finding_count },
+                    audit_history_row(c, id)?,
+                );
+                archive::save_dashboard(c, id, &value["result"]["reportSummary"], |out| {
+                    fields.write(&value, out)
+                })?;
+            }
         }
         if let Some(details) = result["extras"]["crawlIndex"]["details"].as_object() {
             let mut statement = c.prepare(
@@ -2435,6 +2488,7 @@ fn insert_audit_rows(
     source: &str,
     project: Option<&str>,
     config: Option<&Value>,
+    grouped: &mut Option<detail::DashboardIndex>,
 ) -> Result<()> {
     let result = audit.header();
     let url = scrub_url(
@@ -2508,8 +2562,14 @@ fn insert_audit_rows(
         let cid = category["categoryId"].as_str().unwrap_or("");
         let def = defs.iter().find(|d| d["id"] == cid);
         c.execute("INSERT INTO audit_categories(audit_id,category_id,category_name,score,weight,pass_count,warn_count,fail_count)VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![row,cid,def.and_then(|d|d["name"].as_str()).unwrap_or(cid),category["score"].as_i64().unwrap_or(UNAVAILABLE_SCORE),crate::reports::report_category_weight(result,cid) as i64,category["passCount"].as_i64().unwrap_or(0),category["warnCount"].as_i64().unwrap_or(0),category["failCount"].as_i64().unwrap_or(0)])?;
+        // Fold the dashboard groups while indexing each finding, without rereading the archive.
         audit.visit_category_rows(index, category, |r| {
             let rid = r["ruleId"].as_str().unwrap_or("");
+            if let Some(groups) = grouped
+                && !groups.record(index, rid, r)
+            {
+                *grouped = None;
+            }
             let page_url = r["details"]["pageUrl"].as_str();
             let raw_url = page_url.unwrap_or(&url);
             if cached_url.as_deref() != Some(raw_url) {
@@ -2713,7 +2773,7 @@ pub(crate) fn write_transient_spool(
 ) -> Result<()> {
     let mut fields = Deferred::new()?;
     let weights = category_weights(&result.header);
-    let raw = detail::spooled(result, &mut fields)?;
+    let raw = detail::spooled(result, &mut fields, None)?;
     let detail = transient_projected_detail(raw, id, state, weights);
     fields.write(&detail, out)
 }
@@ -3316,6 +3376,8 @@ mod tests {
         // Simulate a large spool without allocating a multi-megabyte fixture.
         let original_bytes = report.finding_bytes;
         report.finding_bytes = NATIVE_TEXT_LIMIT + 1;
+        // The dashboard must derive its repair queue from the archived rows.
+        report.report_summary = json!({"fixQueue":[]});
         let large = store
             .save_spooled_with(&report, "dashboard", None, None)
             .unwrap();
@@ -3323,6 +3385,29 @@ mod tests {
         assert!(archive::Reader::open(&db, &audit_id).unwrap().is_none());
         assert!(archive::Reader::open(&db, &large).unwrap().is_some());
         assert_eq!(store.raw(&large).unwrap(), store.raw(&audit_id).unwrap());
+        let mut fast = Vec::new();
+        store.write_detail(&large, &mut fast).unwrap();
+        let priorities = store.dashboard_priorities(&large).unwrap();
+        assert_eq!(
+            db.execute("DELETE FROM native_dashboard WHERE audit_id=?1", [&large])
+                .unwrap(),
+            1
+        );
+        let mut scanned = Vec::new();
+        store.write_detail(&large, &mut scanned).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fast).unwrap(),
+            serde_json::from_slice::<Value>(&scanned).unwrap()
+        );
+        assert!(archive::priorities(&db, &large).unwrap().is_some());
+        assert_eq!(priorities, store.dashboard_priorities(&large).unwrap());
+        db.execute("UPDATE native_dashboard SET version='stale', priorities='[]', detail=x'01' WHERE audit_id=?1",[&large]).unwrap();
+        assert_eq!(priorities, store.dashboard_priorities(&large).unwrap());
+        let mut refreshed = Vec::new();
+        store.write_detail(&large, &mut refreshed).unwrap();
+        assert_eq!(scanned, refreshed);
+        assert!(store.delete(&large).unwrap());
+        assert!(archive::priorities(&db, &large).unwrap().is_none());
         report.finding_bytes = original_bytes;
 
         // The compressed path keeps ordered coverage available for validation.

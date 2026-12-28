@@ -1846,7 +1846,7 @@ fn architecture_read_failed() -> Response {
 fn inventory_window(
     query: &[(String, String)],
     budget: crate::resource::MemoryBudget,
-    scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<Option<Value>>,
+    source: crate::explorer::Source<'_>,
 ) -> Response {
     let selection = match crate::explorer::InventoryQuery::parse(|key| field(query, key)) {
         Ok(selection) => selection,
@@ -1869,7 +1869,7 @@ fn inventory_window(
         Some(source) => prompts::preview(row, source),
         None => crate::explorer::inventory_listing_row(row),
     };
-    match selection.listing(offset, limit, &mut retained, project, scan) {
+    match selection.window(&source, offset, limit, &mut retained, project) {
         Ok(Some(value)) => good(value),
         Ok(None) => crawl_unavailable(),
         Err(error) => fail(
@@ -2218,10 +2218,7 @@ fn crawl_inventory(
             Err(e) => error(e),
         };
     }
-    inventory_window(query, budget, |visit| {
-        source.visit("rows", visit)?;
-        Ok(Some(source.header))
-    })
+    inventory_window(query, budget, source)
 }
 
 async fn streamed_crawl_comparison(
@@ -4292,6 +4289,49 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if exporting {
                 return invalid_export(field(&query, "format").unwrap_or_default());
             }
+            if seg.len() == 3 && method == "GET" {
+                let Ok(slot) = app.json_slots.clone().acquire_owned().await else {
+                    return fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        "History unavailable",
+                    );
+                };
+                let store = app.store.clone();
+                let id = id.to_owned();
+                let priorities = field(&query, "view") == Some("priorities");
+                return tokio::task::spawn_blocking(move || {
+                    let _slot = slot;
+                    let response = if priorities {
+                        store.dashboard_priorities(&id).map(good)
+                    } else {
+                        report_file(|out| store.write_detail(&id, out)).map(detail_body)
+                    };
+                    match response {
+                        Ok(response) => response,
+                        Err(e) if e.to_string() == "not-found" => api_error(
+                            StatusCode::NOT_FOUND,
+                            "not-found",
+                            format!("Audit {id} was not found."),
+                            Some("GET /api/audits lists the stored audits."),
+                            None,
+                        ),
+                        Err(e) => fail(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "report-error",
+                            e.to_string(),
+                        ),
+                    }
+                })
+                .await
+                .unwrap_or_else(|_| {
+                    fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "report-error",
+                        "Could not prepare the report.",
+                    )
+                });
+            }
             if let Err(e) = app.store.check_report_history(id) {
                 if e.to_string() != "not-found" {
                     return fail(
@@ -4304,87 +4344,44 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     StatusCode::NOT_FOUND,
                     "not-found",
                     format!("Audit {id} was not found."),
-                    if seg.len() == 3 && method == "GET" {
-                        Some("GET /api/audits lists the stored audits.")
-                    } else {
-                        None
-                    },
+                    None,
                     None,
                 );
             }
-            if seg.len() == 3 {
-                if method == "GET" {
-                    if field(&query, "view") == Some("priorities") {
-                        let Ok(slot) = app.json_slots.clone().acquire_owned().await else {
+            if seg.len() == 3 && method == "DELETE" {
+                let mut session = app.inner.lock().unwrap();
+                session.expire_result();
+                if matches!(session.result.as_ref(), Some(RetainedReport::Saved(saved)) if saved == id)
+                {
+                    // The recent-run routes remain available even when its history entry is deleted.
+                    let file = report_file(|writer| {
+                        app.store.read_agent_report(id, |reader| {
+                            io::copy(reader, writer)?;
+                            Ok(())
+                        })
+                    });
+                    let file = match file {
+                        Ok(file) => file,
+                        Err(error) => {
                             return fail(
                                 StatusCode::INTERNAL_SERVER_ERROR,
                                 "internal",
-                                "History unavailable",
+                                error.to_string(),
                             );
-                        };
-                        let store = app.store.clone();
-                        let id = id.to_owned();
-                        return match tokio::task::spawn_blocking(move || {
-                            let _slot = slot;
-                            store.read_agent_report(&id, reports::agent::read_priorities)
-                        })
-                        .await
-                        {
-                            Ok(Ok(value)) => good(value),
-                            _ => fail(
-                                StatusCode::INTERNAL_SERVER_ERROR,
-                                "report-error",
-                                "Could not read the repair queue.",
-                            ),
-                        };
-                    }
-                    return match report_file(|out| app.store.write_detail(id, out)) {
-                        Ok(file) => detail_body(file),
-                        Err(e) => fail(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "report-error",
-                            e.to_string(),
-                        ),
+                        }
                     };
+                    session.result = Some(RetainedReport::Temporary(Arc::new(Mutex::new(file))));
                 }
-                if method == "DELETE" {
-                    let mut session = app.inner.lock().unwrap();
-                    session.expire_result();
-                    if matches!(session.result.as_ref(), Some(RetainedReport::Saved(saved)) if saved == id)
-                    {
-                        // The recent-run routes remain available even when its history entry is deleted.
-                        let file = report_file(|writer| {
-                            app.store.read_agent_report(id, |reader| {
-                                io::copy(reader, writer)?;
-                                Ok(())
-                            })
-                        });
-                        let file = match file {
-                            Ok(file) => file,
-                            Err(error) => {
-                                return fail(
-                                    StatusCode::INTERNAL_SERVER_ERROR,
-                                    "internal",
-                                    error.to_string(),
-                                );
-                            }
-                        };
-                        session.result =
-                            Some(RetainedReport::Temporary(Arc::new(Mutex::new(file))));
-                    }
-                    return match app.store.delete(id) {
-                        Ok(_) => {
-                            if let Ok(mut cache) = app.architecture.lock()
+                return match app.store.delete(id) {
+                    Ok(_) => {
+                        if let Ok(mut cache) = app.architecture.lock()
                                 && cache.as_ref().is_some_and(|view| matches!(&view.key, ArchitectureKey::Saved(key) if key == id)) {
                                     *cache = None;
                                 }
-                            StatusCode::NO_CONTENT.into_response()
-                        }
-                        Err(e) => {
-                            fail(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
-                        }
-                    };
-                }
+                        StatusCode::NO_CONTENT.into_response()
+                    }
+                    Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()),
+                };
             }
             if comparing {
                 if let Some(against) = against
