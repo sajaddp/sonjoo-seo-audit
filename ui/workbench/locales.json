@@ -1158,6 +1158,8 @@
     "Reset filters": {"fa": "بازنشانی فیلترها", "ar": "إعادة ضبط عوامل التصفية", "zh-CN": "重置筛选", "ru": "Сбросить фильтры", "tr": "Filtreleri sıfırla"},
     "No matching fixes": {"fa": "اصلاحی یافت نشد", "ar": "لا توجد إصلاحات مطابقة", "zh-CN": "没有匹配的修复项", "ru": "Подходящих исправлений нет", "tr": "Eşleşen düzeltme yok"},
     "Open all checks": {"fa": "نمایش همهٔ بررسی‌ها", "ar": "فتح كل الفحوص", "zh-CN": "打开所有检查", "ru": "Открыть все проверки", "tr": "Tüm kontrolleri aç"},
+    "Search prioritized fixes": {"fa": "جست‌وجو در اصلاحات اولویت‌دار", "ar": "البحث في الإصلاحات ذات الأولوية", "zh-CN": "搜索优先修复项", "ru": "Поиск по приоритетным исправлениям", "tr": "Öncelikli düzeltmelerde ara"},
+    "Search prioritized issues": {"fa": "جست‌وجو در مشکلات اولویت‌دار", "ar": "البحث في المشاكل ذات الأولوية", "zh-CN": "搜索优先问题", "ru": "Поиск по приоритетным проблемам", "tr": "Öncelikli sorunlarda ara"},
     "Search findings": {"fa": "جست‌وجو در یافته‌ها", "ar": "البحث في النتائج", "zh-CN": "搜索结果", "ru": "Поиск по результатам", "tr": "Bulgularda ara"},
     "Classification": {"fa": "طبقه‌بندی", "ar": "التصنيف", "zh-CN": "分类", "ru": "Класс", "tr": "Sınıflandırma"},
     "Validation": {"fa": "اعتبارسنجی", "ar": "التحقق", "zh-CN": "验证", "ru": "Проверка", "tr": "Doğrulama"},

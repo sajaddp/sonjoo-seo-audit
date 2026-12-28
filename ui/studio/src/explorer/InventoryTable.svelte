@@ -62,7 +62,7 @@
       {#if origin}<span><span class="inventory-origin">{origin}</span>{row.url.slice(origin.length)}</span>{:else}{row.url}{/if}
     </a>
   {:else if key === 'status'}
-    <UrlStatus {row} index={false}/>
+    <UrlStatus {row} index={false} narrow={width(column) < column.width}/>
   {:else if key === 'indexability'}
     <div>
       <UrlStatus {row} http={false}/>

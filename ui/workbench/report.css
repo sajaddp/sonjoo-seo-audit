@@ -149,7 +149,7 @@
   background: var(--nav);
   border-radius: 6px;
 }
-.issue-views a { font-weight: 650; font-size: .85rem; text-decoration: none; color: var(--muted); padding: 5px 11px; border-radius: 4px; }
+.issue-views a { overflow-wrap: break-word; font-weight: 650; font-size: .85rem; text-decoration: none; color: var(--muted); padding: 5px 11px; border-radius: 4px; }
 .issue-views a[aria-current] { color: var(--accent); background: var(--surface); }
 .issue-views a:hover { color: var(--accent-strong); }
 .issue-actions:empty, .issue-links:empty { display: none; }
@@ -644,6 +644,14 @@
   padding: 12px 15px;
   border-block-end: 1px solid var(--line);
 }
+@media (width > 600px) {
+  .report-issue-filter .issue-filter-toggle { display: none; }
+}
+@media (max-width: 600px) {
+  .issue-filter-toggle { grid-column: 1 / -1; justify-self: start; }
+  .issue-filter-toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+  .issue-filter-toggle[aria-expanded="false"] ~ :is(.field, button) { display: none; }
+}
 .report-issue-filter .field { gap: 3px; }
 .report-issue-filter > p { grid-column: 1 / -1; }
 .report-issue-filter .field > span { color: var(--muted); font-size: var(--meta-size); font-weight: 620; }
@@ -738,7 +746,7 @@
 #fix-queue .report-issue-row > :is(.report-chip, .report-issue-distribution) { grid-area: status; }
 #fix-queue .report-issue-points { grid-area: points; max-width: 9rem; text-align: end; }
 @container (min-width: 52rem) {
-  #fix-queue .report-issue-filter:has(.field:nth-child(5)) {
+  #fix-queue .report-issue-filter:has(.field:nth-of-type(5)) {
     grid-template-columns: minmax(0, 1.7fr) repeat(4, minmax(0, 1fr)) auto;
   }
 }

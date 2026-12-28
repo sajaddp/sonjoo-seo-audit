@@ -286,7 +286,6 @@ button.inline-action:not(.icon-button) { padding-inline: 4px; background: transp
 }
 .sidebar .sidebar-nav a[aria-current="location"] { color: var(--muted); background: transparent; font-weight: 450; }
 .sidebar-meta a, .sidebar summary, .sidebar a:not([aria-current], .sidebar-new) svg { color: var(--muted); }
-.context-nav .report-nav-count { margin-inline-start: auto; font-size: .78rem; }
 .sidebar-foot {
   display: flex;
   align-items: center;
@@ -349,7 +348,7 @@ button.inline-action:not(.icon-button) { padding-inline: 4px; background: transp
   .compact .rail-projects, .compact .sidebar kbd { display: none; }
   .compact .sidebar :is(nav, .context-nav) :is(a, summary, button),
   .compact .sidebar :is(.wordmark, .sidebar-new) { justify-content: center; gap: 0; padding: 0; font-size: 0; }
-  .compact :is(.rail-label, .sidebar-foot, .sidebar summary span:last-child, .report-nav-count),
+  .compact :is(.rail-label, .sidebar-foot, .sidebar summary span:last-child),
   .compact .context-nav::before { display: none; }
   .compact .context-nav { padding-block-start: 10px; }
 }

@@ -662,6 +662,14 @@ try {
   await page.goto(`${base}${newer}#finding-unavailable-in-fixture`);
   await main.getByText('This finding is unavailable in this report. Choose a rule below.').waitFor();
   await page.goto(`${base}${newer}#report-findings`);
+  const mobileFilters = main.locator('#report-findings').getByRole('button', { name: /^Filters/ });
+  assert.equal(await mobileFilters.getAttribute('aria-expanded'), 'false');
+  await main.getByRole('searchbox', { name: 'Search findings' }).waitFor();
+  await mobileFilters.press('Enter');
+  await main.getByRole('combobox', { name: 'Status', exact: true }).selectOption('fail');
+  await mobileFilters.press('Space');
+  assert.match(await mobileFilters.innerText(), /\(1\)/);
+  await mobileFilters.press('Enter');
   await main.getByRole('combobox', { name: 'Status', exact: true }).selectOption('all');
   await main.getByRole('button', { name: 'Next rules' }).press('Enter');
   assert(await main.getByRole('region', { name: 'Rules', exact: true }).getByRole('link').first()
@@ -673,6 +681,9 @@ try {
     'The mobile report list shows full scores without horizontal scrolling');
   await page.goto(`${base}${newer}#fix-queue`);
   const priorityFix = main.getByRole('region', { name: 'Priority fixes' }).getByRole('link').first();
+  await priorityFix.waitFor();
+  assert(await priorityFix.evaluate(link => link.getBoundingClientRect().top < innerHeight),
+    'The first prioritized repair is visible without scrolling past mobile filters');
   await priorityFix.click();
   const backToFixes = main.getByRole('link', { name: 'Back to fixes' });
   await backToFixes.waitFor();

@@ -440,9 +440,10 @@ button.investigation-filter-tag:not(.icon-button) {
 
 @media (max-width: 760px) {
   .inventory-table td,
+  .inventory-table td[data-column=status],
   .inventory-table td:first-child { padding: 8px 6px; }
   .inventory-table button.inventory-sort:not(.icon-button),
-  .inventory-table th:first-child .inventory-sort:not(.icon-button) { padding: 5px 0 5px 6px; font-size: .75rem; }
+  .inventory-table th:first-child .inventory-sort:not(.icon-button) { padding: 5px 0; padding-inline-start: 6px; font-size: .75rem; }
   .inventory-table th:not([aria-sort]) .inventory-sort svg { display: none; }
   .inventory-table th[aria-sort]:is([data-column="status"], [data-column="indexability"]) .inventory-sort {
     display: grid;

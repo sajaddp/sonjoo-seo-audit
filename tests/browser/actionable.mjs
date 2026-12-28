@@ -430,6 +430,8 @@ try {
   assert.deepEqual(await fixQueue.locator('.report-issue-row').evaluateAll(rows => rows.map(row => row.hash)),
     ordered.map(item => '#fix-' + item.ruleId));
   assert.equal(ordered.length, 2, 'The same server policy is one repair');
+  assert.equal((await page.locator('.report-nav a[href="#fix-queue"]').textContent()).trim(), 'Issues');
+  assert.equal(await report.getByRole('link', { name: 'Prioritized fixes', exact: true }).innerText(), 'Prioritized fixes (2)');
   const headers = ['security-x-content-type-options', 'security-x-frame-options'];
   assert.deepEqual(ordered[1].affectedRuleIds, headers);
   await search.fill('X-Frame-Options');

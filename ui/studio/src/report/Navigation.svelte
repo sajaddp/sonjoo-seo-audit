@@ -8,6 +8,7 @@
   const symbols = { report:'summary', 'fix-validation':'check', 'fix-queue':'issues', 'search-console':'search',
     'crawl-explorer':'book', 'site-architecture':'scope-crawl', 'audit-comparison':'compare' };
   const visible = $derived(tabs.filter(([key,,,hidden]) => !hidden && key in symbols));
+  const priorityCount = $derived(tabs.find(([key]) => key === 'fix-queue')?.[2]);
   const current = $derived(parent === 'report-findings' ? 'fix-queue' : parent === 'crawl-comparison' ? 'audit-comparison' : parent);
   export function activate(key, source) { selected = key; parent = source; }
   export function linkFix(href) { fix = href; }
@@ -15,10 +16,9 @@
 
 {#if sidebar}
   <nav class="context-nav report-nav" aria-label={t('Report sections')} data-heading={t('Audit report')}>
-    {#each visible as [key,title,count]}
+    {#each visible as [key,title]}
       <a href={'#'+key} {title} aria-current={current === key ? 'location' : undefined}>
         <Icon name={symbols[key]} size={17}/>{title}
-        {#if count > 0}<span class="report-nav-count" aria-hidden="true">{count}</span>{/if}
       </a>
     {/each}
   </nav>
@@ -27,7 +27,9 @@
     {#each visible as [key,title]}<option value={key}>{title}</option>{/each}
   </select>
   <nav class="issue-views" aria-label={t('Issue views')} hidden={!['fix-queue','report-findings'].includes(selected)}>
-    <a href={fix} aria-current={selected === 'fix-queue'?'location':undefined}>{priority}</a>
+    <a href={fix} aria-current={selected === 'fix-queue'?'location':undefined}>
+      {priority} {#if priorityCount > 0}<span aria-hidden="true">({priorityCount})</span>{/if}
+    </a>
     <a href="#report-findings" aria-current={selected === 'report-findings'?'location':undefined}>{t('All checks')}</a>
   </nav>
   {#if tabs.some(([key,,,hidden]) => key === 'crawl-comparison' && !hidden)}

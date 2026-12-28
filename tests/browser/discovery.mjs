@@ -118,6 +118,12 @@ try {
   await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 0 4', exact: true }).waitFor();
   const pending = limitedInventory.getByRole('row').filter({ has: page.getByRole('link', { name: sitemapUrl, exact: true }) });
   await pending.getByText('Not fetched', { exact: true }).first().waitFor();
+  await page.setViewportSize({ width: 320, height: 780 });
+  const pendingHttp = pending.locator('[data-column="status"]');
+  await pendingHttp.getByText('—', { exact: true }).waitFor();
+  assert.equal(await pendingHttp.locator('.sr-only').textContent(), 'Not fetched');
+  await pending.locator('[data-column="indexability"]').getByText('Not fetched', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1360, height: 900 });
 
   await main.getByRole('link', { name: 'Audit again' }).click();
   await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();

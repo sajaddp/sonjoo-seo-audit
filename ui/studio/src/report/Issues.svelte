@@ -2,6 +2,7 @@
   import { flushSync, onMount, untrack } from 'svelte';
   import { t, isolateLtr } from '../../../workbench/locale.js';
   import { api, affectedReach, classificationLabels, repairName } from '../../../workbench/core.js';
+  import Icon from '../Icon.svelte';
   import Detail from './Detail.svelte';
   import RepairMatrix from './RepairMatrix.svelte';
   import { repairExposure } from '../../../workbench/search-insights.js';
@@ -40,7 +41,9 @@
   let matching = $state.raw([]);
   let items, inspector, searchInput, back = $state();
   const showing = $derived(matching.slice(offset,offset+pageSize));
-  const clearDisabled = $derived(!sort && !searchable(search) && !category && !classification && status === defaultStatus);
+  let filtersOpen = $state(false);
+  const filterCount = $derived([category, classification, status !== defaultStatus, sort].filter(Boolean).length);
+  const clearDisabled = $derived(!filterCount && !searchable(search));
   const label = fixQueue ? fixes.some(needsReview) ? 'issues' : 'fixes' : 'rules';
   const noun = $derived(matching.length === 1 ? label === 'issues' ? 'issue' : 'fix' : label);
 
@@ -251,8 +254,12 @@
 {#if filterNote}<p class="report-snapshot-note" role="status">{t('The selected category is unavailable in this audit. Showing all categories with your other filters.')}</p>{/if}
 <div class="report-workbench" data-has-entries={showing.length ? '' : undefined} data-detail-active={active ? '' : undefined} data-missing-issue={missing?'':undefined}>
   <section class="report-issue-filter" aria-label={t(fixQueue?'Filter repairs':'Filter findings')}>
-    <label class="field"><span>{fixQueue ? t('Search ') + priorityTitle(fixes).toLowerCase() : t('Search findings')}</span>
+    <label class="field"><span>{t(!fixQueue ? 'Search findings' : label === 'issues' ? 'Search prioritized issues' : 'Search prioritized fixes')}</span>
       <input type="search" maxlength="300" bind:this={searchInput} value={search} placeholder={t('Rule, URL, status code or message')} oninput={e => {search=e.currentTarget.value; applyFilters();}}/></label>
+    <button class="inline-action issue-filter-toggle" aria-expanded={filtersOpen} onclick={() => filtersOpen = !filtersOpen}>
+      <Icon name="settings" size={16}/>{t('Filters')} {#if filterCount}({filterCount}){/if}
+      <Icon name="chevronDown" size={16}/>
+    </button>
     <label class="field"><span>{t('Category')}</span>
       <select value={category} onchange={e => {category=e.currentTarget.value;applyFilters();}}>
         <option value="">{t('All categories')}</option>
