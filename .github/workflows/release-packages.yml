@@ -19,9 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            binary: sonjoo
           - runner: macos-15
             target: aarch64-apple-darwin
             binary: sonjoo
@@ -96,9 +93,7 @@ jobs:
         run: |
           package="sonjoo-v$VERSION-$TARGET"
           (cd packages && shasum -a 256 "$package.tar.gz" "$package.dmg" > "$TARGET.sums")
-          options=()
-          if [[ "$TARGET" == aarch64-* ]]; then options+=(--mcp-receipt packages/darwin.json); fi
-          python scripts/smoke_release.py --archive "packages/$package.tar.gz" "${options[@]}"
+          python scripts/smoke_release.py --archive "packages/$package.tar.gz" --mcp-receipt packages/darwin.json
           export SONJOO_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
           python scripts/package_macos.py verify --target "$TARGET" --dmg "packages/$package.dmg" --version "$VERSION"
       - uses: actions/setup-node@v7.1.0
@@ -281,7 +276,7 @@ jobs:
         run: |
           mkdir receipts
           mv release/{darwin,win32}.json release/*.sums receipts/
-          (cd release && sha256sum --check ../receipts/{aarch64,x86_64}-{apple-darwin,pc-windows-msvc}.sums)
+          (cd release && sha256sum --check ../receipts/aarch64-apple-darwin.sums ../receipts/{aarch64,x86_64}-pc-windows-msvc.sums)
           python scripts/package_mcpb.py --directory release --windows mcpb-windows
           python scripts/package_release.py checksums --directory release
           python scripts/smoke_mcpb.py --directory release --version "${{ steps.version.outputs.version }}" --receipts receipts

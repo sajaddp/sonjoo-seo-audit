@@ -8,7 +8,7 @@
 
 **Find SEO problems. Know what to fix first. Verify your fixes.**
 
-Sonjoo is an open-source technical SEO crawler for Windows, macOS and Linux. Run audits locally without coding, an account or a subscription.
+Sonjoo is an open-source technical SEO crawler for Windows, macOS on Apple silicon, and Linux. Run audits locally without coding, an account or a subscription.
 
 ![Sonjoo’s audit report shows the score, priority fixes and local search.](docs/images/sonjoo-overview.webp)
 

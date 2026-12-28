@@ -19,13 +19,14 @@ from smoke_release import PACKAGES, sha256_file, verified_tools, verify_checksum
 
 class BundleTests(unittest.TestCase):
     def test_native_release_inventory(self):
+        expected = {"aarch64-apple-darwin": "dmg"}
         for arch in ("x86_64", "aarch64"):
-            for platform, installer in (("apple-darwin", "dmg"), ("unknown-linux-gnu", "deb"),
-                                        ("pc-windows-msvc", "msi")):
-                target = f"{arch}-{platform}"
-                self.assertEqual(INSTALLERS[target], installer)
-                if installer != "msi":
-                    self.assertEqual(TARGETS[target], ("sonjoo", "tar.gz"))
+            expected[f"{arch}-unknown-linux-gnu"] = "deb"
+            expected[f"{arch}-pc-windows-msvc"] = "msi"
+        self.assertEqual(INSTALLERS, expected)
+        self.assertEqual(TARGETS, {
+            target: ("sonjoo", "tar.gz") for target, suffix in expected.items() if suffix != "msi"
+        })
         self.assertEqual(PACKAGES.keys(), TARGETS.keys())
 
     def test_windows_launcher_must_match_the_msi(self):

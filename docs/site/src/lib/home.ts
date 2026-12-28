@@ -13,7 +13,6 @@ export const version = release.tag;
 const assetUrl = (name: string) => `${repo}/releases/download/${version}/${name}`;
 const targets = [
   ['macOS', 'Apple silicon', 'aarch64-apple-darwin', 'dmg'],
-  ['macOS', 'Intel', 'x86_64-apple-darwin', 'dmg'],
   ['Windows', 'x64', 'x86_64-pc-windows-msvc', 'msi'],
   ['Windows', 'ARM64', 'aarch64-pc-windows-msvc', 'msi'],
   ['Linux', 'x64', 'x86_64-unknown-linux-gnu', 'deb'],
@@ -77,7 +76,7 @@ export function homeMarkdown() {
   return {
     introduction: [
       intro,
-      `[MIT licensed](${licenseUrl}). ${accountInfo}. Runs on macOS, Windows, and Linux.`,
+      `[MIT licensed](${licenseUrl}). ${accountInfo}. Runs on macOS with Apple silicon, Windows, and Linux.`,
       `## ${download.title}`,
       `**Latest stable release ${version}** · ${releaseDate} · [Release notes](${releasesUrl}) · [Installation instructions](${pageUrl('start/install')}#desktop-installers-and-portable-cli-packages) · [SHA256SUMS](${checksums})`,
       [...installers, ...archives].map(({ os, cpu, format, url }) =>

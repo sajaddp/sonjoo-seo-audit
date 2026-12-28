@@ -225,7 +225,8 @@ test('homepage links directly to the published installers, archives, MCP bundle 
   const { tag, assets, publishedAt } = JSON.parse(readFileSync(new URL('../src/lib/release.json', import.meta.url), 'utf8'));
   const doc = page('');
   const prefix = `${repo}/releases/download/${tag}/`;
-  const files = assets.filter((name) => /\.(dmg|msi|deb|tar\.gz|mcpb)$/.test(name) || name === 'SHA256SUMS');
+  // Older releases still list Intel Mac assets in the GitHub response.
+  const files = assets.filter((name) => !name.includes('x86_64-apple-darwin')).filter((name) => /\.(dmg|msi|deb|tar\.gz|mcpb)$/.test(name) || name === 'SHA256SUMS');
   const links = [...doc.querySelectorAll('.product-intro a[href*="/releases/download/"]')].map((node) => node.getAttribute('href'));
   assert.deepEqual(links.sort(), files.map((name) => prefix + name).sort());
   const markdown = readBuilt(markdownPath(''));
@@ -234,6 +235,7 @@ test('homepage links directly to the published installers, archives, MCP bundle 
   assert.ok(doc.querySelector('.download-panel').textContent.includes('Latest stable release ' + tag));
   assert.equal(doc.querySelector('.download-heading a').getAttribute('href'), notes);
   assert.ok(markdown.includes(notes) && markdown.includes(doc.querySelector('.download-panel time').textContent));
+  assert.doesNotMatch(markdown, /x86_64-apple-darwin/);
   for (const url of links) assert.ok(markdown.includes(url), url);
   assert.equal(structuredData(doc).softwareVersion, tag.slice(1));
 });
