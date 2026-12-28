@@ -11,6 +11,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions, TryLockError};
 
+mod monitor;
+pub(crate) use monitor::run as run_monitor;
+
 const GRACE_SECONDS: i64 = 5 * 60;
 const HISTORY_LIMIT: i64 = 5;
 
@@ -40,6 +43,16 @@ CREATE TABLE IF NOT EXISTS crawl_schedule_runs (
     regressed_rules INTEGER,
     error TEXT,
     UNIQUE(schedule_id,due_at)
+);
+CREATE TABLE IF NOT EXISTS schedule_monitors(
+    schedule_id INTEGER PRIMARY KEY REFERENCES crawl_schedules(id) ON DELETE CASCADE,
+    minutes INTEGER NOT NULL CHECK(minutes BETWEEN 15 AND 720),
+    retry_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS monitor_observations(
+    run_id INTEGER PRIMARY KEY REFERENCES crawl_schedule_runs(id) ON DELETE CASCADE,
+    flags INTEGER NOT NULL,
+    summary TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS schedule_delivery(
     schedule_id INTEGER PRIMARY KEY REFERENCES crawl_schedules(id) ON DELETE CASCADE,
@@ -204,6 +217,28 @@ fn score_drop<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u32, D::Erro
     Ok(points)
 }
 
+fn record_missed(
+    tx: &Connection,
+    id: i64,
+    due_at: i64,
+    period: i64,
+    cutoff: i64,
+    now: i64,
+) -> Result<()> {
+    let missed = 1 + (cutoff - due_at) / period;
+    let last_missed = due_at + (missed - 1) * period;
+    tx.execute(
+        "INSERT INTO crawl_schedule_runs(schedule_id,due_at,status,missed_count,finished_at)
+             VALUES(?1,?2,'missed',?3,?4)",
+        params![id, last_missed, missed, now],
+    )?;
+    tx.execute(
+        "UPDATE crawl_schedules SET next_at=?1 WHERE id=?2",
+        params![last_missed + period, id],
+    )?;
+    Ok(())
+}
+
 fn configure_alerts(tx: &Connection, id: i64, settings: Option<Thresholds>) -> Result<()> {
     if let Some(settings) = settings {
         if settings.score_drop == 0 && settings.affected_pages == 0 {
@@ -220,6 +255,7 @@ fn configure_alerts(tx: &Connection, id: i64, settings: Option<Thresholds>) -> R
 pub(crate) struct Create {
     pub audit_id: String,
     pub interval_hours: i64,
+    pub monitor_minutes: Option<i64>,
     pub profile_mode: Option<ProfileMode>,
     pub profile_id: Option<i64>,
     pub alerts: Option<Thresholds>,
@@ -230,6 +266,7 @@ pub(crate) struct Create {
 pub(crate) struct Update {
     pub enabled: Option<bool>,
     pub interval_hours: Option<i64>,
+    pub monitor_minutes: Option<i64>,
     pub profile_mode: Option<ProfileMode>,
     pub profile_id: Option<i64>,
     pub alerts: Option<Thresholds>,
@@ -237,6 +274,7 @@ pub(crate) struct Update {
 
 pub(crate) struct Claimed {
     pub id: i64,
+    pub monitor: bool,
     pub options: AuditOptions,
     pub config: Value,
     pub profile: Option<Value>,
@@ -438,6 +476,12 @@ pub(crate) fn create_scoped(
         matches!(request.interval_hours, 24 | 168),
         "Choose a daily or weekly schedule."
     );
+    if let Some(minutes) = request.monitor_minutes {
+        ensure!(
+            (15..=720).contains(&minutes),
+            "Choose a 15–720 minute monitor interval."
+        );
+    }
     let Some(mut selection) = Selection::requested(
         request.profile_mode.unwrap_or(ProfileMode::Default),
         request.profile_id,
@@ -502,11 +546,17 @@ pub(crate) fn create_scoped(
             serde_json::to_string(&options)?,
             request.audit_id,
             request.interval_hours,
-            now + request.interval_hours * 3600
+            now + request.monitor_minutes.map_or(request.interval_hours * 3600, |m| m * 60)
         ],
     )?;
     if created == 1 {
         let schedule_id = tx.last_insert_rowid();
+        if let Some(minutes) = request.monitor_minutes {
+            tx.execute(
+                "INSERT INTO schedule_monitors(schedule_id,minutes) VALUES(?,?)",
+                params![schedule_id, minutes],
+            )?;
+        }
         configure_alerts(&tx, schedule_id, request.alerts)?;
         tx.execute(
             "INSERT INTO crawl_schedule_profiles(schedule_id,mode,profile_id,frozen_config)
@@ -579,16 +629,31 @@ pub(crate) fn update_scoped(
             params![id,selection.mode(),selection.profile_id()],
         )?;
     }
+    if let Some(minutes) = update.monitor_minutes {
+        ensure!(
+            (15..=720).contains(&minutes) && update.interval_hours.is_none(),
+            "Choose one monitoring interval."
+        );
+        tx.execute(
+            "INSERT INTO schedule_monitors(schedule_id,minutes)
+            SELECT id,?2 FROM crawl_schedules WHERE id=?1
+            ON CONFLICT(schedule_id) DO UPDATE SET minutes=excluded.minutes",
+            params![id, minutes],
+        )?;
+    }
+    let switched = update.interval_hours.is_some()
+        && tx.execute("DELETE FROM schedule_monitors WHERE schedule_id=?", [id])? > 0;
     let rows = tx.execute(
         "UPDATE crawl_schedules SET
-            next_at=CASE WHEN (enabled=0 AND ?1=1) OR ?2<>interval_hours
-                         THEN MAX(?3, COALESCE((SELECT MAX(due_at) FROM crawl_schedule_runs
-                             WHERE schedule_id=?4), ?3)) + COALESCE(?2,interval_hours)*3600
+            next_at=CASE WHEN (enabled=0 AND ?1=1) OR ?2<>interval_hours OR ?5
+                         THEN MAX(COALESCE((SELECT retry_at FROM schedule_monitors WHERE schedule_id=?4),0),
+                                  MAX(?3, COALESCE((SELECT MAX(due_at) FROM crawl_schedule_runs
+                             WHERE schedule_id=?4), ?3)) + COALESCE((SELECT minutes*60 FROM schedule_monitors WHERE schedule_id=?4), COALESCE(?2,interval_hours)*3600))
                          ELSE next_at END,
             enabled=COALESCE(?1,enabled),
             interval_hours=COALESCE(?2,interval_hours)
          WHERE id=?4",
-        params![update.enabled, update.interval_hours, now, id],
+        params![update.enabled, update.interval_hours, now, id, switched || update.monitor_minutes.is_some()],
     )?;
     if rows == 1 {
         configure_alerts(&tx, id, update.alerts)?;
@@ -621,12 +686,12 @@ pub(crate) fn claim_due(store: &Store, now: i64) -> Result<Option<Claimed>> {
         [now],
     )?;
     let mut stale = tx.prepare(
-        "SELECT id,next_at,interval_hours*3600 FROM crawl_schedules
-         WHERE enabled AND next_at<=?1",
+        "SELECT s.id,s.next_at,COALESCE(m.minutes*60,s.interval_hours*3600) FROM crawl_schedules s LEFT JOIN schedule_monitors m ON m.schedule_id=s.id
+         WHERE s.enabled AND s.next_at<=?1 AND COALESCE(m.retry_at,0)<=?2",
     )?;
     let cutoff = now - GRACE_SECONDS;
     let expired = stale
-        .query_map([cutoff], |row| {
+        .query_map([cutoff, now], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, i64>(1)?,
@@ -636,24 +701,15 @@ pub(crate) fn claim_due(store: &Store, now: i64) -> Result<Option<Claimed>> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stale);
     for (id, due_at, period) in expired {
-        let missed = 1 + (cutoff - due_at) / period;
-        let last_missed = due_at + (missed - 1) * period;
-        tx.execute(
-            "INSERT INTO crawl_schedule_runs(schedule_id,due_at,status,missed_count,finished_at)
-             VALUES(?1,?2,'missed',?3,?4)",
-            params![id, last_missed, missed, now],
-        )?;
-        tx.execute(
-            "UPDATE crawl_schedules SET next_at=?1 WHERE id=?2",
-            params![last_missed + period, id],
-        )?;
+        record_missed(&tx, id, due_at, period, cutoff, now)?;
     }
     let claim = loop {
-        let Some((schedule_id, due_at, period, url, options, mode, profile_id, config)) = tx
+        let Some((schedule_id, due_at, period, url, options, mode, profile_id, config, monitor)) = tx
             .query_row(
-                "SELECT s.id,s.next_at,s.interval_hours*3600,s.url,s.options,p.mode,p.profile_id,p.frozen_config
+                "SELECT s.id,s.next_at,COALESCE(m.minutes*60,s.interval_hours*3600),s.url,s.options,p.mode,p.profile_id,p.frozen_config,m.minutes IS NOT NULL
                  FROM crawl_schedules s LEFT JOIN crawl_schedule_profiles p ON p.schedule_id=s.id
-                 WHERE s.enabled AND s.next_at<=?1 ORDER BY s.next_at,s.id LIMIT 1",
+                 LEFT JOIN schedule_monitors m ON m.schedule_id=s.id
+                 WHERE s.enabled AND s.next_at<=?1 AND COALESCE(m.retry_at,0)<=?1 ORDER BY s.next_at,s.id LIMIT 1",
                 [now],
                 |row| {
                     Ok((
@@ -665,6 +721,7 @@ pub(crate) fn claim_due(store: &Store, now: i64) -> Result<Option<Claimed>> {
                         row.get::<_, Option<String>>(5)?,
                         row.get::<_, Option<i64>>(6)?,
                         row.get::<_, Option<String>>(7)?,
+                        row.get::<_, bool>(8)?,
                     ))
                 },
             )
@@ -673,15 +730,27 @@ pub(crate) fn claim_due(store: &Store, now: i64) -> Result<Option<Claimed>> {
             break None;
         };
         let selection = Selection::stored(mode.as_deref(), profile_id);
-        let settings = profile_settings(&tx, &url, selection)?;
+        let settings = if monitor {
+            ProfileSettings::Frozen
+        } else {
+            profile_settings(&tx, &url, selection)?
+        };
         tx.execute(
             "UPDATE crawl_schedules SET next_at=?1 WHERE id=?2",
-            params![due_at + period, schedule_id],
+            params![if monitor { now } else { due_at } + period, schedule_id],
         )?;
         let (options, config, profile) = match settings {
             ProfileSettings::Ready(resolved) => {
                 (resolved.options, resolved.config, Some(resolved.provenance))
             }
+            ProfileSettings::Frozen if monitor => (
+                AuditOptions {
+                    url,
+                    ..AuditOptions::default()
+                },
+                Value::Null,
+                None,
+            ),
             ProfileSettings::Frozen => (
                 serde_json::from_str(&options)?,
                 frozen_config(config.as_deref())?,
@@ -702,6 +771,7 @@ pub(crate) fn claim_due(store: &Store, now: i64) -> Result<Option<Claimed>> {
         )?;
         break Some(Claimed {
             id: tx.last_insert_rowid(),
+            monitor,
             options,
             config,
             profile,
@@ -881,8 +951,11 @@ fn compare(
 pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
     let conn = store.connection()?;
     let mut schedules = conn.prepare(
-        "SELECT s.id,s.domain,s.url,s.interval_hours,s.enabled,s.next_at,s.origin,p.mode,p.profile_id,
-            (SELECT settings FROM schedule_thresholds WHERE schedule_id=s.id)
+        "SELECT s.id,s.domain,s.url,s.interval_hours,s.enabled,MAX(s.next_at,COALESCE((SELECT retry_at FROM schedule_monitors WHERE schedule_id=s.id),0)),s.origin,p.mode,p.profile_id,
+            (SELECT settings FROM schedule_thresholds WHERE schedule_id=s.id),
+            (SELECT minutes FROM schedule_monitors WHERE schedule_id=s.id),
+            (SELECT r.finished_at FROM crawl_schedule_runs r JOIN monitor_observations o ON o.run_id=r.id
+                WHERE r.schedule_id=s.id ORDER BY r.due_at DESC LIMIT 1)
          FROM crawl_schedules s LEFT JOIN crawl_schedule_profiles p ON p.schedule_id=s.id
          ORDER BY s.domain,s.origin",
     )?;
@@ -894,7 +967,8 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
                     AND (a.run_json ->> '$.scoringVersion') IN (8,9)
                     AND a.overall_score=0 AND a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0
                 ) THEN NULL ELSE r.score_delta END,r.regressed_rules,r.error,
-                CASE WHEN r.baseline_id IS NOT NULL AND r.audit_id IS NOT NULL THEN (SELECT evidence FROM schedule_alerts WHERE run_id=r.id) END
+                CASE WHEN r.baseline_id IS NOT NULL AND r.audit_id IS NOT NULL THEN (SELECT evidence FROM schedule_alerts WHERE run_id=r.id) END,
+                (SELECT summary FROM monitor_observations WHERE run_id=r.id)
          FROM crawl_schedule_runs r WHERE r.schedule_id=?1 ORDER BY r.due_at DESC LIMIT ?2",
     )?;
     let mut results = Vec::new();
@@ -912,24 +986,27 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
                 "intervalHours":row.get::<_,i64>(3)?,"enabled":row.get::<_,bool>(4)?,
                 "nextAt":date(row.get(5)?),"profileMode":selection.mode(),"profileId":selection.profile_id(),
                 "alerts":row.get::<_,Option<String>>(9)?,
+                "monitorMinutes":row.get::<_,Option<i64>>(10)?, "lastCheck":date(row.get(11)?),
                 "profileName":null,"profileAvailable":false,
             }),
         ))
     })?;
     for row in rows {
         let (id, url, selection, mut schedule) = row?;
-        match profile_settings(&conn, &url, selection)? {
-            ProfileSettings::Ready(resolved) => {
-                schedule["url"] = json!(resolved.options.url);
-                schedule["profileName"] = resolved.provenance["name"].clone();
-                schedule["profileAvailable"] = json!(true);
-                schedule["profile"] = resolved.provenance;
+        if schedule["monitorMinutes"].is_null() {
+            match profile_settings(&conn, &url, selection)? {
+                ProfileSettings::Ready(resolved) => {
+                    schedule["url"] = json!(resolved.options.url);
+                    schedule["profileName"] = resolved.provenance["name"].clone();
+                    schedule["profileAvailable"] = json!(true);
+                    schedule["profile"] = resolved.provenance;
+                }
+                ProfileSettings::Unavailable { name, reason } => {
+                    schedule["profileName"] = json!(name);
+                    schedule["profileError"] = json!(reason);
+                }
+                ProfileSettings::Frozen => {}
             }
-            ProfileSettings::Unavailable { name, reason } => {
-                schedule["profileName"] = json!(name);
-                schedule["profileError"] = json!(reason);
-            }
-            ProfileSettings::Frozen => {}
         }
         schedule["alerts"] = serde_json::from_str(schedule["alerts"].as_str().unwrap_or("null"))?;
         let mut outcomes = runs.query_map(params![id, HISTORY_LIMIT], |row| {
@@ -939,6 +1016,7 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
                 "auditId":row.get::<_,Option<String>>(4)?,"baselineId":row.get::<_,Option<String>>(5)?,
                 "scoreDelta":row.get::<_,Option<i64>>(6)?,"regressedRules":row.get::<_,Option<i64>>(7)?,
                 "error":row.get::<_,Option<String>>(8)?,"alert":row.get::<_,Option<String>>(9)?,
+                "monitorResult":row.get::<_,Option<String>>(10)?,
             }))
         })?.collect::<rusqlite::Result<Vec<_>>>()?;
         for run in &mut outcomes {
@@ -1020,6 +1098,7 @@ mod tests {
         Create {
             audit_id,
             interval_hours,
+            monitor_minutes: None,
             profile_mode: None,
             alerts: None,
             profile_id: None,
@@ -1113,6 +1192,54 @@ mod tests {
     }
 
     #[test]
+    fn monitor_skips_gaps_and_only_compares_successful_checks() -> Result<()> {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let mut req = request(store.save(&report("pass", 93), "dashboard")?, 24);
+        req.monitor_minutes = Some(15);
+        create(store, req, START)?;
+        let _lease = audit_lock(store)?.unwrap();
+        let tick = |i: i64| START + i * 900;
+        assert!(claim_due(store, tick(1) - 1)?.is_none());
+        for (i, flags, label) in [(1, 0, "No noindex"), (2, 1, "New"), (3, 1, "Persistent")] {
+            let claim = claim_due(store, tick(i))?.unwrap();
+            assert!(claim.monitor);
+            monitor::finish(store, claim.id, tick(i) + 2, Ok(flags), 0)?;
+            assert!(
+                list(store)?[0]["runs"][0]["monitorResult"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(label)
+            );
+        }
+        let claim = claim_due(store, tick(4))?.unwrap();
+        monitor::finish(
+            store,
+            claim.id,
+            tick(4) + 2,
+            Err(anyhow::anyhow!("HTTP 429")),
+            3600,
+        )?;
+        let rows = list(store)?;
+        assert_eq!(rows[0]["lastCheck"], json!(date(Some(tick(3) + 2))));
+        assert_eq!(rows[0]["runs"][0]["status"], "failed");
+        assert_eq!(rows[0]["nextAt"], json!(date(Some(tick(9)))));
+        assert!(claim_due(store, tick(8))?.is_none());
+        let next = claim_due(store, tick(9))?.unwrap();
+        monitor::finish(store, next.id, tick(10) + 1, Ok(0), 0)?;
+        assert!(claim_due(store, tick(10) + 1)?.is_none());
+        let rows = list(store)?;
+        let runs = rows[0]["runs"].as_array().unwrap();
+        assert_eq!(runs[0]["missedCount"], 1);
+        assert_eq!(runs[1]["monitorResult"], "Recovered · noindex");
+        assert_eq!(runs[2]["missedCount"], 4);
+        assert!(claim_due(store, tick(30) + 295)?.is_some());
+        assert_eq!(list(store)?[0]["nextAt"], json!(date(Some(tick(31) + 295))));
+        assert_eq!(list(store)?[0]["runs"][1]["missedCount"], 19);
+        Ok(())
+    }
+
+    #[test]
     fn a_schedule_skips_stale_slots_and_recovers_interrupted_runs() {
         let fixture = Fixture::new();
         let store = &fixture.store;
@@ -1146,6 +1273,7 @@ mod tests {
                 store,
                 id,
                 Update {
+                    monitor_minutes: None,
                     enabled: Some(false),
                     interval_hours: None,
                     profile_mode: None,
@@ -1163,6 +1291,7 @@ mod tests {
                 store,
                 id,
                 Update {
+                    monitor_minutes: None,
                     enabled: Some(true),
                     interval_hours: Some(168),
                     profile_mode: None,
@@ -1577,6 +1706,7 @@ mod tests {
                 store,
                 id,
                 Update {
+                    monitor_minutes: None,
                     enabled: None,
                     interval_hours: None,
                     profile_mode: Some(ProfileMode::Frozen),

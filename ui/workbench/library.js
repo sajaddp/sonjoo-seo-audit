@@ -84,7 +84,7 @@ function siteName(domain, detail) {
 
 function scheduleState(schedule) {
   if (!schedule) return pill(t('Unscheduled'));
-  return schedule.enabled ? pill(schedule.intervalHours === 24 ? t('Daily') : t('Weekly'), 'positive') : pill(t('Paused'), 'warning');
+  return schedule.enabled ? pill(schedule.monitorMinutes ? schedule.monitorMinutes + ' min' : schedule.intervalHours === 24 ? t('Daily') : t('Weekly'), 'positive') : pill(t('Paused'), 'warning');
 }
 
 function pointChange(value) {
@@ -173,7 +173,7 @@ async function siteSchedule(host, domain) {
     const active = schedules.filter(item => item.enabled).length;
     const first = next ?? schedules.find(item => item.enabled) ?? schedules[0];
     host.replaceChildren(el('strong', {}, next ? 'Next audit ' : active ? 'Next audit time unavailable' : 'Audits paused'),
-      next && date(next.nextAt), ' · ', first.intervalHours === 24 ? t('Daily') : t('Weekly'),
+      next && date(next.nextAt), ' · ', first.monitorMinutes ? first.monitorMinutes + ' min' : first.intervalHours === 24 ? t('Daily') : t('Weekly'),
       schedules.length > 1 ? ` · ${active} active · ${schedules.length - active} paused` : active ? ' · Active' : '');
   } catch {
     host.textContent = 'Could not load the audit schedule.';
@@ -495,7 +495,8 @@ function scheduleOutcome(run) {
         el('p', {}, 'Up to 20 verified changes, failures first.'),
         ...run.alert.examples.map(item => el('p', {}, item.rule, ' · ', item.before, ' → ', item.after, ' · ',
           localLink(reportHref(run.auditId) + '#crawl-url=' + encodeURIComponent(item.url), item.url)))),
-      run.status === 'completed' && (!run.baselineId || !run.auditId) && el('span', {}, 'Comparable evidence unavailable'),
+      run.monitorResult || '',
+      !run.monitorResult && run.status === 'completed' && (!run.baselineId || !run.auditId) && el('span', {}, 'Comparable evidence unavailable'),
       run.error ? el('p', { class: 'muted' }, run.error) : null,
       run.baselineId && Number.isFinite(run.scoreDelta) ? el('span', {}, `${magnitude(run.scoreDelta)} points`) : null,
       Number.isFinite(run.regressedRules) ? el('span', {}, counted(run.regressedRules, 'regressed rule')) : null),
@@ -525,20 +526,42 @@ function applyScheduleProfiles(select, profiles, selected = select.value) {
   select.value = selected || 'default';
 }
 
+function monitorTiming(initial = 30, enabled = true) {
+  const minutes = el('input', { type: 'number', min: 15, max: 720, value: initial, required: true });
+  const preview = el('p', { class: 'muted', role: 'status' });
+  const panel = el('div', { class: 'stack' }, labeled('Interval in minutes (15–720)', minutes), preview);
+  minutes.oninput = () => {
+    const n = minutes.valueAsNumber;
+    preview.textContent = minutes.validity.valid ? 'Check noindex and title on the public start URL only. Up to ' +
+      2 * Math.ceil(1440 / n) + ' requests per day including robots.txt. ' +
+      (enabled ? 'Next check around ' +
+      formatDate(new Date(Date.now() + n * 60000).toISOString()) : 'First check ' + n + ' minutes after resuming') + '. Keep Sonjoo running. No profile, sign-in or external delivery.' : '';
+  };
+  minutes.oninput();
+  return { minutes, panel };
+}
+
 function scheduleForm(available, initialDomain, scheduledOrigins, created) {
   const domain = options(t('Domain to schedule'), [['', t('Choose a domain')], ...available.map((item) => [item.domain, item.domain])], initialDomain);
   const report = options(t('Saved audit'), [['', t('Choose a report')]], '');
-  const interval = options(t('Frequency'), [['24', t('Daily')], ['168', t('Weekly')]], '24');
+  const interval = options(t('Frequency'), [['24', t('Daily')], ['168', t('Weekly')], ['monitor', 'Page monitor']], '24');
   const profile = options(t('Schedule crawl profile'), scheduleProfileValues(), 'default');
   const profileStatus = el('p', { class: 'lib-form-notice muted', role: 'status' });
   const notice = el('p', { role: 'status', class: 'lib-form-notice muted' });
   const error = el('p', { role: 'alert', class: 'lib-form-notice lib-error-copy', hidden: true });
   const more = el('button', { type: 'button', class: 'button lib-small-button', hidden: true }, t('Load older reports'));
   const submit = el('button', { type: 'submit', class: 'button primary', disabled: true }, t('Create schedule'));
+  const { minutes, panel } = monitorTiming();
   const form = el('form', { class: 'lib-new-schedule-form' },
     el('div', { class: 'lib-schedule-form-fields' }, labeled(t('Domain to schedule'), domain), labeled(t('Saved audit'), report), labeled(t('Frequency'), interval)),
     el('div', { class: 'schedule-profile-field' }, labeled(t('Crawl profile for scheduled runs'), profile), profileStatus),
-    notice, error, el('div', { class: 'row lib-form-actions' }, submit, more));
+    panel, notice, error, el('div', { class: 'row lib-form-actions' }, submit, more));
+  interval.onchange = () => {
+    panel.hidden = minutes.disabled = interval.value !== 'monitor';
+    profile.closest('.schedule-profile-field').hidden = !panel.hidden;
+    minutes.oninput();
+  };
+  interval.onchange();
   let serial = 0;
   let offset = 0;
   let loading = false;
@@ -629,7 +652,10 @@ function scheduleForm(available, initialDomain, scheduledOrigins, created) {
     event.preventDefault();
     if (saving || loading || loadingProfiles || !report.value) return;
     const selected = domain.value;
-    saving = true;
+    const cadence = interval.value === 'monitor'
+      ? { intervalHours: 24, monitorMinutes: minutes.valueAsNumber, profileMode: 'frozen' }
+      : { intervalHours: Number(interval.value), ...binding(profile.value) };
+    saving = minutes.disabled = true;
     error.hidden = true;
     submit.textContent = 'Creating schedule…';
     update();
@@ -640,7 +666,7 @@ function scheduleForm(available, initialDomain, scheduledOrigins, created) {
         throw new Error('Choose a saved website audit. URL-list audits can’t start a recurring website crawl.');
       }
       await api('/api/schedules', { method: 'POST', headers: json,
-        body: JSON.stringify({ auditId: report.value, intervalHours: Number(interval.value), ...binding(profile.value) }) });
+        body: JSON.stringify({ auditId: report.value, ...cadence }) });
       await created(selected);
     } catch (failure) {
       error.textContent = failure.message;
@@ -648,6 +674,7 @@ function scheduleForm(available, initialDomain, scheduledOrigins, created) {
       if (document.activeElement === document.body) report.focus();
     } finally {
       saving = false;
+      interval.onchange();
       submit.textContent = t('Create schedule');
       for (const control of [domain, report, interval, profile]) control.disabled = false;
       update();
@@ -685,7 +712,18 @@ function renderScheduleManager(host, { domain, state }) {
       } }, el('p', { class: 'muted' }, 'Alert when either minimum is reached. Zero disables that threshold. Results stay on this device.'),
         el('div', { class: 'row' }, labeled('Score drop', score), labeled('Affected URLs', pages),
           el('button', { type: 'submit', class: 'button lib-small-button' }, 'Save alert thresholds'))));
-    const frequency = intervalHours === 24 ? 'daily' : 'weekly';
+    const monitor = schedule.monitorMinutes;
+    const frequency = monitor ? monitor + ' min' : intervalHours === 24 ? 'daily' : 'weekly';
+    const timing = monitorTiming(monitor || 30, enabled);
+    const observation = runs.find(run => run.monitorResult)?.monitorResult;
+    const monitorForm = el('details', { class: 'lib-run-history', 'data-schedule': 'monitor-' + id },
+      el('summary', {}, monitor ? 'Change interval' : 'Monitor one page instead'),
+      el('form', { class: 'stack', onsubmit: event => {
+        event.preventDefault();
+        mutate(schedule, { monitorMinutes: timing.minutes.valueAsNumber }, 'frequency');
+      } }, el('bdi', {}, schedule.sourceUrl), timing.panel,
+      el('button', { type: 'submit', class: 'button lib-small-button' }, monitor ? 'Save interval' : 'Switch to page monitor')));
+    monitorForm.ontoggle = timing.minutes.oninput;
     const following = frequency === 'daily' ? 'weekly' : 'daily';
     const mutation = (label, key, change) => el('button', { class: 'button lib-small-button', type: 'button',
       'aria-label': `${label} for ${domain}`, 'data-schedule-control': `${id}-${key}`, 'aria-disabled': changing.has(id) ? 'true' : null,
@@ -746,12 +784,15 @@ function renderScheduleManager(host, { domain, state }) {
         el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('clock', 17)), el('div', {},
           el('h3', {}, localLink(pathFor('/sites', { domain }), domain, 'lib-strong-link')),
           el('p', { class: 'lib-meta' }, schedule.url),
-          el('p', { class: 'lib-meta' }, profileText))),
+          el('p', { class: 'lib-meta' }, monitor ? ['Last successful check · ', date(schedule.lastCheck),
+            ' · ', observation || (schedule.lastCheck ? 'Outside recent runs' : 'Awaiting first check'),
+            runs[0] && !runs[0].monitorResult && ' · Check recent runs for gaps'] : profileText))),
       el('div', { class: 'lib-schedule-facts' }, tracked ? localLink(pathFor('/activity', { run: runState.runId }), pill(t('Running'), 'positive')) : scheduleState(schedule),
         el('span', { class: 'lib-meta' }, enabled && nextAt ? 'Next run ' : 'Cadence ', enabled && nextAt ? date(nextAt) : frequency))),
-      runs[0]?.alert && el('strong', {}, 'Regression alert in the latest run. Review recent runs.'),
-      editor, alerts, open,
-      el('div', { class: 'lib-schedule-actions' }, mutation(`Switch to ${following}`, 'frequency', { intervalHours: following === 'daily' ? 24 : 168 }),
+      monitor && /(?:New|Recovered) ·/.test(observation) && el('strong', {}, 'Page changed. Review recent runs.'),
+      !monitor && runs[0]?.alert && el('strong', {}, 'Regression alert in the latest run. Review recent runs.'),
+      !monitor && editor, !monitor && alerts, monitorForm, open,
+      el('div', { class: 'lib-schedule-actions' }, mutation(monitor ? 'Switch to daily crawl' : `Switch to ${following}`, 'frequency', { intervalHours: following === 'daily' ? 24 : 168 }),
         mutation(enabled ? t('Pause schedule') : t('Resume schedule'), 'enabled', { enabled: !enabled })));
   }
 
@@ -844,7 +885,7 @@ function renderScheduleManager(host, { domain, state }) {
         create.open = false;
         createBody.replaceChildren();
         await load();
-        status.textContent = `Scheduled a crawl for ${selected}.`;
+        status.textContent = `Schedule created for ${selected}.`;
         create.querySelector('summary').focus({ preventScroll: true });
       }));
     } catch (error) {

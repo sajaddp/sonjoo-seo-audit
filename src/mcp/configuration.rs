@@ -239,9 +239,9 @@ impl Service {
             Ok(json!({"id":r.get::<_,i64>(0)?, "name":r.get::<_,String>(1)?, "isDefault":r.get::<_,bool>(2)?}))
         })?.collect::<rusqlite::Result<Vec<_>>>()?;
         let schedule = conn.query_row(
-            "SELECT id,enabled,interval_hours FROM crawl_schedules WHERE origin=?1",
+            "SELECT id,enabled,interval_hours,minutes FROM crawl_schedules LEFT JOIN schedule_monitors ON schedule_id=id WHERE origin=?1",
             [&origin],|r| {
-                Ok(json!({"id":r.get::<_,i64>(0)?, "enabled":r.get::<_,bool>(1)?, "intervalHours":r.get::<_,i64>(2)?}))
+                Ok(json!({"id":r.get::<_,i64>(0)?, "enabled":r.get::<_,bool>(1)?, "intervalHours":r.get::<_,i64>(2)?, "monitorMinutes":r.get::<_,Option<i64>>(3)?}))
             }).optional()?;
         let schema = &tool_descriptors()
             .iter()

@@ -69,6 +69,14 @@ Choose **Follow site default**, **Keep saved audit settings**, or a named linked
 
 Sonjoo must be running for scheduled work to start. A due run delayed by five minutes or more is recorded as missed, and the schedule keeps its cadence. Successful scheduled crawls save new reports. Open **Activity → Schedules** to see the next run, review up to five recent outcomes, pause, resume, or change the interval. Baseline deltas are available when Sonjoo can compare completed runs with matching profiles. Regression counts compare scored results for the same rule and URL across both runs. Use the [schedule API routes](../../api/reference/#routes) to create, list or update schedules programmatically. For an external runner, use the [CI workflow guide](../../guides/ci-gates/).
 
+### Monitor a single page
+
+In **Schedules**, choose **Page monitor** under Frequency or **Monitor one page instead** on an existing schedule. Confirm the saved starting URL, the request estimate and the next check. Keep Sonjoo running. Pause or resume the monitor here. Switching back to a daily crawl reactivates the crawl settings.
+
+Every 15–720 minutes Sonjoo requests robots.txt and, when allowed, one public HTML page. It waits at least one second, honors longer crawl delays up to 30 seconds and skips longer delays. It follows no redirects and uses no login, rendering or external delivery. HTTP 429 or 503 delays the next check by at least an hour or a longer Retry-After.
+
+The first successful response sets the baseline for noindex and missing title. **Recent runs** separates new, persistent and recovered conditions. Only a change triggers a local alert. Failed and missed checks leave gaps and never replace the last successful observation. Overlapping and overdue checks are skipped. The schedule API accepts `monitorMinutes` alongside `intervalHours: 24` at creation or alone on update. Update just `intervalHours` to restore ordinary crawls.
+
 ### Send scheduled results to Google Sheets
 
 For a single workbook, use [Export report → Google Sheets](../dashboard-reports/#send-an-audit-to-google-sheets). For a time series, [configure Google Sheets access and the destination columns](../../api/evidence-and-exports/#scheduled-looker-studio-delivery) on the machine that runs the schedule.

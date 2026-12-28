@@ -283,6 +283,13 @@ try {
   await main.getByRole('button', { name: /Switch to daily/ }).waitFor();
   await resume.click();
   await main.getByRole('button', { name: /Pause schedule/ }).waitFor();
+  await main.getByText('Monitor one page instead').click();
+  await main.getByLabel('Interval in minutes (15–720)').fill('15');
+  await main.getByText(/192 requests per day/).waitFor();
+  await main.getByRole('button', { name: 'Switch to page monitor' }).click();
+  await main.getByText('Awaiting first check', { exact: false }).waitFor();
+  await main.getByRole('button', { name: /Switch to daily crawl/ }).click();
+  await main.getByRole('button', { name: /Switch to weekly/ }).waitFor();
   await open(`/history?domain=${encodeURIComponent(domain)}`, 'Reports');
   await main.getByRole('link', { name: 'Schedules for this domain' }).click();
   await page.waitForURL(base + '/schedules?domain=' + encodeURIComponent(domain));

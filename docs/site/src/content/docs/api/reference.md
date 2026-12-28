@@ -62,8 +62,8 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/crux` | Send a public page `url` without its query or fragment and a `device` (`PHONE`, `DESKTOP` or `TABLET`) to Google using `SONJOO_CRUX_API_KEY`. Returns field data at p75 or `scope: no-data`. Only `fallback: true` permits a second lookup for the origin when page data is absent. |
 | `POST` | `/api/extraction/preview` | Test one rule on sample HTML or an authorized same-origin URL. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
-| `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
-| `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
+| `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. For a [single-page monitor](../../features/history-scheduling/#monitor-a-single-page), add `monitorMinutes` (15–720). Returns `201` with `{ "created": true }`. |
+| `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours`, `monitorMinutes` or the crawl profile binding. |
 
 The rule-pages routes return `{ "total": number, "pages": [...] }`. Each row includes `pageUrl`, `status`, `score`, `message`, `details`, `advisory`, and `notMeasured`. Rows also include `scoringRole` and `reason` when recorded. Pagination defaults to `limit=100` and `offset=0`. Use `status=issues` to select recorded warnings and failures outside the advisory results. Omitting that filter includes diagnostic, advisory and unmeasured rows. Other `status` values leave the results unfiltered, and the HTTP routes ignore `url`. For an exact URL filter on per-rule evidence, use [MCP `get_rule_pages`](../../features/mcp-agent-skills/#mcp-tool-capabilities).
 

@@ -2729,6 +2729,10 @@ fn start_due_schedule(app: &App) -> Result<()> {
         return Ok(());
     };
     if let Some(claim) = schedule::claim_due(&app.store, schedule::now())? {
+        if claim.monitor {
+            drop(session);
+            return schedule::run_monitor(&app.store, &claim);
+        }
         let mut job = DashboardRun::new(claim.options, claim.config);
         job.scheduled = Some(claim.id);
         job.site_profile = claim.profile;
@@ -3612,8 +3616,15 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(input) => input,
                 Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
             };
-            if !valid_id(&input.audit_id) || !matches!(input.interval_hours, 24 | 168) {
-                return option_error("Choose a saved audit and a daily or weekly schedule.");
+            if !valid_id(&input.audit_id)
+                || !matches!(input.interval_hours, 24 | 168)
+                || input
+                    .monitor_minutes
+                    .is_some_and(|m| !(15..=720).contains(&m))
+            {
+                return option_error(
+                    "Choose a saved audit and a daily, weekly or 15–720 minute page schedule.",
+                );
             }
             return match schedule::create(&app.store, input, schedule::now()) {
                 Ok(schedule::CreateOutcome::Created) => {
@@ -3655,9 +3666,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             };
             if (update.alerts.is_none()
                 && update.enabled.is_none()
+                && update.monitor_minutes.is_none()
                 && update.interval_hours.is_none()
                 && update.profile_mode.is_none()
                 && update.profile_id.is_none())
+                || update
+                    .monitor_minutes
+                    .is_some_and(|m| !(15..=720).contains(&m) || update.interval_hours.is_some())
                 || update
                     .interval_hours
                     .is_some_and(|hours| !matches!(hours, 24 | 168))
