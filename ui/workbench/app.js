@@ -187,10 +187,12 @@ async function initializeRoute() {
 function wireWallets() {
   let latestCopy = 0;
   for (const button of main.querySelectorAll('[data-copy-address]')) {
+    const section = button.closest('section');
+    section.querySelector('img').alt = t('{network} recipient QR code', button.dataset);
     button.textContent = t('Copy {network} address', button.dataset);
     button.hidden = false;
     const wallet = document.getElementById(button.dataset.copyAddress);
-    const message = button.closest('section').querySelector('[role="status"]');
+    const message = section.querySelector('[role="status"]');
     button.addEventListener('click', async () => {
       const attempt = ++latestCopy;
       for (const status of main.querySelectorAll('.wallet [role="status"]')) status.textContent = '';

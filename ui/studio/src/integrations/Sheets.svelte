@@ -64,7 +64,7 @@
   }
 
   async function disconnect() {
-    if (!window.confirm('Revoke access? This may also disconnect other Google services in this project.')) return;
+    if (!window.confirm(t('Revoke access? This may also disconnect other Google services in this project.'))) return;
     show('busy', 'Disconnecting…');
     try {
       await request('disconnect');

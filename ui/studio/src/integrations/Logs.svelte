@@ -1,7 +1,7 @@
 <script>
   import { mount, onMount, tick, unmount } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { t } from '../../../workbench/locale.js';
+  import { isolateLtr, t } from '../../../workbench/locale.js';
   import { confirmDeletion } from '../Confirm.svelte';
   import { logRequest, nameHint } from '../../../workbench/logs.js';
   import LogActivity from './LogActivity.svelte';
@@ -103,7 +103,7 @@
   }
 
   async function switchProject() {
-    if ((dirty || evidence.hasDraft()) && !window.confirm('Switch projects and discard the current import settings and file entries?')) {
+    if ((dirty || evidence.hasDraft()) && !window.confirm(t('Switch projects and discard the current import settings and file entries?'))) {
       picker.value = saved;
       return;
     }
@@ -139,9 +139,9 @@
   }
 
   function remove() {
-    confirmDeletion('Delete log project ' + saved + '?',
-      'This removes the imported events and project settings. Source logs and exported backups remain on disk.',
-      'Delete project', () => run('delete'));
+    confirmDeletion(t('Delete log project {project}?', { project: isolateLtr(saved) }),
+      t('This removes the imported events and project settings. Source logs and exported backups remain on disk.'),
+      t('Delete project'), () => run('delete'));
   }
 
   function save(changes) {
@@ -155,7 +155,7 @@
   async function run(action, open = null, change = {}) {
     if (busy || !project.reportValidity()) return;
     const discard = action === 'status' && !saved && dirty;
-    if (discard && !window.confirm('Opening a saved project will clear the import settings and file entries. Continue?')) return;
+    if (discard && !window.confirm(t('Opening a saved project will clear the import settings and file entries. Continue?'))) return;
     if (action === 'import' && !saved && names.has(project.value)) {
       error = 'This project already exists. Open it from Saved projects to add logs, or choose another name.';
       project.focus();

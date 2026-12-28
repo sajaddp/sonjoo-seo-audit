@@ -9,17 +9,17 @@ export function renderLogs(main) {
 }
 
 export function counting(value) {
-  return value.raw + ' raw project requests · ' + value.adjusted + ' counted. ' +
-    (value.rotations.length ? 'Review possible overlaps in Data Import.' : '');
+  const summary = t('{raw} raw project requests · {adjusted} counted.', value);
+  return value.rotations.length ? summary + ' ' + t('Review possible overlaps in Data Import.') : summary;
 }
 
 export function evidenceSources(verification) {
   return [
-    ...verification.feeds.map(feed => [feed.source, feed.state, feed.fetchedAt ?? 'Evidence unavailable']),
-    ...(verification.dnsLimited ? [['DNS limit reached. Additional addresses have unknown identity.']] : []),
+    ...verification.feeds.map(feed => [feed.source, feed.state, feed.fetchedAt ?? t('Evidence unavailable')]),
+    ...(verification.dnsLimited ? [[t('DNS limit reached. Additional addresses have unknown identity.')]] : []),
     ...verification.dns.map(item => [item.source, item.method, item.state, item.checkedAt]),
     ...verification.static.map(item => [item.bot, item.method, item.source]),
-    ...verification.ownership.map(item => ['AS' + item.asn, item.method, item.events + ' requests checked']),
+    ...verification.ownership.map(item => ['AS' + item.asn, item.method, t('{count} requests checked', { count: item.events })]),
   ].map(parts => parts.join(' · '));
 }
 

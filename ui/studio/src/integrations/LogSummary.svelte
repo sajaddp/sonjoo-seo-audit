@@ -10,10 +10,10 @@
   const traffic = $derived(data.aiTraffic);
   const check = $derived(data.observation);
   const active = $derived([query.bot, query.client, query.identity, query.status && 'HTTP ' + query.status,
-    query.outcome, query.source && 'File ' + query.source, query.url, query.variant,
-    query.from && 'From ' + query.from, query.until && 'Until (exclusive) ' + query.until,
-    query.botsOnly && 'Recognized crawlers only', query.verify && 'Online verification enabled',
-    query.reveal && 'Private details visible', query.requestsFor].filter(Boolean));
+    query.outcome, query.source && t('File') + ' ' + query.source, query.url, query.variant,
+    query.from && t('From') + ' ' + query.from, query.until && t('Until (exclusive)') + ' ' + query.until,
+    query.botsOnly && t('Recognized crawlers only'), query.verify && t('Online verification enabled'),
+    query.reveal && t('Private details visible'), query.requestsFor].filter(Boolean));
   const totals = $derived([
     [data.matched === 1 ? 'Matching event' : 'Matching events', data.matched],
     ['Crawler claims', info.botEvents], ['Distinct URLs', info.distinctUrls], ['Paths', info.distinctPaths],
@@ -27,7 +27,7 @@
     {#if info.events > 0} · {info.localFirst.replace('T', ' ')} — {info.localLast.replace('T', ' ')}{/if}
   </span>
   {#if data.group === 'country' || query.field === 'country'}
-    <span>{t('Local country estimates ·')} {data.countries.vintage ?? 'Database missing'}{data.countries.available ? '' : ' · Unavailable'} {t('· Country cannot prove identity.')}</span>
+    <span>{t('Local country estimates ·')} {data.countries.vintage ?? t('Database missing')}{data.countries.available ? '' : ' · ' + t('Unavailable')} {t('· Country cannot prove identity.')}</span>
   {/if}
   <LogScope provenance={data.provenance}/>
   {#if data.group === 'agent'}

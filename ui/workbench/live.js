@@ -1,5 +1,7 @@
 import { api } from './core.js';
 
+export const RETENTION_MS = 15 * 60 * 1000;
+
 const listeners = new Set();
 let state = null;
 let source;

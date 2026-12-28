@@ -3029,7 +3029,8 @@ fn license_content(source: &str) -> String {
     use std::fmt::Write as _;
     let mut blocks = source.trim().split("\n\n");
     let title = crate::reports::xml(blocks.next().unwrap_or("License"));
-    let mut body = format!("<article class=\"legal-copy\"><h1>{title}</h1>");
+    let mut body =
+        format!("<article class=\"legal-copy\" lang=\"en\" dir=\"ltr\"><h1>{title}</h1>");
     for block in blocks {
         let _ = write!(body, "<p>{}</p>", crate::reports::xml(block));
     }

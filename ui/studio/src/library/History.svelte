@@ -70,7 +70,7 @@
           <tr>
             <td class="lib-primary-cell"><div class="lib-identity lib-report-identity">
               <span class="lib-site-icon" aria-hidden="true"><Icon name="reports" size={17}/></span>
-              <div><a href={row.href} class="lib-strong-link">{row.startUrl || row.domain || row.auditId}</a>
+              <div><a href={row.href} class="lib-strong-link"><bdi dir="ltr">{row.startUrl || row.domain || row.auditId}</bdi></a>
                 {#if row.hasCaptures}<button type="button" onclick={() => replay = '/api'+reportHref(row.auditId)+'/captures'}>{t('Replay crawl')}</button>{/if}
                 {#if row.projectName && row.projectName!=='default'}<div class="lib-meta">{row.projectName}</div>{/if}
                 <div class="lib-meta lib-archive-compact">{row.pages} · {row.sourceLabel}

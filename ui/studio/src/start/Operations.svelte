@@ -1,4 +1,5 @@
 <script>
+  import { RETENTION_MS } from '../../../workbench/live.js';
   import Icon from '../Icon.svelte';
   import { t } from '../../../workbench/locale.js';
   import { formatDate, reportHref } from '../../../workbench/core.js';
@@ -9,7 +10,15 @@
     .sort((a, b) => a.nextAt.localeCompare(b.nextAt))[0]);
   const running = $derived(run?.status === 'running');
   const complete = $derived(run?.status === 'complete');
-  const expired = $derived(complete && !run.auditId && Date.now() - Date.parse(run.finishedAt) >= 15 * 60 * 1000);
+  let expired = $state(false);
+  $effect(() => {
+    const remaining = complete && !run.auditId ? Date.parse(run.finishedAt) + RETENTION_MS - Date.now() : NaN;
+    expired = remaining <= 0;
+    if (remaining > 0) {
+      const timer = setTimeout(() => expired = true, remaining);
+      return () => clearTimeout(timer);
+    }
+  });
   const label = $derived(run?.source === 'validation' ? {
     running: t('Validating fixes'), complete: t('Validation complete'), cancelled: t('Validation cancelled'), error: t('Validation inconclusive'),
   }[run.status] : { running: run?.source === 'schedule' ? t('Scheduled crawl running') : t('Audit running'),
@@ -24,7 +33,7 @@
     <section>
       <h2>{t('Workspace activity')}</h2>
       <div class="overview-operational" role="status">
-        <span class={['pill', run.status === 'error' ? 'danger' : running ? 'info' : 'ok']}>{label ?? t('Audit activity')}</span>
+        <span class={['pill', run.status === 'error' ? 'danger' : running ? 'info' : expired ? '' : 'ok']}>{label ?? t('Audit activity')}</span>
         <strong>{run.url ?? t('Audit')}</strong>
         {#if running}<p class="muted">{progress}</p>{/if}
         {#if run.status === 'error' && run.error?.message}<p class="muted">{run.error.message}</p>{/if}

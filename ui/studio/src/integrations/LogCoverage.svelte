@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { counting, evidenceSources, logRequest, nameHint } from '../../../workbench/logs.js';
-  import { t } from '../../../workbench/locale.js';
+  import { isolateLtr, t } from '../../../workbench/locale.js';
   import DataTable from './DataTable.svelte';
   import LogExport from './LogExport.svelte';
   import LogPage from './LogPage.svelte';
@@ -76,7 +76,7 @@
 
   async function change(action, data) {
     if (updating || !project) return;
-    if (action === 'removeDataset' && !window.confirm('Remove ' + data.name + ' from this project?')) return;
+    if (action === 'removeDataset' && !window.confirm(t('Remove {name} from this project?', { name: isolateLtr(data.name) }))) return;
     const version = revision;
     updating = true;
     cancel = false;

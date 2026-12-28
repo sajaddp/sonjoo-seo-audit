@@ -1,5 +1,5 @@
 import { formatDate, historyScoreNote, scoringModelLabel } from '../../../workbench/core.js';
-import { t } from '../../../workbench/locale.js';
+import { isolateLtr, t } from '../../../workbench/locale.js';
 import { quantity } from './coverage.js';
 
 export const ruleOutcomes = {
@@ -41,11 +41,11 @@ export function display(value) {
 export function reportOption(report) {
   const date = formatDate(report.startedAt);
   const score = historyScoreNote(report) ?? (Number.isFinite(report.overallScore)
-    ? `${quantity(report.overallScore)}/100` : t('No score'));
+    ? isolateLtr(`${quantity(report.overallScore)}/100`) : t('No score'));
   return [
     date !== '—' ? date : '',
-    report.auditId,
-    report.startUrl ?? report.domain,
+    isolateLtr(report.auditId),
+    isolateLtr(report.startUrl ?? report.domain ?? ''),
     score,
     scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion),
   ].filter(Boolean).join(' · ');

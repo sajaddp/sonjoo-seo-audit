@@ -242,7 +242,19 @@ try {
   await support.getByRole('button', { name: 'Don’t show again' }).press('Enter');
   assert.equal(await support.count(), 0);
   assert.equal(await page.evaluate(() => localStorage.getItem('sonjoo-donation-prompt')), 'never');
-  await open('/', 'Audit overview');
+  // Reports can arrive before the site and schedule totals.
+  const pending = Promise.withResolvers();
+  const totals = /\/api\/(domains|schedules)$/;
+  await page.route(totals, async route => { await pending.promise; await route.continue(); });
+  try {
+    await open('/', 'Audit overview');
+    await main.locator('.overview-reports').waitFor();
+    assert.deepEqual(await main.locator('.overview-counts dd').allTextContents(), ['—', '—', '—']);
+  } finally {
+    pending.resolve();
+  }
+  await page.waitForFunction(() => [...document.querySelectorAll('.overview-counts dd')].every(dd => dd.textContent !== '—'));
+  await page.unroute(totals);
   const sites = main.getByLabel('Filter audits by site');
   await sites.selectOption(domain);
   await main.locator('.health-current a[href="' + first + '"]').waitFor();

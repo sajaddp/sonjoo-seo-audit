@@ -572,6 +572,8 @@ try {
   await anotherTab.locator('.appearance summary').click();
   const themeBounds = await anotherTab.locator('.appearance fieldset').boundingBox();
   assert(themeBounds.x >= 0 && themeBounds.x + themeBounds.width <= 390, 'RTL theme choices fit on screen');
+  await anotherTab.goto(base + '/license');
+  await anotherTab.locator('html[dir=rtl] article[lang=en][dir=ltr] h1').waitFor();
   await anotherTab.goto(base + '/run');
   await anotherTab.locator('#audit-address').fill('');
   await anotherTab.locator('#run-audit').click();

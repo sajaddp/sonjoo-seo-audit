@@ -2,7 +2,7 @@
   import { onMount, tick, flushSync, untrack } from 'svelte';
   import CollectionDetails from './CollectionDetails.svelte';
   import { api, formatDate, reportHref } from '../../../workbench/core.js';
-  import { subscribeRun } from '../../../workbench/live.js';
+  import { RETENTION_MS, subscribeRun } from '../../../workbench/live.js';
   import { t } from '../../../workbench/locale.js';
   import CrawlReviewResults from "../explorer/CrawlReviewResults.svelte";
   import Icon from '../Icon.svelte';
@@ -14,7 +14,6 @@
   const requestedId = untrack(() => url.searchParams.get('run'));
   const byId = /^\d{4}-\d{2}-\d{2}-[a-z0-9]{1,12}$/.test(requestedId ?? '');
   const openOnCompletion = byId && untrack(() => url.searchParams.get('open') === 'report');
-  const RETENTION_MS = 15 * 60 * 1000;
   function completedReportHref(run) {
     return reportHref(run.auditId ?? run.runId, !run.auditId) + (run.source === 'validation' ? '#fix-validation' : '');
   }

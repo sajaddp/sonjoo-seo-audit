@@ -1,5 +1,5 @@
 <script>
-  import { t } from '../../../workbench/locale.js';
+  import { isolateLtr, t } from '../../../workbench/locale.js';
   import { formatDate, historyScoreNote, reportHref, scoringModelLabel } from '../../../workbench/core.js';
   import { ruleOutcomes, items } from './comparison.js';
   import { quantity } from './coverage.js';
@@ -38,7 +38,7 @@
 
 {#snippet delta(value)}
   {#if Number.isFinite(value)}
-    <span class={['pill', { ok: value > 0, danger: value < 0 }]}>{value > 0 ? '+' : value < 0 ? '−' : ''}{quantity(Math.abs(value))}</span>
+    <span dir="ltr" class={['pill', { ok: value > 0, danger: value < 0 }]}>{value > 0 ? '+' : value < 0 ? '−' : ''}{quantity(Math.abs(value))}</span>
   {:else}—{/if}
 {/snippet}
 
@@ -63,9 +63,9 @@
         <dd>
           <a class="investigation-address" href={reportHref(report.auditId)}>{report.startUrl ?? report.domain}</a>
           <span class="investigation-audit-metadata">
-            {formatDate(report.startedAt)} · {report.auditId}
+            {formatDate(report.startedAt)} · <bdi dir="ltr">{report.auditId}</bdi>
             {#if report.pagesAudited != null} · {t('{count} checked', { count: quantity(report.pagesAudited) })}{/if}
-            · {historyScoreNote(report) ?? (measured ? quantity(report.overallScore) + '/100' : t('No score'))}
+            · {historyScoreNote(report) ?? (measured ? isolateLtr(quantity(report.overallScore) + '/100') : t('No score'))}
             · {scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion)}
           </span>
         </dd>
@@ -100,7 +100,7 @@
               {const outcome = $derived(ruleOutcomes[entry.status]?.[0] ?? entry.status)}
               <div class="investigation-rule">
                 <a href={reportHref(audit.auditId) + '#finding-' + encodeURIComponent(row.ruleId)}
-                  aria-label={outcome + ' · ' + t('{side} evidence for {rule} on {url}', { side: t(side), rule: row.ruleId, url: row.url })}>
+                  aria-label={outcome + ' · ' + t('{side} evidence for {rule} on {url}', { side: t(side === 'previous' ? 'Previous' : 'Current'), rule: row.ruleId, url: row.url })}>
                   {outcome}
                 </a>
                 <bdi>{entry.message}</bdi>

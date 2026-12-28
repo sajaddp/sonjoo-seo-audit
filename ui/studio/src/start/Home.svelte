@@ -24,8 +24,8 @@
   const reportTitle = audit => audit.startUrl || audit.domain || t('Saved audit');
   const filterDomain = () => new URLSearchParams(location.hash.slice(1)).get('site') || '';
   let domain = $state(filterDomain());
-  let domains = $state.raw([]);
-  let schedules = $state.raw([]);
+  let domains = $state.raw(null);
+  let schedules = $state.raw(null);
   let snapshot = $state.raw(null);
   let siteError = $state(false);
   let scheduleError = $state(false);
@@ -139,11 +139,11 @@
 <header class="page-header" hidden={welcome}>
   <div class="page-heading"><h1>{t('Audit overview')}</h1></div>
   <div class="page-actions">
-    <select aria-label={t('Filter audits by site')} hidden={!domain && domains.length < 2}
+    <select aria-label={t('Filter audits by site')} hidden={!domain && (!domains || domains.length < 2)}
       value={domain} onchange={event => changeScope(event.currentTarget.value)}>
       <option value="">{t('All sites')}</option>
       {#each domains as item (item.domain)}<option value={item.domain}>{item.domain}</option>{/each}
-      {#if domain && !domains.some(item => item.domain === domain)}<option value={domain}>{domain}</option>{/if}
+      {#if domain && !domains?.some(item => item.domain === domain)}<option value={domain}>{domain}</option>{/if}
     </select>
     <div class="overview-mobile-action"><a class="button primary" href="/run"><Icon name="plus" size={17} />{t('New audit')}</a></div>
   </div>
@@ -159,7 +159,7 @@
   </div>
 {/if}
 
-<Operations {run} latestId={audit?.auditId} {schedules} {scheduleError} {loadSchedules} />
+<Operations {run} latestId={audit?.auditId} schedules={schedules ?? []} {scheduleError} {loadSchedules} />
 
 {#if !snapshot || audit || (domain && !rows.length)}
   <div class="overview-board">
@@ -216,16 +216,16 @@
 {#if rows.length && !domain}
   <dl class="overview-counts" aria-label={t('All sites')}>
     {#each [
-      ['sites', '/sites', 'Audited sites', siteError ? '—' : domains.length],
-      ['reports', '/history', 'Audits excluding validations', siteError ? '—' : domains.reduce((sum, item) => sum + item.auditCount, 0)],
-      ['schedule', '/schedules?state=active', 'Active schedules', scheduleError ? '—' : schedules.filter(item => item.enabled).length],
+      ['sites', '/sites', 'Audited sites', siteError || !domains ? '—' : domains.length],
+      ['reports', '/history', 'Audits excluding validations', siteError || !domains ? '—' : domains.reduce((sum, item) => sum + item.auditCount, 0)],
+      ['schedule', '/schedules?state=active', 'Active schedules', scheduleError || !schedules ? '—' : schedules.filter(item => item.enabled).length],
     ] as [icon, href, label, count]}
       <div><dt><Icon name={icon} size={19} /><a {href}>{t(label)}</a></dt><dd>{count}</dd></div>
     {/each}
   </dl>
 {/if}
 
-{#if !domain && domains.length > 1 && !siteError}
+{#if !domain && domains?.length > 1 && !siteError}
   <div class="overview-site-list">
     <section class="overview-sites" aria-labelledby="portfolio-title">
       <header><h2 id="portfolio-title">{t('Latest results by site')}</h2>{@render detail('/sites', 'All sites')}</header>
