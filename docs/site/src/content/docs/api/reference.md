@@ -191,17 +191,17 @@ An API error response has an `error` object with `code` and `message`. It may al
 
 | HTTP status | Typical cause |
 | --- | --- |
-| `400` | Request JSON, ID, query, or an option is invalid. |
-| `401` | Token missing or invalid. |
-| `403` | Request fails the local host or origin check. |
-| `404` | Route, report, run, or crawl data unavailable. A newer run can replace the retained result. |
-| `405` | Method does not match the route. Inspect the `Allow` header. |
-| `409` | Audit already running or a schedule for that domain already exists. |
-| `413` | Start request body exceeds 2 MiB. |
-| `415` | Start request content type is not JSON. |
-| `422` | A schedule request contains well-formed JSON that does not match the expected fields or types. |
-| `429` | Too many open progress streams. |
-| `500` | Internal processing, persistence, or export failed. |
+| 400 | Request JSON, ID, query, or an option is invalid. |
+| 401 | Token missing or invalid. |
+| 403 | Request fails the local host or origin check. |
+| 404 | Route, report, run, or crawl data unavailable. A newer run can replace the retained result. |
+| 405 | Method does not match the route. Inspect the `Allow` header. |
+| 409 | Audit already running or a schedule for that domain already exists. |
+| 413 | Start request body exceeds 2 MiB. |
+| 415 | Start request content type is not JSON. |
+| 422 | A schedule request contains well-formed JSON that does not match the expected fields or types. |
+| 429 | Too many open progress streams. |
+| 500 | Internal processing, persistence, or export failed. |
 
 ## Local monitoring
 

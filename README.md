@@ -10,7 +10,7 @@
 
 Sonjoo is an open-source technical SEO crawler for Windows, macOS on Apple silicon, and Linux. Run audits locally without coding, an account or a subscription.
 
-![Sonjoo’s audit report shows the score, priority fixes and local search.](docs/images/sonjoo-overview.webp)
+![Sonjoo Audit Studio with priority fixes and local search.](docs/images/sonjoo-overview.webp)
 
 ## Quick start
 
@@ -20,9 +20,10 @@ Sonjoo is an open-source technical SEO crawler for Windows, macOS on Apple silic
 
 ## Why Sonjoo?
 
-- **Fix broken links.** See which page to edit and where the link leads.
+- **Fix broken links.** Find the source and destination.
+- **Search crawled pages.** Press **Ctrl+K** (**⌘K** on Mac).
 - **Check Googlebot visits.** Find sitemap URLs missing from your logs.
-- **Control your crawl.** Set your own page limit.
+- **Control your crawl.** Set page limits.
 
 ## Sonjoo vs Screaming Frog vs Sitebulb vs Ahrefs
 

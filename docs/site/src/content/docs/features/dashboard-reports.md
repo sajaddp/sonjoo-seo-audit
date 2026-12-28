@@ -112,7 +112,9 @@ In **Issues → All checks**, search by rule ID, name or message and filter by c
 
 Open **Pages** in a saved or retained crawl report to use **Crawl Explorer**. Press **Ctrl+K** (**⌘K** on Mac) to focus page search in reports with a URL inventory. Elsewhere this shortcut opens the site picker. Use **Jump to row** to move through a long filtered list. Select a URL to inspect its evidence. Press **Escape** to return to the list.
 
-Search across the collected inventory by URL or page metadata. Open **Filter URLs** to combine evidence such as HTTP status, indexability, discovery source, canonical state, missing metadata, and crawl depth. Select a column heading to sort, or use the page number to move directly to another part of the results.
+Search by URL or page metadata across the full inventory. Clear the search to return to the filtered list. Open **Filter URLs** to combine evidence such as HTTP status, indexability, discovery source, canonical state, missing metadata, and crawl depth. Select a column heading to sort, or use the page number to move directly to another part of the results.
+
+The first time you open an older saved report, Sonjoo may take longer to build its local search and sorting index. New audits build the index when saved. See [page inventory timings for 50,000 URLs](../../contribute/inventory-benchmark/).
 
 Open **Columns** to show optional metadata, directives, link counts, response evidence, or recorded browser measurements. Drag a column edge or use its width control to resize it. Choose **Compact rows** to fit more URLs on screen. The browser remembers density, column visibility, widths and page size.
 

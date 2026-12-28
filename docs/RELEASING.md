@@ -36,7 +36,9 @@ git tag -a "v$version" -m "Sonjoo $version"
 git push origin "v$version"
 ```
 
-The tag must match the Cargo version. Once the version check passes, GitHub runs all development checks and builds and tests the packages in parallel. Each tag builds its own bundle, independently of any run on `main` or manual rehearsal.
+The tag must match the Cargo version. To supply release notes, include `docs/releases/vX.Y.Z.md` in the tagged commit. If the file is absent or empty, GitHub generates the notes.
+
+Once the version check passes, GitHub runs all development checks and builds and tests the packages in parallel. Each tag builds its own bundle, independently of any run on `main` or manual rehearsal.
 
 Publishing requires both jobs to succeed. The publisher downloads the immutable bundle by artifact ID from the same run, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
 

@@ -265,6 +265,14 @@ test('the external grade stays tied to the tested release without archived perfo
   assert.ok(validation.querySelector('a[href*="/commit/"]'));
 });
 
+test('the crawl benchmark links to the inventory measurements and raw timings', () => {
+  const slug = 'contribute/inventory-benchmark';
+  assert.ok(page('contribute/crawl-benchmark').querySelector(`a[href="${pageUrl(slug).pathname}"]`));
+  const csv = `${repo}/blob/main/docs/inventory-benchmark.csv`;
+  assert.ok(page(slug).querySelector(`a[href="${csv}"]`));
+  assert.ok(readBuilt(markdownPath(slug)).includes(csv));
+});
+
 test('the sitemap and output contain exactly the intended indexable HTML pages', () => {
   const index = new DOMParser().parseFromString(readBuilt(base + '/sitemap-index.xml'), 'text/xml');
   const urls = [...index.querySelectorAll('loc')].flatMap((node) => {

@@ -1,4 +1,4 @@
-// Manual benchmark only. Use an isolated saved healthy 50k crawl (docs/CRAWL_BENCHMARK.md).
+// Manual benchmark only. Use an isolated saved healthy 50k crawl (docs/INVENTORY_BENCHMARK.md).
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 

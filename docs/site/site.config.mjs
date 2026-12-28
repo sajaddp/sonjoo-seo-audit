@@ -103,6 +103,7 @@ export const sidebar = [
       { label: 'Support Sonjoo', slug: 'contribute/support' },
       { label: 'Rule validation', slug: 'contribute/rule-validation' },
       { label: 'Crawl benchmark', slug: 'contribute/crawl-benchmark' },
+      { label: 'Page inventory benchmark', slug: 'contribute/inventory-benchmark' },
     ],
   },
   {

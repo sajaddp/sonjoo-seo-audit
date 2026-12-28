@@ -44,6 +44,12 @@ const pages = [
     title: 'Crawl benchmark lab',
     description: 'Reproduce large Sonjoo crawl benchmarks, inspect memory and recovery results, and interpret the limits of each workload.',
   },
+  {
+    source: 'INVENTORY_BENCHMARK.md',
+    slug: 'inventory-benchmark',
+    title: 'Audit Studio interactions on 50,000 saved URLs',
+    description: 'Compare search, filtering and sorting times for 50,000 saved URLs in Sonjoo Audit Studio and reproduce the measurements in Chromium.',
+  },
 ];
 
 const targets = new Map([
@@ -51,6 +57,7 @@ const targets = new Map([
   ['site/src/content/docs/ai/agent-skills.md#verify-the-package-in-a-client', `${siteBase}/ai/agent-skills/#verify-the-package-in-a-client`],
   ['METHODOLOGY.md#http-benchmark-on-linux', `${siteBase}/guides/methodology/#http-benchmark-on-linux`],
   ['crawl-benchmark.csv', `${repository}/blob/main/docs/crawl-benchmark.csv`],
+  ['inventory-benchmark.csv', `${repository}/blob/main/docs/inventory-benchmark.csv`],
   ['CI.md', `${repository}/blob/main/docs/CI.md`],
   ['../DESIGN.md', `${repository}/blob/main/DESIGN.md`],
   ['SCORING_RULE_EVIDENCE.md', `${repository}/blob/main/docs/SCORING_RULE_EVIDENCE.md`],

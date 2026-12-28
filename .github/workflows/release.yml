@@ -58,6 +58,10 @@ jobs:
             echo 'Release validation did not produce an artifact ID.' >&2
             exit 1
           fi
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/releases
       - uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.package.outputs.bundle-id }}
@@ -72,5 +76,9 @@ jobs:
             echo 'The release tag no longer points to the validated commit.' >&2
             exit 1
           fi
+          notes=(--generate-notes)
+          if [[ -s "docs/releases/$GITHUB_REF_NAME.md" ]]; then
+            notes=(--notes-file "docs/releases/$GITHUB_REF_NAME.md")
+          fi
           gh release create "$GITHUB_REF_NAME" release/* \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" "${notes[@]}"

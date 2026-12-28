@@ -16,7 +16,8 @@ MARKDOWN_ONLY = {
     "README.md", "SECURITY.md",
     "docs/sentence-embeddings.md", "docs/RELEASING.md", "docs/todo.md",
 }
-SYNCED_DOCS = {"SUPPORT.md", "docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md", "docs/SCORING.md"}
+SYNCED_DOCS = {"SUPPORT.md", "docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md",
+               "docs/INVENTORY_BENCHMARK.md", "docs/SCORING.md"}
 # These are read by the CLI, API, and AI documentation verifiers.
 EXAMPLE_DOCS = {
     "ai/mcp.md", "ai/review-reports.md", "api/quickstart.md", "api/reference.md",
