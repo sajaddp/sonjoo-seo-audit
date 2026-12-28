@@ -394,6 +394,17 @@ try {
   await page.getByRole('button', { name: 'Expand navigation' }).waitFor();
   assert.equal(await page.locator('.sidebar').evaluate(node => node.offsetWidth), 56);
   await page.goto(base + report);
+  const bookmark = page.getByRole('button', { name: 'Bookmark report', exact: true });
+  await bookmark.click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Remove bookmark', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Saved', exact: true }).click();
+  const savedReports = page.getByRole('dialog', { name: 'Saved' });
+  assert.equal(await savedReports.getByRole('link').getAttribute('href'), report);
+  await savedReports.getByRole('button', { name: /Remove bookmark/ }).click();
+  await savedReports.getByText('Bookmark a saved report to find it here.').waitFor();
+  await page.keyboard.press('Escape');
+  await bookmark.waitFor();
   const summaryLink = page.locator('.report-nav a[href="#report"]');
   await summaryLink.waitFor();
   await summaryLink.focus();

@@ -1,4 +1,6 @@
-import "../studio/src/studio.css";
+import '../studio/src/studio.css';
+import { mount, flushSync } from 'svelte';
+import Rail from '../studio/src/Rail.svelte';
 import { translated, t } from './locale.js';
 import { api, el, getInfo, icon, pageHeader, siteMark } from './core.js';
 import { subscribeRun } from './live.js';
@@ -10,7 +12,7 @@ const controller = new URL(location.href);
 function initializeShell() {
   // Translate the fixed shell before any report or user-supplied content is inserted.
   if (translated) {
-    const shell = '.skip-link, .sidebar, .sidebar *, .topline *, #project-picker *, .workbench-footer a';
+    const shell = '.skip-link, .sidebar, .topline *, #project-picker *, .workbench-footer a';
     const donation = '.page-heading h1, .page-heading .page-description, .support-intro p, .support-intro strong, '
       + '.wallet .muted, .wallet summary, .wallet details p:first-of-type';
     for (const element of document.querySelectorAll(shell + ', ' + donation)) {
@@ -24,6 +26,8 @@ function initializeShell() {
   }
   for (const element of document.querySelectorAll('[data-icon]')) element.append(icon(element.dataset.icon, 18));
 
+  mount(Rail, { target: select('#sidebar') });
+  flushSync();
   select('.skip-link').addEventListener('click', (event) => {
     event.preventDefault();
     main.focus({ preventScroll: true });
@@ -84,7 +88,7 @@ function initializeShell() {
     else if (restore && phone.matches) menu.focus();
   };
   menu.hidden = false;
-  closeMenu.hidden = false;
+
   menu.addEventListener('click', () => setMenu(true));
   closeMenu.addEventListener('click', () => setMenu(false));
   shade.addEventListener('click', () => setMenu(false));
@@ -116,8 +120,8 @@ function initializeShell() {
   });
 
   sidebar.addEventListener('click', event => {
-    if (phone.matches && event.target.closest('#section-nav :is(a,button)')) setMenu(false);
-  });
+    if (phone.matches && event.target.closest('#section-nav :is(a,button), a[href^="#"], [data-page-search]')) setMenu(false, false);
+  }, { capture: true });
   initializeProjectPicker();
   const appearance = select('.appearance');
   const trigger = appearance.querySelector('summary');

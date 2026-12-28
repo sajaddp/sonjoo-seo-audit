@@ -5,7 +5,10 @@ export async function api(path, options) {
   const response = await fetch(path, { cache: 'no-store', ...options });
   if (response.status === 204) return null;
   const data = await response.json();
-  if (response.ok) return data;
+  if (response.ok) {
+    if (path === '/api/domains') document.dispatchEvent(new CustomEvent('sonjoo:projects', { detail: data }));
+    return data;
+  }
   const error = new Error(t(data.error?.message) ?? t('Request failed') + ' (HTTP ' + response.status + ').');
   error.status = response.status;
   error.code = data.error?.code;
@@ -90,6 +93,11 @@ export function confirmDeletion(title, description, label, action) {
 }
 
 const iconPaths = {
+  compose: 'M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7 M9 15l1-4 9-9 3 3-9 9-4 1Z',
+  folder: 'M3 5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11H3Z',
+  bookmark: 'M6 4q0-2 2-2h8q2 0 2 2v17l-6-4-6 4Z',
+  spark: 'M10 5q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8ZM19 2v6m-3-3h6',
+
   summary: 'M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z',
   panel: 'M3 4h18v16H3z M9 4v16',
   issues: 'M12 3 2 21h20Z M12 9v5m0 3v.2',

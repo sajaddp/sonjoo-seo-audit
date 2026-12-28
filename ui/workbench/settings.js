@@ -6,6 +6,8 @@ import { api, confirmDeletion, el, pageHeader } from './core.js';
 
 function clearAuditData(local, session) {
   clearFieldCache();
+  local.removeItem('sonjoo.bookmarks');
+  document.dispatchEvent(new CustomEvent('sonjoo:projects', { detail: [] }));
   for (const key of Object.keys(local)) {
     if (key.startsWith('sonjoo.ga4.') || key.startsWith('sonjoo.rank.') ||
         key.startsWith('sonjoo.inventory.segments.')) local.removeItem(key);
