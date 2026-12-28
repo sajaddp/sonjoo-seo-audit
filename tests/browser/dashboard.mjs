@@ -66,6 +66,42 @@ try {
   await page.getByText('seo · Confirmed gap').waitFor();
   await page.getByLabel('Query contains').fill('unrelated');
   assert.equal(await page.getByRole('button', {name:'Export results'}).count(),0);
+  await page.getByText('Compare content with organic results').click();
+  const organic = { query: 'care', engine: 'Google', date: '2026-01-02', location: 'UK', device: 'mobile', language: 'en', intent: 'guide',
+    target: { url: 'https://example.org/', html: '<main>Learn to maintain a bicycle with ten small steps in this guide.</main>' },
+    results: ['a','b','b','shop','skip','blocked'].map((host, i) => ({
+      url: 'https://' + host + '.example.org/' + i, position: i + 1, intent: i === 3 ? 'shop' : 'guide',
+      html: '<main>Check tire pressure before every ride to reduce the risk of punctures ' + i + '</main>',
+    })) };
+  await page.getByLabel('Organic results JSON').setInputFiles({
+    name: 'organic.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(organic)),
+  });
+  await page.getByRole('checkbox', {name: /skip.example/}).uncheck();
+  const reads = [];
+  await page.route('**/api/measurements', route => {
+    const data = route.request().postDataJSON();
+    assert.equal(data.action, 'organic-text');
+    assert.equal(data.fetch, false);
+    reads.push(data.url);
+    return data.url.includes('blocked') ? route.fulfill({ status: 400, json: {error:{message:'Blocked by robots.txt.'}} }) : route.continue();
+  });
+  await page.getByText('Compare selected pages').click();
+  await page.getByText(/tire pressure · 2 sources/).click();
+  await page.locator('details[open] > p').getByText('https://a.example.org/0', { exact: true }).waitFor();
+  assert.equal(reads.length, 4);
+  for (const reason of ['Duplicate domain', 'Different or missing intent', 'Blocked by robots.txt.', 'Excluded'])
+    assert(await page.getByText(reason, { exact: true }).isVisible());
+  await page.getByRole('checkbox', {name: /a.example/}).uncheck();
+  assert.equal(await page.getByText(/tire pressure · 2 sources/).count(), 0);
+  organic.target.html = 'Too short';
+  organic.results.unshift({ ...organic.results[0], url: organic.target.url });
+  await page.getByLabel('Organic results JSON').setInputFiles({
+    name: 'invalid-target.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(organic)),
+  });
+  await page.getByText('Compare selected pages').click();
+  await page.getByText(/Insufficient evidence/).waitFor();
+  assert.equal(reads.length, 5);
+  await page.unroute('**/api/measurements');
   const requirements = await page.evaluate(async () => {
     const { taskCheck } = await import('/workbench/replay.js');
     const panel = taskCheck('<title>Title only</title><p>Contact</p><p>us</p><span hidden id="name">Send</span><button aria-labelledby="name"></button>',

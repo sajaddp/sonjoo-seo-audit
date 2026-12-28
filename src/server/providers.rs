@@ -16,6 +16,7 @@ pub(super) async fn request(app: &App, input: Value) -> Response {
             "connect" | "disconnect" | "analytics" | "status" => analytics(&app, &input),
             "backlinks" => backlinks(&input),
             "reporting" => reporting(&input, &app.store),
+            "organic-text" => organic_text(&input, cancel),
             "rank" => rankings(&input),
             "local-check" => crate::browser::lighthouse::run(None, cancel),
             "local" => local(&input, &app.store, cancel),
@@ -362,6 +363,71 @@ fn device(input: &Value) -> Result<&str> {
         .context("Choose mobile or desktop.")
 }
 
+// Importing HTML never loads subresources. A network read requires a separate,
+// explicit choice for this URL and cannot follow a redirect outside the preview.
+fn organic_text(input: &Value, cancel: Arc<AtomicBool>) -> Result<Value> {
+    use crate::context::{Context, Fetcher, RequestOptions};
+    let url = public_url(&input["url"])?;
+    let html = if let Some(html) = input["html"].as_str() {
+        ensure!(html.len() <= 1024 * 1024, "HTML exceeds 1 MiB.");
+        html.to_owned()
+    } else {
+        ensure!(input["fetch"] == true, "No captured HTML.");
+        let client = Fetcher::new(&url, 10000)
+            .with_network_mode("strict", vec![])
+            .restrict_origins(vec![url.origin()])
+            .with_cancel(cancel);
+        let read = |address: &url::Url| {
+            client
+                .request(
+                    address.as_str(),
+                    RequestOptions {
+                        follow_redirects: false,
+                        retry_rate_limits: false,
+                        max_bytes: 1024 * 1024,
+                        ..Default::default()
+                    },
+                )
+                .ok()
+                .context("Page unavailable, oversized or blocked.")
+        };
+        let policy = read(&url.join("/robots.txt")?)?;
+        match policy.status {
+            404 | 410 => (),
+            200..=299 => ensure!(
+                crate::engine::robots_allowed(&policy.html, &url, crate::AUDIT_USER_AGENT),
+                "Blocked by robots.txt."
+            ),
+            _ => bail!("Could not verify robots.txt."),
+        }
+        let page = read(&url)?;
+        ensure!(
+            page.status == 200,
+            "HTTP {}. Redirects are not followed.",
+            page.status
+        );
+        ensure!(
+            page.header("content-type").is_some_and(|s| s
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("text/html")),
+            "Expected HTML."
+        );
+        page.html
+    };
+    let document = scraper::Html::parse_document(&html);
+    let lang = document.root_element().value().attr("lang").unwrap_or("");
+    let mut text = String::new();
+    let complete = Context::visit_primary_text(&document, |fragment| {
+        text.push_str(fragment.unwrap_or("\n"));
+        text.len() <= 32000
+    });
+    text.truncate(text.floor_char_boundary(32000));
+    Ok(json!({"text": text, "language":lang, "limited":!complete}))
+}
+
 fn rankings(input: &Value) -> Result<Value> {
     let site = public_url(&input["url"])?;
     let param = |name: &str| {
@@ -573,6 +639,16 @@ mod tests {
         assert_eq!(row["scores"]["performance"], 0.6);
         assert!(lab(&data, &url.join("/different").unwrap(), "mobile").is_err());
     }
+    #[test]
+    fn organic_import_reads_only_visible_main_text_without_fetching() {
+        let read = |input| organic_text(&input, Arc::new(AtomicBool::new(false)));
+        let result = read(json!({"url":"https://example.test/","html":"<html lang='fa'><body>Other<main>متن<script>ignore</script></main>"})).unwrap();
+        assert_eq!(result["text"].as_str().unwrap().trim(), "متن");
+        assert_eq!(result["language"], "fa");
+        assert!(read(json!({"url":"https://example.test/"})).is_err());
+        assert!(read(json!({"url":"http://127.0.0.1/","fetch":true})).is_err());
+    }
+
     #[test]
     fn rank_accepts_result_fragments_without_sending_them_to_providers() {
         let data = json!({"search_metadata":{"status":"Success"},"organic_results":[

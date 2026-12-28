@@ -138,3 +138,11 @@ Select the groups to include in **HTML preview**, then choose **Copy HTML** or *
 Sonjoo checks each link for a privacy policy and terms of service separately. It reads visible names, image alternatives, accessible labels, titles, link relations and the final decoded path segment. A combined link can supply both signals. Link samples retain the authored URL, label and location. The findings describe link discovery and cannot establish legal compliance.
 
 Supported names include Persian, Simplified and Traditional Chinese, Russian, Italian, Portuguese, Turkish and Arabic alongside English, German, French and Spanish. For example, `/pt-BR/politica-de-privacidade` and a footer link named `قوانین و مقررات` identify different documents. Query parameters, plain body text and longer article titles alone do not count.
+
+## Compare a page with organic results
+
+In **SEO tools → Competitor keyword gaps**, expand **Compare content with organic results** and download the example. Supply the query, engine, location, language, device, search intent and date. List the target and up to 20 organic results with their URLs, positions and intents. Check the selection before comparing.
+
+Include an `html` string for each page to stay offline (1 MiB per page, 4 MiB file). Otherwise, after confirmation, Sonjoo requests robots.txt and static HTML on the selected public sites. It does not follow redirects or contact a ranking provider. Review the declared language and intent yourself. Sonjoo excludes mismatches, blocked pages, duplicate hosts and duplicate samples. A sample covers up to 32,000 bytes of primary text and needs ten words.
+
+With at least two comparable competitors, Sonjoo lists up to 30 words and adjacent word pairs used on two or more sites. It divides occurrences by each page’s word count and multiplies by `1 + ln((1 + pages) / (1 + pages containing the term))`, including the target in that corpus. A positive difference means the competitor average exceeds the target. Open a term to review the URLs, excerpts and editorial question. These observations do not change scores or prescribe keyword densities.

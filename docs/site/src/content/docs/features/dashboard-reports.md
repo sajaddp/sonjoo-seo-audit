@@ -39,7 +39,7 @@ Open **SEO tools** from the sidebar and select a tool. Each tool has its own pag
 
 - **UTM link builder** creates a campaign URL from a destination, source, medium and campaign name. Review any existing campaign parameters before replacing them. The destination is never opened.
 - **Draft content analysis** processes the text on your local Sonjoo server. Select a language and choose **Analyze draft**. Open a phrase group and select a phrase to highlight its first occurrence. The percentage uses all word sequences of that length in the draft. Editing clears the results. Sonjoo does not save the draft.
-- **Competitor keyword gaps** accepts a local JSON array of up to 10,000 rows and 4 MiB. Expand **Example JSON** for the fields and enter the reference and competitor domains. Only an explicit complete observation outside the ranking range and a ranked competitor in a comparable sample establish a gap. Clear **Confirmed gaps only** to inspect other observations.
+- **Competitor keyword gaps** can [compare content with organic results](../content-links-schema/#compare-a-page-with-organic-results). For ranking comparisons it accepts a local JSON array of up to 10,000 rows and 4 MiB. Expand **Example JSON** for the fields and enter the reference and competitor domains. Only an explicit complete observation outside the ranking range and a ranked competitor in a comparable sample establish a gap. Clear **Confirmed gaps only** to inspect other observations.
 
 ## Track work separately from findings
 

@@ -3001,6 +3001,10 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/investigate.css" => (include_bytes!("../ui/workbench/investigate.css"), CSS),
         "/workbench/architecture.css" => (include_bytes!("../ui/workbench/architecture.css"), CSS),
         "/workbench/locale.js" => (include_bytes!("../ui/workbench/locale.js"), JS),
+        "/workbench/stopwords.json" => (
+            include_bytes!("rules/group2/stopwords.json"),
+            "application/json",
+        ),
         "/workbench/locales.json" => (
             include_bytes!("../ui/workbench/locales.json"),
             "application/json; charset=utf-8",
