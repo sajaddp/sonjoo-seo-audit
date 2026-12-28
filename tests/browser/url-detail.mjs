@@ -235,6 +235,8 @@ try {
   await selected(article).waitFor();
   assert.equal(new URL(page.url()).hash, route(article) + `&from=fix-${titleRule}`);
   await detail.getByRole('link', { name: 'Back to prioritized fixes', exact: true }).press('Enter');
+  // The original link stays visible behind the modal until hash navigation completes.
+  await detail.waitFor({ state: 'hidden' });
   await inspect.waitFor();
   assert(await focusIs(inspect), 'Returning to prioritized fixes restores the original evidence link focus');
   await inspect.press('Enter');
@@ -243,6 +245,7 @@ try {
   const moreIssues = panel('More issues');
   if (!await fixForTitle.isVisible() && await moreIssues.count()) await openPanel('More issues');
   await fixForTitle.press('Enter');
+  await detail.waitFor({ state: 'hidden' });
   await main.locator(fixHash + ':visible').waitFor();
 
   await page.setViewportSize({ width: 390, height: 844 });
