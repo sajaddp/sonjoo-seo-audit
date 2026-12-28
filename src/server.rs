@@ -532,6 +532,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in client HTML and other formats"},
      {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded HTML or PDF report or preview a saved audit for Google Sheets"},
      {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
+     {"method":"POST","path":"/api/audits/:id/crawl","purpose":"Review selected text with a local site dictionary and editorial exclusions"},
      {"method":"GET","path":"/api/audits/:id/captures","purpose":"Inspect or export private crawl captures"},
      {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
      {"method":"GET","path":"/api/audits/:id/evidence","purpose":"Filter, compare or export local URL evidence for a saved crawl"},
@@ -570,6 +571,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download a retained audit or issue, including client HTML, XLSX and PDF"},
      {"method":"POST","path":"/api/runs/:runId/export","purpose":"Download a branded HTML or PDF report or preview a retained audit for Google Sheets"},
      {"method":"GET","path":"/api/runs/:runId/crawl","purpose":"Inspect or export the crawl from a retained run"},
+     {"method":"POST","path":"/api/runs/:runId/crawl","purpose":"Review selected text with a local site dictionary and editorial exclusions"},
      {"method":"POST","path":"/api/runs/:runId/save","purpose":"Store a finished run that could not be saved the first time"},
      {"method":"GET","path":"/api/events","purpose":"Live run progress as Server-Sent Events"}
     ]);
@@ -3558,6 +3560,23 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             return extraction_preview(&app, req).await;
         }
         if let ["api", source @ ("audits" | "runs"), id, section] = seg.as_slice() {
+            if *section == "crawl" && method == "POST" {
+                if field(&query, "view") != Some("editorial")
+                    || field(&query, "against").is_some()
+                    || field(&query, "reviewOptions").is_some()
+                {
+                    return option_error("Use view=editorial for a local dictionary.");
+                }
+                let Ok(bytes) = to_bytes(req.into_body(), 64 * 1024).await else {
+                    return option_error("Review settings exceed 64 KiB.");
+                };
+                let Ok(options) = String::from_utf8(bytes.to_vec()) else {
+                    return option_error("Use UTF-8 review settings.");
+                };
+                let mut query = query;
+                query.push(("reviewOptions".into(), options));
+                return crawl_projection(app, id, *source == "runs", query).await;
+            }
             if *section == "crawl"
                 && method == "GET"
                 && matches!(

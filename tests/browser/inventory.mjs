@@ -681,7 +681,7 @@ try {
   await matchResult('Showing 1–25 of 68 URLs');
   await filters.click();
   const evidence = main.locator('#selection-evidence');
-  await evidence.locator('summary').click();
+  await evidence.locator(':scope > summary').click();
   await evidence.getByRole('region', { name: 'Anchor totals' }).waitFor();
   await evidence.locator('#selection-view').selectOption('links');
   await evidence.getByRole('region', { name: 'Link occurrences' }).waitFor();
@@ -705,6 +705,22 @@ try {
   await evidence.getByLabel('Ignore words (optional)').fill('Sonjoo, نمونه');
   await evidence.getByRole('button', { name: 'Review selection' }).click();
   await evidence.getByRole('status').filter({ hasText: 'unsupported or unknown language' }).waitFor();
+  await evidence.getByText(/Site dictionary ·/).click();
+  await evidence.getByLabel('Import text file').setInputFiles({
+    name: 'dictionary.txt', mimeType: 'text/plain', buffer: Buffer.from('Sonjoo'),
+  });
+  await evidence.getByText(/Check the words/).waitFor();
+  await evidence.getByRole('button', { name: 'Save words' }).click();
+  await evidence.getByText('Saved words · 1').waitFor();
+  const dictionaryLanguage = evidence.getByLabel('Dictionary language');
+  await dictionaryLanguage.selectOption('fa');
+  assert.equal(await evidence.getByLabel('Accepted words').inputValue(), '');
+  await dictionaryLanguage.selectOption('en');
+  assert.equal(await evidence.getByLabel('Accepted words').inputValue(), 'Sonjoo');
+  await evidence.getByRole('button', { name: 'Remove dictionary' }).click();
+  assert.equal(await evidence.getByLabel('Accepted words').inputValue(), '');
+  await evidence.getByRole('button', { name: 'Review selection' }).click();
+  await evidence.getByRole('status').filter({ hasText: 'unsupported or unknown language' }).waitFor();
   await checkAccessibility('editorial review');
   await evidence.locator('#selection-view').selectOption('semantic');
   const model = evidence.getByLabel('Local model', { exact: true });
@@ -715,7 +731,7 @@ try {
   await evidence.locator('#selection-view').selectOption('findings');
   await evidence.getByText(/Exact page failures and warnings/).waitFor();
   await checkAccessibility('selection evidence');
-  await evidence.locator('summary').click();
+  await evidence.locator(':scope > summary').click();
 
   const social = main.locator('#social-tags');
   await social.locator('summary').click();

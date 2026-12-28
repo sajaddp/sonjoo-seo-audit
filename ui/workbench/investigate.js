@@ -1,3 +1,4 @@
+import { download } from './tools.js';
 import { promptReview } from './prompts.js';
 import { isolateLtr, t } from './locale.js';
 import { performancePanel } from './performance.js';
@@ -422,7 +423,72 @@ function socialMetadata(context, selection, remember) {
   };
 }
 
-function selectionEvidence(endpoint, selection) {
+function siteDictionary(address, invalidate) {
+  const site = safeAddress(address);
+  const host = site ? new URL(site).hostname : '';
+  const key = 'sonjoo.editorial.' + host;
+  const languages = [['en', 'English'], ['fa', 'Persian'], ['pt', 'Portuguese'], ['ar', 'Arabic'],
+    ['es', 'Spanish'], ['tr', 'Turkish'], ['ru', 'Russian']];
+  const language = el('select', { id: 'dictionary-language' }, options(languages));
+  const terms = el('textarea', { id: 'dictionary-words', dir: 'auto', rows: 3, spellcheck: 'false' });
+  const message = el('small', { role: 'status' });
+  const read = () => {
+    const saved = JSON.parse(localStorage.getItem(key) || '{}');
+    return Object.fromEntries(languages.map(([lang]) => [lang, saved[lang]])
+      .filter(([, list]) => Array.isArray(list) && list.every(word => typeof word === 'string')));
+  };
+  let words = {};
+  try { words = read(); }
+  catch { message.textContent = 'Cannot load this browser’s dictionary.'; }
+  const load = () => { terms.value = (words[language.value] || []).join('\n'); };
+  language.onchange = () => { load(); message.textContent = ''; };
+  load();
+  const save = remove => {
+    const list = remove ? [] : [...new Set(terms.value.split(/[,\s]+/u).filter(Boolean))];
+    if (list.length > 200 || list.some(term => !/^[\p{L}\p{M}\p{N}\u200c]{1,64}$/u.test(term))) {
+      message.textContent = 'Use up to 200 individual words, each up to 64 characters.';
+      return;
+    }
+    try {
+      const next = read();
+      if (list.length) next[language.value] = list;
+      else delete next[language.value];
+      const json = JSON.stringify(next);
+      if (new Blob([json]).size > 32768) { message.textContent = 'Limit site dictionaries to 32 KiB.'; return; }
+      if (Object.keys(next).length) localStorage.setItem(key, json);
+      else localStorage.removeItem(key);
+      words = next;
+      load();
+      invalidate();
+      message.textContent = list.length ? 'Saved words · ' + list.length : 'Dictionary removed for this language.';
+    } catch { message.textContent = 'Cannot save in this browser.'; }
+  };
+  const file = el('input', { type: 'file', accept: '.txt,text/plain', id: 'dictionary-import' });
+  file.onchange = async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    file.value = '';
+    if (selected.size > 32768) { message.textContent = 'Choose a text file up to 32 KiB.'; return; }
+    const lang = language.value;
+    try {
+      const imported = await selected.text();
+      if (language.value === lang) {
+        terms.value = imported;
+        message.textContent = 'Check the words, then save to replace this language’s list.';
+      }
+    } catch { message.textContent = 'Cannot read this text file.'; }
+  };
+  const panel = host && disclosure('Site dictionary · ' + host, el('div', { class: 'stack' },
+    el('small', {}, 'Saved in this browser for this host and language. Enter one word per line.'),
+    el('div', { class: 'investigation-filter-fields' }, field('Dictionary language', language), field('Import text file', file)),
+    field('Accepted words', terms),
+    el('div', { class: 'row' }, button('Save words', () => save(false)),
+      button('Export words', () => download(host + '-' + language.value + '.txt', terms.value)),
+      button('Remove dictionary', () => save(true))), message));
+  return { host, get words() { return words; }, panel };
+}
+
+function selectionEvidence(endpoint, selection, address) {
   const view = el('select', { id: 'selection-view' }, options([
     ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['link-ideas', t('Internal link suggestions')], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'], ['editorial', t('Spelling and grammar')], ['semantic', t('Semantic similarity')],
   ]));
@@ -433,10 +499,16 @@ function selectionEvidence(endpoint, selection) {
   size.value = '2';
   const section = el('select', { id: 'editorial-source' }, options([['body', t('Visible body sample')], ['headings', t('Headings')]]));
   const terms = el('input', { id: 'editorial-terms', maxlength: 512, placeholder: t('Words separated by commas'), dir: 'auto', spellcheck: 'false' });
+  const dictionary = siteDictionary(address, () => editorial.oninput());
+  const ignored = new Set();
+  const rules = ['Spelling', 'Agreement', 'Repeated word'].map(value => el('input', { type: 'checkbox', value }));
+  const restore = button('Restore ignored suggestions', () => { ignored.clear(); load(); }, { hidden: true });
   const editorial = el('form', { class: 'investigation-stack' },
     el('div', { class: 'investigation-filter-fields' }, field(t('Review text'), section), field(t('Ignore words (optional)'), terms),
       el('button', { type: 'submit' }, t('Review selection'))),
-    el('p', { class: 'muted' }, 'Local suggestions for common typos, repeated words and agreement in English, Persian and Portuguese. Only the declared language is checked. Mixed passages may be missed. The audit score stays unchanged.'));
+    el('div', { class: 'row' }, 'Skip checks', rules.map(rule => el('label', {}, rule, ' ', rule.value)), restore),
+    el('small', { class: 'muted' }, 'Local suggestions for English, Persian, Portuguese, Arabic, Spanish, Turkish and Russian. Only the declared language is checked. No score changes.'),
+    dictionary.panel);
   const reference = el('input', { type: 'url', placeholder: 'Optional selected URL', id: 'topic-url' });
   const threshold = el('input', { type: 'number', min: 0, max: 1, step: 0.01, value: '0.7', required: true, id: 'topic-threshold' });
   const method = el('select', { id: 'topic-method' }, options([
@@ -494,7 +566,7 @@ function selectionEvidence(endpoint, selection) {
     editorial.hidden = view.value !== 'editorial';
     if (!editorial.hidden) {
       query.set('textSource', section.value);
-      if (terms.value.trim()) query.set('terms', terms.value.trim());
+      restore.hidden = !ignored.size;
     }
     semantic.hidden = view.value !== 'semantic';
     if (!semantic.hidden) {
@@ -518,6 +590,10 @@ function selectionEvidence(endpoint, selection) {
       if (search.value) query.set('anchorSearch', search.value);
     }
     results.replaceChildren();
+    if (!editorial.hidden && !run) {
+      status.textContent = 'Select Review selection to check this text.';
+      return;
+    }
     if (!ideas.hidden) {
       if (!run) {
         status.textContent = t('Find destination titles and keyphrases in saved text. Only selected, indexable pages are compared.');
@@ -551,7 +627,14 @@ function selectionEvidence(endpoint, selection) {
     }
     if (!semantic.hidden) timer = setTimeout(progress, 1200);
     try {
-      const data = await api(endpoint + '?' + query + '&limit=' + limit + '&offset=' + offset, { signal: request.signal });
+      if (!editorial.hidden && rules.every(rule => rule.checked)) {
+        status.textContent = 'Keep at least one check active.';
+        return;
+      }
+      const review = editorial.hidden ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host: dictionary.host, words: dictionary.words, terms: terms.value.trim(),
+          rules: rules.filter(rule => rule.checked).map(rule => rule.value), ignored: [...ignored] }) };
+      const data = await api(endpoint + '?' + query + '&limit=' + limit + '&offset=' + offset, { ...review, signal: request.signal });
       if (active !== request) return;
       const c = data.coverage;
       const count = quantity(c.members) + ' of ' + quantity(c.population) + ' URLs selected. ';
@@ -573,7 +656,7 @@ function selectionEvidence(endpoint, selection) {
         (c.incompleteLinks ? t('Incomplete link coverage') + '. ' : '') : !editorial.hidden ?
         c.measured + ' reviewed, ' + c.unsupported + ' unsupported or unknown language, ' + c.mixedScript + ' with other scripts, ' +
         c.noWords + ' without reviewable words, ' + c.limited + ' clipped, ' + c.missing + ' missing text. ' + (c.missing ? 'Enable “Save text for content analysis” before crawling. ' : '') +
-        (c.earlierCapture ? 'Earlier captures may include hidden text. ' : '') + 'Review suggestions before applying them. ' : !semantic.hidden ?
+        (c.earlierCapture ? 'Earlier captures may include hidden text. ' : '') + (c.languages.length ? 'Languages · ' + c.languages.join(', ') + '. ' : '') + 'Review suggestions before applying them. ' : !semantic.hidden ?
         c.measured + ' embedded, ' + c.missing + ' missing text, ' + c.unsupported + ' unsupported or unknown language, ' + c.unmatched +
         ' without a usable vector, ' + c.limited + ' clipped at capture, ' + c.truncated + ' truncated by the model. ' +
         (c.missing ? 'Enable “Save text for content analysis” before crawling. ' : '') :
@@ -614,13 +697,26 @@ function selectionEvidence(endpoint, selection) {
       }
       if (!data.total) return;
       query.set('export', 'csv');
-      const rows = data.rows.map((row) => row.map((cell, index) => {
+      const rows = data.rows.map((row) => (editorial.hidden ? row : row.slice(0, 6)).map((cell, index) => {
+        if (!editorial.hidden && index === 5) {
+          const key = [row[0], row[6], row[7], row[2]].join('|');
+          return el('div', {}, el('bdi', { lang: row[1] }, cell),
+            button('Ignore once', () => {
+              if (ignored.size >= 100) { status.textContent = 'Restore ignored suggestions before skipping more than 100.'; return; }
+              if (new Blob([review.body, JSON.stringify(key), ',']).size > 65536) {
+                status.textContent = 'Review settings are full. Restore ignored suggestions to continue.';
+                return;
+              }
+              ignored.add(key);
+              load(offset && data.rows.length === 1 ? offset - limit : offset);
+            }, { class: 'lib-small-button', 'aria-label': 'Ignore once · ' + row[3] + ' · part ' + row[6] + ', byte ' + row[7] }));
+        }
         if (!ideas.hidden) return index < 2 ? inventoryUrl(cell) : el('bdi', {}, index === 4 || index >= 6 ? t(cell) : cell);
         if (!index && (!semantic.hidden || !editorial.hidden)) return inventoryUrl(cell);
         if ((!editorial.hidden && index >= 3) || (!semantic.hidden && index === 8)) return el('bdi', { lang: editorial.hidden ? row[5] : row[1] }, cell);
         return !index && !cell ? '(empty)' : cell;
       }));
-      const labels = ideas.hidden ? data.columns : data.columns.map(label => t(label));
+      const labels = !editorial.hidden ? data.columns.slice(0, 6) : ideas.hidden ? data.columns : data.columns.map(label => t(label));
       const evidence = table(labels, rows, { label: view.selectedOptions[0].textContent });
       if (!editorial.hidden || !semantic.hidden || !ideas.hidden) {
         evidence.classList.add('content-evidence');
@@ -632,7 +728,14 @@ function selectionEvidence(endpoint, selection) {
         el('div', { class: 'investigation-filter-actions' },
           button(t('Previous evidence'), () => load(offset - limit), { disabled: !offset }),
           button(t('Next evidence'), () => load(offset + limit), { disabled: offset + limit >= data.total }),
-          el('a', { class: 'investigation-download', href: endpoint + '?' + query }, t('Download evidence CSV'))));
+          editorial.hidden ? el('a', { class: 'investigation-download', href: endpoint + '?' + query }, t('Download evidence CSV'))
+          : button(t('Download evidence CSV'), async () => {
+            try {
+              const response = await fetch(endpoint + '?' + query, review);
+              if (!response.ok) throw new Error('Review export failed.');
+              download('editorial.csv', await response.text());
+            } catch (error) { status.textContent = error.message; }
+          })));
     } catch (error) {
       if (active === request && !request.signal.aborted) status.textContent = error.message;
     } finally {
@@ -644,11 +747,14 @@ function selectionEvidence(endpoint, selection) {
       }
     }
   }
-  const refresh = () => load(0, false);
+  const refresh = () => { ignored.clear(); load(0, false); };
   root.addEventListener('toggle', refresh);
   source.onchange = size.onchange = view.onchange = method.onchange = refresh;
   threshold.oninput = reference.oninput = refresh;
-  editorial.oninput = () => {
+  editorial.oninput = event => {
+    if (event && dictionary.panel && dictionary.panel.contains(event.target)) return;
+    ignored.clear();
+    restore.hidden = true;
     active?.abort();
     active = undefined;
     results.replaceChildren();
@@ -787,7 +893,7 @@ export function renderInventory(host, context) {
   });
   const toolbar = el('div', { class: 'inventory-controls-bar' }, searchForm,
     el('div', { class: 'inventory-actions' }, filterToggle, grid.controls));
-  const insights = selectionEvidence(endpoint, () => applied);
+  const insights = selectionEvidence(endpoint, () => applied, context.result.url ?? context.audit?.startUrl);
   const prompts = promptReview(endpoint, () => applied);
   const inspections = !context.retained && inspectionBatch(context.base, () => applied);
   const social = socialMetadata(context, () => applied, rememberList);

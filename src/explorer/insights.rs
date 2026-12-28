@@ -13,6 +13,7 @@ use std::io::Write;
 pub(crate) struct Filters<'a> {
     pub view: &'a str,
     terms: &'a str,
+    review: Option<&'a str>,
     pub(crate) queries: Value,
     method: &'a str,
     space: Option<&'a str>,
@@ -49,6 +50,7 @@ impl<'a> Filters<'a> {
         Ok(Self {
             view,
             terms,
+            review: get("reviewOptions"),
             queries: Value::Null,
             method: choice("embedding", get("embedding"), &["word", "sentence"])?.unwrap_or("word"),
             space: get("space"),

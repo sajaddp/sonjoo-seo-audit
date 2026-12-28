@@ -23,6 +23,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/runs/:runId/export` | Download a retained report or an individual issue. |
 | `POST` | `/api/runs/:runId/export` | Download a branded HTML or PDF report or preview a retained report for Google Sheets. |
 | `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export its inventory. |
+| `POST` | `/api/runs/:runId/crawl` | Review text with a site dictionary and editorial exclusions. |
 | `POST` | `/api/runs/:runId/save` | Save a retained result that is still unsaved and return its `auditId`. |
 | `GET` | `/api/events` | Stream progress via server-sent events. |
 | `GET` | `/api/audits` | Return an array of saved audit summaries, newest first. Supports `domain`, `status`, `limit`, `offset`, and `includeValidation=false`. |
@@ -41,6 +42,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/audits/:id/evidence` | Attach a local CSV or URL list to a saved inventory. |
 | `GET` | `/api/audits/:id/evidence` | [Filter, compare and export URL observations](../evidence-and-exports/#local-url-evidence). |
 | `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. Use `view=link-ideas` for internal link suggestions. Add `queries=1` for saved Search Console evidence or `export=csv` for the ranked selection. |
+| `POST` | `/api/audits/:id/crawl` | Review text with a site dictionary and editorial exclusions. |
 | `GET` | `/api/audits/:id/validation` | Preview a scoped fix recheck or list recent validations for the original audit. |
 | `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
 | `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |

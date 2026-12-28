@@ -7,6 +7,28 @@ use unicode_segmentation::UnicodeSegmentation;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_HINTS: usize = 5000;
 
+const LANGUAGES: [&str; 7] = ["en", "pt", "fa", "ar", "es", "tr", "ru"];
+const RULES: [&str; 3] = ["Spelling", "Agreement", "Repeated word"];
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Preferences {
+    host: String,
+    words: std::collections::BTreeMap<String, Vec<String>>,
+    rules: HashSet<String>,
+    ignored: HashSet<String>,
+    terms: String,
+}
+
+fn normalize(lang: &str, word: &str) -> String {
+    match lang {
+        "fa" => fold_text(word).replace(['ي', 'ى'], "ی").replace('ك', "ک"),
+        "ar" => fold_text(word).replace('ی', "ي").replace('ک', "ك"),
+        "tr" => fold_text(&word.replace('İ', "i").replace('I', "ı")),
+        _ => fold_text(word),
+    }
+}
+
 fn spelling(lang: &str, word: &str) -> Option<&'static str> {
     Some(match (lang, word) {
         ("en", "teh") => "the",
@@ -37,6 +59,24 @@ fn spelling(lang: &str, word: &str) -> Option<&'static str> {
         ("fa", "میباشد") => "می‌باشد",
         ("fa", "میشود") => "می‌شود",
         ("fa", "میکند") => "می‌کند",
+        ("en", "enviroment") => "environment",
+        ("en", "neccessary") => "necessary",
+        ("pt", "imprecionante") => "impressionante",
+        ("pt", "beneficiente") => "beneficente",
+        ("fa", "میتواند") => "می‌تواند",
+        ("fa", "نمیشود") => "نمی‌شود",
+        ("ar", "هاذا") => "هذا",
+        ("ar", "لاكن") => "لكن",
+        ("ar", "هاذه") => "هذه",
+        ("es", "tambien") => "también",
+        ("es", "exelente") => "excelente",
+        ("es", "nesesario") => "necesario",
+        ("tr", "yanlız") => "yalnız",
+        ("tr", "herkez") => "herkes",
+        ("tr", "yalnış") => "yanlış",
+        ("ru", "пожалуста") => "пожалуйста",
+        ("ru", "вообщем") => "в общем",
+        ("ru", "превет") => "привет",
         _ => return None,
     })
 }
@@ -60,6 +100,13 @@ fn agreement(lang: &str, left: &str, right: &str) -> Option<&'static str> {
         ("fa", "شما", "هستم" | "هستیم") => "هستید",
         ("fa", "من", "داریم" | "دارند") => "دارم",
         ("fa", "ما", "دارم" | "دارند") => "داریم",
+        ("en", "they" | "we" | "you", "does") => "do",
+        ("pt", "eles" | "elas" | "vocês", "tem") => "têm",
+        ("fa", "شما", "دارم" | "داریم") => "دارید",
+        ("ar", "نحن", "يعملون") => "نعمل",
+        ("es", "nosotros" | "nosotras", "es" | "son") => "somos",
+        ("tr", "biz", "gidiyorum") => "gidiyoruz",
+        ("ru", "мы", "идёт" | "идет") => "идём",
         _ => return None,
     })
 }
@@ -73,21 +120,62 @@ pub(super) fn analyze(
         matches!(filters.source, "body" | "headings"),
         "Choose body text or headings."
     );
+    let prefs: Preferences = filters
+        .review
+        .map(serde_json::from_str)
+        .transpose()?
+        .unwrap_or_default();
+    ensure!(
+        prefs.rules.len() < RULES.len(),
+        "Keep at least one check active."
+    );
+    ensure!(
+        prefs.terms.chars().count() <= 512
+            && prefs.ignored.len() <= 100
+            && prefs.rules.iter().all(|s| RULES.contains(&s.as_str())),
+        "Invalid editorial exclusions."
+    );
+    let mut dictionary = std::collections::HashMap::new();
+    for (lang, words) in &prefs.words {
+        ensure!(
+            !prefs.host.is_empty() && LANGUAGES.contains(&lang.as_str()) && words.len() <= 200,
+            "Choose a site and up to 200 words per language."
+        );
+        let mut normalized = HashSet::new();
+        for word in words {
+            ensure!(
+                word.chars().count() <= 64 && word.unicode_words().eq([word.as_str()]),
+                "Use individual dictionary words of up to 64 characters."
+            );
+            normalized.insert(normalize(lang, word));
+        }
+        dictionary.insert(lang.as_str(), normalized);
+    }
     let exceptions: HashSet<_> = filters
         .terms
         .split(',')
-        .map(|s| fold_text(s.trim()))
+        .chain(prefs.terms.split(','))
+        .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect();
     ensure!(
-        exceptions.len() <= 50
-            && exceptions
-                .iter()
-                .all(|s| s.unicode_words().eq([s.as_str()])),
+        exceptions.len() <= 50 && exceptions.iter().all(|s| s.unicode_words().eq([*s])),
         "Enter up to 50 individual words separated by commas."
     );
+    let exceptions: std::collections::HashMap<_, HashSet<_>> = LANGUAGES
+        .into_iter()
+        .map(|language| {
+            (
+                language,
+                exceptions
+                    .iter()
+                    .map(|term| normalize(language, term))
+                    .collect(),
+            )
+        })
+        .collect();
     let db = crate::resource::scratch()?;
-    db.execute_batch("CREATE TABLE review(url TEXT, lang TEXT, kind TEXT, original TEXT, suggestion TEXT, excerpt TEXT)")?;
+    db.execute_batch("CREATE TABLE review(url TEXT, lang TEXT, kind TEXT, original TEXT, suggestion TEXT, excerpt TEXT, part INTEGER, start INTEGER, end INTEGER)")?;
     let (
         mut population,
         mut members,
@@ -100,7 +188,11 @@ pub(super) fn analyze(
         mut hints,
         mut bytes,
     ) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    let mut add = db.prepare("INSERT INTO review VALUES(?,?,?,?,?,?)")?;
+    let mut add = db.prepare("INSERT INTO review VALUES(?,?,?,?,?,?,?,?,?)")?;
+    let mut applied = std::collections::BTreeSet::new();
+    let code = crate::rules::compiled_regex(
+        r"\x60[^\x60]*\x60|https?://\S+|\S+@\S+|\b(?:const|let|var|fn|def)\s+[\w$]+\s*[=(][^;\n]*|[\w.]+\([^()]*\)",
+    );
     source.visit("rows", |row| {
         ensure!(!(filters.cancelled)(), "Review cancelled.");
         population += 1;
@@ -135,7 +227,7 @@ pub(super) fn analyze(
             .unwrap_or_default()
             .to_ascii_lowercase();
         let lang = language.as_str();
-        if !matches!(lang, "en" | "pt" | "fa") {
+        if !LANGUAGES.contains(&lang) {
             unsupported += 1;
             return Ok(());
         }
@@ -149,29 +241,45 @@ pub(super) fn analyze(
         earlier += usize::from(sample["bodyMethod"] != "visible-blocks");
         let mut other_script = false;
         let mut usable = false;
-        for part in parts {
+        let url = text(row, "url");
+        let accepted = dictionary.get(lang).filter(|_| {
+            url::Url::parse(url).is_ok_and(|u| u.host_str() == Some(prefs.host.as_str()))
+        });
+        for (index, part) in parts.iter().enumerate() {
             bytes += part.len();
             ensure!(
                 bytes <= MAX_BYTES,
                 "Text exceeds 2 MiB. Narrow the selection."
             );
             let mut last = None;
+            let mut snippets = code.find_iter(part).peekable();
             for (at, raw) in part.unicode_word_indices() {
                 let end = at + raw.len();
-                let word = fold_text(raw);
+                while snippets.peek().is_some_and(|s| s.end() <= at) {
+                    snippets.next();
+                }
+                if snippets.peek().is_some_and(|s| s.start() < end) {
+                    last = None;
+                    continue;
+                }
+                let word = normalize(lang, raw);
                 if word.chars().any(|c| {
                     c.is_alphabetic()
-                        && (if lang == "fa" {
-                            !matches!(c, '\u{0600}'..='\u{06ff}')
-                        } else {
-                            c > '\u{024f}'
-                        })
+                        && match lang {
+                            "ar" | "fa" => !matches!(c, '\u{0600}'..='\u{06ff}'),
+                            "ru" => !matches!(c, '\u{0400}'..='\u{052f}'),
+                            _ => c > '\u{024f}',
+                        }
                 }) {
                     other_script = true;
                     last = None;
                     continue;
                 }
-                if exceptions.contains(&word) || !raw.chars().any(char::is_alphabetic) {
+                if exceptions[lang].contains(&word)
+                    || accepted.is_some_and(|words| words.contains(&word))
+                    || !raw.chars().any(char::is_alphabetic)
+                    || raw.chars().skip(1).any(char::is_uppercase)
+                {
                     last = None;
                     continue;
                 }
@@ -180,16 +288,25 @@ pub(super) fn analyze(
                     part[*end..at].chars().all(char::is_whitespace)
                 });
                 let hint = spelling(lang, &word)
+                    .filter(|_| !prefs.rules.contains("Spelling"))
                     .map(|s| (at, "Spelling", s.to_owned()))
                     .or_else(|| {
                         let (start, stop, left) = pair?;
-                        if left == word {
+                        if left == word
+                            && !prefs.rules.contains("Repeated word")
+                            && !(lang == "en" && matches!(word.as_str(), "had" | "that"))
+                        {
                             return Some((start, "Repeated word", part[start..stop].to_owned()));
                         }
                         agreement(lang, &left, &word)
+                            .filter(|_| !prefs.rules.contains("Agreement"))
                             .map(|s| (start, "Agreement", format!("{} {s}", &part[start..stop])))
                     });
-                if let Some((start, kind, suggestion)) = hint {
+                if let Some((start, kind, suggestion)) = hint
+                    && !prefs
+                        .ignored
+                        .contains(&format!("{url}|{}|{start}|{kind}", index + 1))
+                {
                     hints += 1;
                     ensure!(
                         hints <= MAX_HINTS,
@@ -203,11 +320,17 @@ pub(super) fn analyze(
                         kind,
                         &part[start..end],
                         suggestion,
-                        excerpt
+                        excerpt,
+                        index + 1,
+                        start,
+                        end
                     ])?;
                 }
                 last = Some((at, end, word));
             }
+        }
+        if usable {
+            applied.insert(language);
         }
         mixed += usize::from(other_script);
         no_words += usize::from(!usable);
@@ -224,9 +347,13 @@ pub(super) fn analyze(
             "Original",
             "Possible correction",
             "Excerpt",
+            "Part",
+            "Start byte",
+            "End byte",
         ],
-        sql: "SELECT json_array(url,lang,kind,original,suggestion,excerpt) FROM review ORDER BY url,rowid",
+        sql: "SELECT json_array(url,lang,kind,original,suggestion,excerpt,part,start,end) FROM review ORDER BY url,rowid",
         coverage: json!({
+            "languages":applied,"rules":RULES.into_iter().filter(|r|!prefs.rules.contains(*r)).collect::<Vec<_>>(), "ignored":prefs.ignored.len(),
             "population":population, "members":members, "measured":members-missing-unsupported-no_words,
             "noWords":no_words, "earlierCapture":earlier, "missing":missing, "unsupported":unsupported,
             "limited":limited, "mixedScript":mixed
@@ -237,6 +364,98 @@ pub(super) fn analyze(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn check(rows: Value, settings: Value) -> Result<Value> {
+        let options = settings.to_string();
+        let data = json!({"rows":rows});
+        let filters = Filters::parse("editorial", |k| {
+            (k == "reviewOptions").then_some(options.as_str())
+        })?;
+        analyze(
+            &Source::borrowed(&data).unwrap(),
+            &InventoryQuery::parse(|_| None)?,
+            &filters,
+        )?
+        .page(0, 100)
+    }
+
+    #[test]
+    fn prose_is_not_code_and_ignore_terms_use_the_sample_language() -> Result<()> {
+        let data = check(
+            json!([
+                {"url":"a","analysisText":{"lang":"en","body":"Please let us check teh outlet to see teh offer."}},
+                {"url":"b","analysisText":{"lang":"fa","body":"این کار نميشود."}}
+            ]),
+            json!({"terms":"نميشود"}),
+        )?;
+        assert_eq!(data["total"], 2);
+        assert!(
+            data["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row[3] == "teh")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn seven_languages_preserve_original_positions_and_skip_code() -> Result<()> {
+        for (lang, errors, clean) in [
+            (
+                "en",
+                "They does work in an enviroment.",
+                "They do work. I had had tea. TeH. const teh = 1;",
+            ),
+            (
+                "pt",
+                "Eles tem um livro imprecionante.",
+                "Eles têm um livro impressionante.",
+            ),
+            ("fa", "شما دارم و نميشود", "شما دارید و نمی‌شود"),
+            ("ar", "نحن يعملون هاذا", "نحن نعمل هنا"),
+            ("es", "Nosotros es exelente.", "Nosotros somos excelentes."),
+            ("tr", "Biz gidiyorum yanlız.", "Biz yalnız gidiyoruz."),
+            ("ru", "Мы идет пожалуста.", "Мы идём, пожалуйста."),
+        ] {
+            let body = format!("🌱 {errors}");
+            let data = check(
+                json!([
+                    {"url":"a","analysisText":{"lang":lang,"body":body}},
+                    {"url":"b","analysisText":{"lang":lang,"body":clean}}
+                ]),
+                json!({}),
+            )?;
+            assert_eq!(data["total"], 2, "{lang}: {data}");
+            for hint in data["rows"].as_array().unwrap() {
+                assert_eq!(hint[0], "a");
+                assert_eq!(
+                    &body[hint[7].as_u64().unwrap() as usize..hint[8].as_u64().unwrap() as usize],
+                    hint[3]
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dictionary_is_scoped_and_exclusions_are_per_rule_or_occurrence() -> Result<()> {
+        let pages = json!([
+            {"url":"https://a.test/","analysisText":{"lang":"en","body":"teh. They is."}},
+            {"url":"https://b.test/","analysisText":{"lang":"en","body":"teh. They is."}},
+            {"url":"https://a.test/es","analysisText":{"lang":"es","body":"tambien"}},
+            {"url":"https://a.test/code","analysisText":{"lang":"en","body":"call(teh)"}}
+        ]);
+        let data = check(
+            pages,
+            json!({"host":"a.test","words":{"en":["Teh","tambien"]},"rules":["Agreement"],"ignored":["https://b.test/|1|0|Spelling"]}),
+        )?;
+        assert_eq!(data["total"], 1);
+        assert_eq!(data["rows"][0][3], "tambien");
+        assert_eq!(data["coverage"]["noWords"], 1);
+        assert_eq!(data["coverage"]["languages"], json!(["en", "es"]));
+        Ok(())
+    }
+
     #[test]
     fn visible_samples_respect_hidden_subtrees_and_canonical_equivalence() -> Result<()> {
         let page = crate::context::Context::from_html(

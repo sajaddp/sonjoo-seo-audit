@@ -87,6 +87,8 @@ For semantic analysis choose `embedding=word` (default) or `embedding=sentence` 
 
 Use `view=editorial` with `textSource=body` (default) or `headings` and optional comma-separated `terms` to ignore. The response includes source URLs, excerpts, possible corrections and coverage counts for missing, unsupported, mixed-script and truncated samples. Inventory filters and `export=csv` apply. Keep private terms out of query strings.
 
+For private terminology use `POST` on the same crawl route with `view=editorial` and a JSON body up to 64 KiB. For example, `{"host":"example.org","words":{"en":["Sonjoo"]},"rules":["Repeated word"],"terms":"brand"}` skips the repeated-word rule and accepts Sonjoo on English pages of that hostname. Use `ignored` for up to 100 occurrence keys formatted as `URL|part|start byte|rule`. Parts start at 1. Byte offsets refer to the original UTF-8 sample within that part, starting at zero and excluding the end byte. Coverage lists the languages and active rules.
+
 ### Compare saved evidence by URL
 
 Use `GET /api/audits/:id/compare?against=:baseline&view=findings` with optional `change` set to `new`, `persistent`, `resolved`, `unverified` or `unconfirmed`. The last two groups distinguish previous issues without a comparable recheck from current issues without a comparable baseline. Reports without individual indexed observations return `available: false`.
