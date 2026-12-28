@@ -128,7 +128,7 @@
         </div>
       {/if}
     </div>
-    <div class="investigation-findings">
+    <div class="investigation-findings category-scores">
       <MeasurementDifferences {settings}/>
       <h3>{t('Category scores')}</h3>
       <DataTable headers={['Category', 'Previous', 'Current', 'Difference']} label={t('Category score changes')}>

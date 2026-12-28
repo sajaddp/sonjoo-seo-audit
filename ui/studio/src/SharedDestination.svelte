@@ -10,9 +10,9 @@
 {#if cause?.url && paths?.length}
   <div class="link-map">
     <div class="source-paths">
-      {#each paths as value}<span title={value}><Icon name="reports" size={15}/><bdi>{path(value)}</bdi></span>{/each}
+      {#each paths as value}<span title={value}><Icon name="reports" size={15}/><bdi dir="ltr">{path(value)}</bdi></span>{/each}
     </div>
-    <div class="link-target" title={cause.url}><strong>{cause.finalUrl?t('Redirect'):'HTTP '+cause.statusCode}</strong><bdi>{path(cause.url)}</bdi></div>
+    <div class="link-target" title={cause.url}><strong>{cause.finalUrl?t('Redirect'):'HTTP '+cause.statusCode}</strong><bdi dir="ltr">{path(cause.url)}</bdi></div>
     <small class="muted">{affectedReach(fix)}</small>
   </div>
 {/if}

@@ -37,7 +37,7 @@
 :is(.overview-sites, .overview-reports) :is(th,td) { vertical-align: middle; }
 :is(.overview-sites, .overview-reports) td:first-child { width: 40%; }
 :is(.overview-sites, .overview-reports) td:first-child a { display: flex; align-items: center; gap: 10px; color: var(--ink); }
-.overview-origin { display: block; font-size: .78125rem; }
+.overview-origin { display: block; font-size: var(--meta-size); }
 .overview-pages, .overview-mobile-action, .overview-unit { display: none; }
 .uncertain { color: var(--warning); }
 .overview-operations { display: flex; flex-wrap: wrap; gap: 6px 20px; }
@@ -51,6 +51,10 @@
 .support-intro p + p { margin-block-start: 6px; }
 .donation-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--surface); border-block: 1px solid var(--line); }
 .wallet { border: none; border-radius: 0; padding: 18px 20px; grid-template-columns: minmax(0, 1fr); }
+@media (width > 760px) {
+  .wallet { grid-row: span 6; grid-template-rows: subgrid; }
+  .wallet div:has(> button) { display: grid; grid-template-rows: 1fr auto; }
+}
 .wallet + .wallet { border-inline-start: 1px solid var(--line); }
 .wallet h2 { margin-block-end: 4px; }
 .wallet img { justify-self: center; margin-block: 6px; }

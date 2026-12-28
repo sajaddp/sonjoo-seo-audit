@@ -16,6 +16,6 @@
     </span>
   {/if}
 {/if}
-{#if index}
+{#if index && !(http && code == null && row.indexability === 'not-fetched')}
   <span class="investigation-indexability" data-kind={row.indexability ?? ''}>{indexabilityNames[row.indexability] ?? row.indexability ?? t('Unknown')}</span>
 {/if}

@@ -119,7 +119,7 @@
   header { margin-block-end: 10px; }
   .priority {
     display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) minmax(auto, 32%) auto;
-    font-size: .94rem; gap: 12px; min-height: 62px; padding: 10px 4px; border-block-end: 1px solid var(--line);
+    font-size: .94rem; gap: 12px; min-height: 62px; padding-block: 10px; border-block-end: 1px solid var(--line);
   }
   .priority:last-child { border: 0; }
   .priority:hover { background: var(--subtle); }

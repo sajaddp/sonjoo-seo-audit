@@ -43,7 +43,7 @@
 .report-picker .report-download-menu { inset-inline: 0 auto; width: min(21rem, calc(100vw - 42px)); }
 .report-picker .report-download-menu li:not(:last-child) a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; }
 .report-picker li bdi { grid-column: 1 / -1; color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.report-picker li code { grid-column: 1 / -1; color: var(--muted); font-size: .73rem; }
+.report-picker li code { grid-column: 1 / -1; color: var(--muted); font-size: .75rem; }
 .report-picker li[role=status] { padding: 10px; color: var(--muted); }
 .report-picker .report-download-menu li:last-child a { border-block-start: 1px solid var(--line); color: var(--accent); }
 .report-downloads {
@@ -249,7 +249,7 @@
 .report-metrics > div:last-child { padding-inline-end: 0; }
 .report-metrics dt { align-self: end; color: var(--muted); font-size: .86rem; }
 .report-metrics dd { margin: 5px 0 0; font-size: 1.55rem; line-height: 1.1; font-weight: 700; }
-.report-metrics dd small { display: block; margin-top: 5px; color: var(--muted); font-size: .76rem; line-height: 1.4; font-weight: 450; }
+.report-metrics dd small { display: block; margin-top: 5px; color: var(--muted); font-size: var(--meta-size); line-height: 1.4; font-weight: 450; }
 .report-metrics a { color: var(--ink); text-decoration: none; }
 .report-metrics > div:nth-child(2) a { color: var(--danger); }
 .report-metrics > div:last-child a { color: var(--warning); }
@@ -315,11 +315,17 @@
 .ask-response > a:hover strong { text-decoration: underline; }
 .ask-response > a span { color: var(--ink); }
 .report-issue-distribution { font-size: .78rem; color: var(--muted); }
-.report-category-chart { min-width: 0; padding-block: 16px; }
+.report-category-chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) max-content max-content;
+  column-gap: 8px;
+  min-width: 0;
+  padding-block: 16px;
+}
+.report-category-chart > * { grid-column: 1 / -1; }
 .report-category-chart a, .category-key {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 3rem 4.1rem;
-  gap: 8px;
+  grid-template-columns: subgrid;
   align-items: center;
   min-height: 32px;
   color: var(--ink);
@@ -372,11 +378,11 @@
   .report-priority-head { flex-wrap: wrap; }
   .report-metrics { grid-template-columns: minmax(0, 1fr); gap: 7px; }
   .report-metrics > div { display: flex; padding: 0; align-items: baseline; gap: 6px; justify-content: space-between; }
-  .report-metrics dt { align-self: baseline; }
+  .report-metrics dt { align-self: baseline; overflow-wrap: break-word; }
   .report-metrics dd { text-align: end; margin: 0; }
   .report-metrics dd small { max-width: 11rem; margin-top: 2px; }
 
-  .report-category-chart a, .category-key { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 2.5rem 3.8rem; gap: 5px; }
+  .report-category-chart { column-gap: 5px; }
 }
 .report-body .report-summary-block > .report-disclosure { margin-top: 8px; }
 .report-chip {
@@ -640,7 +646,7 @@
 }
 .report-issue-filter .field { gap: 3px; }
 .report-issue-filter > p { grid-column: 1 / -1; }
-.report-issue-filter .field > span { color: var(--muted); font-size: .79rem; font-weight: 620; }
+.report-issue-filter .field > span { color: var(--muted); font-size: var(--meta-size); font-weight: 620; }
 .report-issue-filter :is(input, select) { width: 100%; }
 .report-issue-index {
   display: grid;
@@ -690,7 +696,7 @@
 .report-issue-details > h3 { font-size: 1.22rem; }
 .report-issue-details > p, .report-issue-details li, .report-recommendation p { max-width: 76ch; }
 .report-issue-meta { font-size: .8rem; margin-block-start: -6px; }
-.report-issue-meta code { color: var(--muted); font-size: .76rem; }
+.report-issue-meta code { color: var(--muted); font-size: var(--meta-size); }
 .report-issue-message { font-size: .92rem; unicode-bidi: plaintext; }
 .report-example {
   display: grid;
@@ -743,7 +749,10 @@
   .report-pagination { padding-inline: 7px; }
 }
 @container (max-width: 25rem) {
-  .report-issue-filter { padding: 10px; gap: 7px; }
+  .report-category-chart { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+  .category-key span:first-child { grid-column: 1; }
+  .category-distribution { grid-area: 2 / 1 / 3 / -1; margin-block: 4px 8px; }
+  .report-issue-filter { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); padding: 10px; gap: 8px; }
   #fix-queue .report-issue-row { grid-template: "rank name" auto "rank status" auto "rank points" auto / 1rem minmax(0, 1fr); }
   #fix-queue .report-issue-row > :is(.report-chip, .report-issue-distribution, .report-issue-points) { text-align: start; justify-self: start; max-width: none; }
 }

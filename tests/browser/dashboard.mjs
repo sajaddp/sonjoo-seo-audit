@@ -622,7 +622,7 @@ try {
     assert.equal(await confirmations.count(), 1);
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await wallet.textContent());
   }
-  for (const width of [1440, 320]) {
+  for (const width of [1440, 930, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });
@@ -631,10 +631,15 @@ try {
         const qr = node.querySelector('img');
         const rect = node.getBoundingClientRect();
         return { width: rect.width, x: rect.x, y: rect.y, fits: node.scrollWidth <= node.clientWidth,
+          qrTop: qr.getBoundingClientRect().top, copyTop: node.querySelector('button').getBoundingClientRect().top,
           loaded: qr.naturalWidth > 0 && qr.width === qr.height && qr.width >= 144 };
       }));
       for (const card of bounds) {
         assert(card.loaded && card.fits && Math.abs(card.width - bounds[0].width) < 1);
+        if (width > 760) {
+          assert.equal(card.qrTop, bounds[0].qrTop);
+          assert.equal(card.copyTop, bounds[0].copyTop);
+        }
         assert.equal(width === 320 ? card.x : card.y, width === 320 ? bounds[0].x : bounds[0].y);
       }
     }
