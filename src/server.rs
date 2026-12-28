@@ -1710,6 +1710,22 @@ async fn crawl_projection(
     };
     if field(&query, "view") != Some("architecture") {
         static ANALYSIS: Semaphore = Semaphore::const_new(1);
+        // Only one text projection can own the slot. Never expose text or URLs in progress.
+        static PROGRESS: Mutex<Option<(String, bool, &'static str, usize)>> = Mutex::new(None);
+        let semantic = field(&query, "view") == Some("semantic");
+        if semantic && field(&query, "progress") == Some("1") {
+            return good(
+                PROGRESS
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .filter(|(owner, temp, _, _)| owner == id && *temp == retained)
+                    .map_or(
+                        Value::Null,
+                        |(_, _, phase, count)| json!({"phase":phase,"pages":count}),
+                    ),
+            );
+        }
         let Ok(permit) = ANALYSIS.try_acquire() else {
             return fail(
                 StatusCode::CONFLICT,
@@ -1722,7 +1738,13 @@ async fn crawl_projection(
         return tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let start = std::time::Instant::now();
-            let expired = || start.elapsed() >= std::time::Duration::from_secs(180);
+            let expired =
+                || start.elapsed() >= Duration::from_secs(if semantic { 900 } else { 180 });
+            let progress = |phase, count| {
+                if count == 1 || count % 8 == 0 {
+                    *PROGRESS.lock().unwrap() = Some((id.clone(), retained, phase, count));
+                }
+            };
             if field(&query, "view") == Some("search-repairs") {
                 return source
                     .search_repairs(&app.store, &|| active.is_closed() || expired())
@@ -1734,9 +1756,15 @@ async fn crawl_projection(
                 &app.store,
                 &id,
                 &query,
-                Some(&|| active.is_closed() || expired()),
+                Some(&|| active.is_closed() || expired() || *app.stream_shutdown.borrow()),
+                &progress,
             );
-            if expired() {
+            if semantic {
+                *PROGRESS.lock().unwrap() = None;
+            }
+            if semantic && expired() {
+                option_error("Semantic analysis exceeded 15 minutes. Narrow the selection.")
+            } else if expired() {
                 option_error("Text analysis exceeded three minutes. Narrow the selection.")
             } else {
                 result
@@ -1929,6 +1957,7 @@ fn crawl_inventory(
     id: &str,
     query: &[(String, String)],
     cancelled: Option<&(dyn Fn() -> bool + Sync)>,
+    progress: &(dyn Fn(&'static str, usize) + Sync),
 ) -> Response {
     use crate::explorer::{InventoryExport, InventoryQuery};
     let budget = match report {
@@ -2034,6 +2063,7 @@ fn crawl_inventory(
         };
         if let Some(cancelled) = cancelled {
             filters.cancelled = cancelled;
+            filters.progress = progress;
         } else if matches!(view, "semantic" | "editorial" | "link-ideas") {
             return option_error("Use GET on the crawl endpoint for text analysis.");
         }
@@ -4041,7 +4071,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if seg.get(3) == Some(&"crawl") {
                 let report = report.clone();
                 drop(s);
-                return crawl_inventory(&report, &app.store, id, &query, None);
+                return crawl_inventory(&report, &app.store, id, &query, None, &|_, _| {});
             }
             if seg.get(3) == Some(&"export") && method == "GET" {
                 return invalid_export(export_format);
@@ -4192,6 +4222,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     id,
                     &query,
                     None,
+                    &|_, _| {},
                 );
             }
             let comparing = seg.get(3) == Some(&"compare") && method == "GET";

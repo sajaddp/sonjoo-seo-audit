@@ -144,6 +144,7 @@ fn project(
             return Ok(());
         }
         members += 1;
+        (filters.progress)("embedding", members);
         let url = text(row, "url");
         let is_reference = filters.reference == Some(url);
         let sample = &row["analysisText"];
@@ -214,42 +215,7 @@ fn project(
     );
     let center = unit(center).filter(|_| measured > 1);
     // Deterministic greedy clusters in URL order. No pairwise page matrix.
-    let mut seeds: Vec<Vec<f64>> = Vec::new();
-    {
-        let mut query = db.prepare("SELECT url,vec FROM pages ORDER BY url")?;
-        let mut rows = query.query([])?;
-        while let Some(row) = rows.next()? {
-            ensure!(!(filters.cancelled)(), "Analysis cancelled.");
-            let v: Vec<f64> = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
-            let closest = seeds
-                .iter()
-                .enumerate()
-                .map(|(i, s)| (i, cosine(s, &v)))
-                .max_by(|a, b| a.1.total_cmp(&b.1));
-            let topic =
-                if let Some((i, _)) = closest.filter(|(_, score)| *score >= filters.threshold) {
-                    i + 1
-                } else {
-                    ensure!(
-                        seeds.len() < 64,
-                        "Over 64 topics. Narrow the selection or lower the threshold."
-                    );
-                    seeds.push(v.clone());
-                    seeds.len()
-                };
-            let focus = center.as_ref().map(|c| cosine(c, &v));
-            let comparison = reference.as_ref().map(|r| cosine(r, &v));
-            let state = match focus {
-                None => "unavailable",
-                Some(x) if x < filters.threshold => "below threshold",
-                _ => "within threshold",
-            };
-            db.execute(
-                "INSERT INTO topics VALUES(?,?,?,?,?)",
-                params![row.get_ref(0)?.as_str()?, topic, focus, comparison, state],
-            )?;
-        }
-    }
+    group(&db, filters, center.as_deref(), reference.as_deref(), 64)?;
     let sizes = db
         .prepare("SELECT topic,count(*) FROM topics GROUP BY topic ORDER BY topic")?
         .query_map([], |r| Ok([r.get::<_, usize>(0)?, r.get::<_, usize>(1)?]))?
@@ -298,9 +264,113 @@ fn project(
     })
 }
 
+// Keep one global seed order across batches. At most 4,096 × 512 doubles (16 MiB).
+fn group(
+    db: &Connection,
+    filters: &Filters<'_>,
+    center: Option<&[f64]>,
+    reference: Option<&[f64]>,
+    batch_size: usize,
+) -> Result<()> {
+    let mut assigned = 0;
+    let mut seeds: Vec<Vec<f64>> = Vec::new();
+    {
+        let mut query = db.prepare("SELECT url,vec FROM pages ORDER BY url")?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            ensure!(!(filters.cancelled)(), "Analysis cancelled.");
+            let v: Vec<f64> = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
+            let mut closest: Option<(usize, f64)> = None;
+            for (batch, chunk) in seeds.chunks(batch_size).enumerate() {
+                ensure!(!(filters.cancelled)(), "Analysis cancelled.");
+                for (offset, seed) in chunk.iter().enumerate() {
+                    let score = cosine(seed, &v);
+                    if closest.is_none_or(|(_, best)| score.total_cmp(&best).is_ge()) {
+                        closest = Some((batch * batch_size + offset, score));
+                    }
+                }
+            }
+            let topic =
+                if let Some((i, _)) = closest.filter(|(_, score)| *score >= filters.threshold) {
+                    i + 1
+                } else {
+                    ensure!(
+                        seeds.len() < 4096,
+                        "Over 4,096 topics. Narrow the selection or lower the threshold."
+                    );
+                    seeds.push(v.clone());
+                    seeds.len()
+                };
+            assigned += 1;
+            (filters.progress)("grouping", assigned);
+            let focus = center.map(|c| cosine(c, &v));
+            let comparison = reference.map(|r| cosine(r, &v));
+            let state = match focus {
+                None => "unavailable",
+                Some(x) if x < filters.threshold => "below threshold",
+                _ => "within threshold",
+            };
+            db.execute(
+                "INSERT INTO topics VALUES(?,?,?,?,?)",
+                params![row.get_ref(0)?.as_str()?, topic, focus, comparison, state],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn large_selection_keeps_cross_batch_topics_and_order() -> Result<()> {
+        let data = json!({"rows":(0..320).rev().map(|n|json!({"url":format!("https://example.test/{n:03}"),"analysisText":{"lang":"en","body":format!("{}",n%80)}})).collect::<Vec<_>>()});
+        let filters = Filters::parse("semantic", |key| (key == "embedding").then_some("sentence"))?;
+        let selection = InventoryQuery::parse(|_| None)?;
+        let (samples, count) =
+            sentence::selected_samples(Source::borrowed(&data).unwrap(), &selection, &filters)?;
+        assert_eq!(count, 320);
+        let model = Model {
+            id: "fixture",
+            space: "fixture".into(),
+            languages: "en",
+            dims: 384,
+            preprocessing: "test",
+        };
+        let analysis = project(&samples, &selection, &filters, model, |body| {
+            let mut vector = vec![0.; 384];
+            vector[body.parse::<usize>()?] = 1.;
+            Ok(Some(Embedding {
+                vector,
+                excerpt: body.to_owned(),
+                used: 1,
+                total: 1,
+            }))
+        })?;
+        let groups = || -> Result<Vec<(String, usize)>> {
+            Ok(analysis
+                .db
+                .prepare("SELECT url,topic FROM topics ORDER BY url")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?)
+        };
+        let expected = groups()?;
+        assert_eq!(expected.len(), 320);
+        assert!(
+            expected
+                .iter()
+                .enumerate()
+                .all(|(i, (_, topic))| *topic == i % 80 + 1)
+        );
+        assert_eq!(analysis.coverage["clusters"].as_array().unwrap().len(), 80);
+        for size in [1, 17, 128] {
+            analysis.db.execute("DELETE FROM topics", [])?;
+            group(&analysis.db, &filters, None, None, size)?;
+            assert_eq!(groups()?, expected);
+        }
+        Ok(())
+    }
+
     #[test]
     fn sentence_projection_checks_space_coverage_and_cancellation() -> Result<()> {
         let data = json!({"rows":[

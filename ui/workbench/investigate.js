@@ -529,14 +529,27 @@ function selectionEvidence(endpoint, selection) {
     }
     if (!semantic.hidden && !run) {
       status.textContent = method.value === 'sentence'
-        ? 'Analyze up to 250 saved body samples in English, Persian or Portuguese. Requires local MiniLM files.'
+        ? 'Analyze up to 4,096 saved body samples in English, Persian or Portuguese. Requires local MiniLM files.'
         : 'Compare saved body samples using your local word-vector index.';
-      results.append(el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/#analyze-content-in-a-segment', target: '_blank', rel: 'noreferrer' }, 'Set up local models'));
+      results.append(el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/features/content-links-schema/#analyze-content-in-a-segment', target: '_blank', rel: 'noreferrer' }, 'Set up local models'));
       return;
     }
     stop.hidden = semantic.hidden;
     analyze.disabled = !semantic.hidden;
     status.textContent = semantic.hidden ? 'Loading selected evidence…' : 'Analyzing saved text locally…';
+    let timer;
+    async function progress() {
+      if (active !== request) return;
+      try {
+        const data = await api(endpoint + '?view=semantic&progress=1', { signal: request.signal });
+        if (data && active === request && timer) {
+          const label = { reading: 'Reading saved pages', embedding: 'Processing samples', grouping: 'Grouping pages' };
+          status.textContent = label[data.phase] + ' · ' + quantity(data.pages);
+        }
+      } catch { /* The analysis request owns error reporting. */ }
+      if (timer && active === request) timer = setTimeout(progress, 1200);
+    }
+    if (!semantic.hidden) timer = setTimeout(progress, 1200);
     try {
       const data = await api(endpoint + '?' + query + '&limit=' + limit + '&offset=' + offset, { signal: request.signal });
       if (active !== request) return;
@@ -579,10 +592,25 @@ function selectionEvidence(endpoint, selection) {
           el('p', {}, method.selectedOptions[0].textContent + ' (' + c.languages + '). ' + c.preprocessing + '.'),
           el('p', {}, 'Threshold ' + c.threshold + '. Focus compares each page with the selection average. Topics do not establish duplication or affect the score.'),
           el('p', { class: 'investigation-address' }, 'Vector space · ' + c.space))),
-          el('h3',{},t('Topic clusters')),button(t('All topics'),()=>{topic=undefined;load();}),
-          el('p',{},'Single-member topics are isolated at this threshold.'),
-          el('div',{class:'row'},c.clusters.map(([id,n])=>el('button',{type:'button','aria-pressed':id===topic,onclick:()=>{topic=id;load();}},
-            'Topic '+id+' · '+n+(n===1?' isolated':''),el('meter',{min:0,max:c.measured,value:n,'aria-label':'URLs in topic '+id})))));
+          el('div', { class: 'row' }, el('h3', {}, t('Topic clusters'), ' · ', quantity(c.clusters.length)),
+            topic && el('strong', {}, 'Filtered to topic ' + topic),
+            button(t('All topics'), () => { topic = undefined; load(); }, { disabled: !topic })),
+          el('p', {}, 'Single-member topics are isolated at this threshold.'));
+        const topics = el('div', { class: 'row' });
+        const show = start => {
+          const focused = topics.contains(document.activeElement);
+          const end = start + 12;
+          topics.replaceChildren(...c.clusters.slice(start, end).map(([id, n]) =>
+            el('button', { type: 'button', 'aria-pressed': id === topic, onclick: () => { topic = id; load(); } },
+              'Topic ' + id + ' · ' + n + (n === 1 ? ' isolated' : ''),
+              el('meter', { min: 0, max: c.measured, value: n, 'aria-label': 'URLs in topic ' + id }))));
+          if (c.clusters.length > 12) topics.append(
+            button('Previous topics', () => show(start - 12), { disabled: !start }),
+            button('Next topics', () => show(end), { disabled: end >= c.clusters.length }));
+          if (focused) topics.firstElementChild.focus();
+        };
+        show(Math.floor(((topic || 1) - 1) / 12) * 12);
+        results.append(topics);
       }
       if (!data.total) return;
       query.set('export', 'csv');
@@ -608,6 +636,8 @@ function selectionEvidence(endpoint, selection) {
     } catch (error) {
       if (active === request && !request.signal.aborted) status.textContent = error.message;
     } finally {
+      clearTimeout(timer);
+      timer = undefined;
       if (active === request) {
         stop.hidden = cancelIdeas.hidden = true;
         suggest.disabled = analyze.disabled = false;
