@@ -429,6 +429,10 @@ def main():
                     ['node', 'tests/tools.mjs'], cwd=ROOT, env=pw_env, check=True, timeout=30,
                 )
                 subprocess.run(
+                    ['node', 'tests/browser/signin.mjs'], cwd=ROOT, env=pw_env, check=True, timeout=45,
+                )
+                checks.append('Isolated browser sign-in, expiry, scoped responses and reauthentication')
+                subprocess.run(
                     ['node', 'tests/browser/dashboard.mjs'], cwd=ROOT,
                     env=pw_env, check=True, timeout=180,
                 )

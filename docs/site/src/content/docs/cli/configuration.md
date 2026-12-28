@@ -136,6 +136,16 @@ interactions = [{ scroll = 600 }, { mouseover = "#product" }]
 
 Sonjoo performs at most five actions after readiness, waiting 100 ms after each within the capture deadline. Scroll by 1–2,000 pixels or dispatch a mouseover to a CSS selector of up to 256 bytes. A missing target fails the capture. There are no click, form or typing actions. From the first action onward, the browser blocks network requests, including requests triggered by page handlers. Use this for content already present locally. The report records the interaction profile under `run.renderingProfile` and excludes standard lab metrics for modified captures.
 
+### Sign in for one website crawl
+
+For a private HTTPS site you control, install Node.js 22+ and Chrome or Chromium. In a trusted local directory run `npm install playwright@1.57.0`. Set `SONJOO_PLAYWRIGHT_ROOT` to that directory’s absolute path before starting Sonjoo.
+
+1. Choose **New audit → Website crawl** and enter a protected starting URL. Under **Checks and collection**, select **Sign in for this crawl**.
+2. Enter a CSS ID or class such as `#account-menu` that appears in the original HTML of every signed-in page, never on a sign-in form. Authorize this origin and run the audit.
+3. Sign in, including MFA, only in the separate browser window. If access expires, sign in again there. Sonjoo retries the pending page. Cancel from Activity at any time.
+
+The temporary session is limited to one origin and one run. It uses a single worker, checks public robots.txt and reads up to 2 MiB of HTML per page. Cross-site sign-in, redirected audit pages, JavaScript-only content, captures and other credentials are unsupported. No session is saved for future audits. Reports, including saved text if enabled, may contain sensitive content. Review before sharing. A scheduled crawl does not inherit this access.
+
 ### Scope private requests and proxies
 
 Requests go directly to the target by default. To use a network profile, set its name under **Fetch and network settings** or in the project configuration.

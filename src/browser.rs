@@ -1,6 +1,7 @@
 //! Native Chromium DevTools capture. Remote HTTP responses are fulfilled by the
 //! DNS-pinned Rust transport; a rejecting local proxy fences browser networking.
 pub(crate) mod lighthouse;
+pub(crate) mod signin;
 use crate::context::{Fetcher, RequestOptions, validate_url};
 use anyhow::{Context as _, Result, anyhow, bail};
 use base64::{

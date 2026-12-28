@@ -2097,6 +2097,7 @@ fn crawl_internal(
         let mut idle = Vec::new();
         let worker_stop = WorkerStop::default();
         let mut active_depth = None;
+        let mut waiting = false;
         loop {
             let stopping = cancel.load(Ordering::Relaxed);
             if stopping {
@@ -2343,6 +2344,20 @@ fn crawl_internal(
                     return Err(admission.exhausted());
                 }
                 break;
+            }
+            if let Some(login) = &fetcher.login {
+                if login.stopped.load(std::sync::atomic::Ordering::Acquire) {
+                    bail!(
+                        "Private session ended. Check the signed-in element or reopen the browser."
+                    );
+                }
+                let paused = login.waiting.load(std::sync::atomic::Ordering::Acquire);
+                if paused != waiting {
+                    waiting = paused;
+                    callback(
+                        json!({"activity":paused.then_some("Paused. Sign in in the separate browser window or cancel this audit.")}),
+                    );
+                }
             }
             let (worker, event) = match rx.recv_timeout(Duration::from_millis(25)) {
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,

@@ -387,6 +387,7 @@ pub struct Fetcher {
     allowed_origins: Option<Vec<url::Origin>>,
     fixture_root: Option<Arc<FixtureAuthority>>,
     network: Option<Arc<crate::network_profile::NetworkProfile>>,
+    pub(crate) login: Option<Arc<crate::browser::signin::Login>>,
     pub(crate) simulated_robots: Option<Arc<str>>,
     entry_host: String,
     entry_origin: Url,
@@ -528,6 +529,7 @@ impl Fetcher {
             allowed_origins: None,
             fixture_root: None,
             network: None,
+            login: None,
             simulated_robots: None,
             entry_host: pin_key(target),
             entry_origin: target.clone(),
@@ -546,7 +548,31 @@ impl Fetcher {
         }
         Ok(self)
     }
+    pub(crate) fn signed_in(mut self, marker: &str) -> Result<Self> {
+        let url = self.entry_origin.clone();
+        check_fetch_port(&url)?;
+        self.check_origin(&url)?;
+        let addresses = self.run_io(
+            Duration::from_millis(self.timeout_ms),
+            None,
+            self.socket_addresses(&url, None),
+        )?;
+        let ip = addresses.first().context("No address for sign-in")?.ip();
+        self.login = Some(Arc::new(crate::browser::signin::Login::start(
+            &url,
+            marker,
+            ip,
+            self.timeout_ms,
+            &self.cancel,
+        )?));
+        Ok(self.restrict_origins(vec![url.origin()]))
+    }
     pub(crate) fn network_evidence(&self) -> Option<Value> {
+        if self.login.is_some() {
+            return Some(
+                json!({"origin":self.entry_origin.origin().ascii_serialization(),"route":"direct","authenticated":true,"interactive":true,"publicCrawler":false}),
+            );
+        }
         self.network.as_ref().map(|n| n.evidence())
     }
     pub(crate) fn with_crawl_navigation(
@@ -831,6 +857,14 @@ impl Fetcher {
         timeout_ms: u64,
         deadline: Option<Instant>,
     ) -> Result<FetchedPage> {
+        if let Some(login) = &self.login {
+            let url = canonical(input)?;
+            self.check_origin(&url)?;
+            if url.origin() != self.entry_origin.origin() || !self.crawl_navigation_allowed(input) {
+                bail!("Private page outside approved scope");
+            }
+            return login.fetch(url, &self.cancel, deadline);
+        }
         // The coordinator only needs HTML. Reuse valid UTF-8 rather than
         // retaining both representations until the page reaches the parser.
         let mut page = self

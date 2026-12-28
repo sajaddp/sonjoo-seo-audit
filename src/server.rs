@@ -2750,7 +2750,7 @@ fn launch_run(
     let DashboardRun {
         search_console,
         options: opts,
-        config,
+        mut config,
         site_profile,
         replayed_from,
         scheduled,
@@ -2870,6 +2870,9 @@ fn launch_run(
                     let result = &mut report.header;
                     result["run"]["save"] = json!(opts.save);
                     result["run"]["effectiveOptions"] = serde_json::to_value(&opts).unwrap();
+                    if let Some(runtime) = config["_runtime"].as_object_mut() {
+                        runtime.remove("signIn");
+                    }
                     result["run"]["effectiveConfig"] = config.clone();
                     if let Some(profile) = site_profile {
                         result["run"]["siteProfile"] = profile;
@@ -3768,6 +3771,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if let Err(error) = check_memory_minimum(&value, &bytes) {
                 return *error;
             }
+            let sign_in = value
+                .as_object_mut()
+                .and_then(|o| o.remove("browserSignIn"));
             let search_console = value
                 .as_object_mut()
                 .and_then(|o| o.remove("searchConsole"));
@@ -3775,6 +3781,39 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
+            if let Some(sign_in) = sign_in {
+                let opts = &job.options;
+                let marker = sign_in["marker"].as_str().unwrap_or("");
+                let Ok(url) = crate::context::validate_url(&opts.url) else {
+                    return option_error("Enter an authorized website address.");
+                };
+                if sign_in["origin"] != url.origin().ascii_serialization()
+                    || sign_in["authorized"] != true
+                    || !(url.scheme() == "https"
+                        || matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+                    || !regex::Regex::new(r"^[.#][a-zA-Z_][a-zA-Z0-9_-]{0,79}$")
+                        .unwrap()
+                        .is_match(marker)
+                    || !opts.crawl
+                    || opts.staging
+                    || opts.sitemap_only
+                    || !opts.seed_urls.is_empty()
+                    || !opts.landing_pages.is_empty()
+                    || opts.measure_cwv
+                    || opts.concurrency != 1
+                    || opts.sitemap_discovery_enabled(&job.config)
+                    || job.config["crawler"]["respect_robots"] == false
+                    || !job.config["crawler"]["network_profile"].is_null()
+                    || !job.config["crawler"]["robots_simulation"].is_null()
+                    || job.config["_runtime"]["captureMiB"].is_number()
+                    || search_console.is_some()
+                {
+                    return option_error(
+                        "Authorize one HTTPS origin, a signed-in #id or .class, and a linked crawl with one worker, live robots and no rendering, sitemap imports, captures or other credentials.",
+                    );
+                }
+                job.config["_runtime"]["signIn"] = json!(marker);
+            }
             if !job.options.landing_pages.is_empty()
                 && job.config["crawler"]["robots_simulation"].is_object()
             {

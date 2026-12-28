@@ -233,7 +233,9 @@ fn configure_fetcher(
     Ok(fetcher)
 }
 fn open_link_cache(config: &Value) -> Option<Arc<crate::external::LinkCache>> {
-    if config["crawler"].get("network_profile").is_some() {
+    if config["crawler"].get("network_profile").is_some()
+        || config["_runtime"]["signIn"].is_string()
+    {
         return None;
     }
     let ttl = number(config, "external_links", "cache_ttl_days", 7.);
@@ -368,11 +370,16 @@ fn collect_pages_impl(
         }
         fetcher.simulated_robots = Some(simulation.text.into());
     }
+    if let Some(marker) = config["_runtime"]["signIn"].as_str() {
+        progress(json!({"activity":"Opening a private sign-in window…"}));
+        fetcher = fetcher.signed_in(marker)?;
+    }
     let network_evidence = fetcher.network_evidence();
     if let Some(route) = &network_evidence {
         progress(json!({"activity":"Using a scoped local network profile","networkProfile":route}));
     }
-    if !opts.sitemap_only
+    if fetcher.login.is_none()
+        && !opts.sitemap_only
         && opts.seed_urls.is_empty()
         && !matches!(
             mode,
@@ -427,7 +434,7 @@ fn collect_pages_impl(
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(crate::AUDIT_USER_AGENT)
                 .into(),
-            collect_sitemap: true,
+            collect_sitemap: fetcher.login.is_none(),
             discover_sitemaps: opts.sitemap_discovery_enabled(config),
             seed_urls: opts.seed_urls.clone(),
             sitemap_only: opts.sitemap_only,
@@ -536,6 +543,15 @@ fn collect_pages_impl(
             ),
             CollectionMode::Single => bail!("Single-page collection cannot crawl"),
         };
+        if transport
+            .login
+            .as_ref()
+            .is_some_and(|login| login.stopped.load(std::sync::atomic::Ordering::Acquire))
+        {
+            bail!(
+                "Private session closed or the signed-in page check failed. No login page was scored."
+            );
+        }
         transport.check_body_staging()?;
         for page in &mut outcome.pages {
             page.now = Some(started_at);
@@ -812,7 +828,9 @@ pub fn audit_for_store(
     mut progress: impl FnMut(Value),
     destination: Option<(&std::path::Path, &str)>,
 ) -> Result<SpooledAudit> {
-    let mut journal = if let Some((database, scope)) = destination.filter(|_| opts.crawl) {
+    let mut journal = if let Some((database, scope)) =
+        destination.filter(|_| opts.crawl && config["_runtime"]["signIn"].is_null())
+    {
         opts.validate()?;
         crate::config::assert_runnable_config(config, None, &opts.categories)?;
         aborted(&cancel)?;
@@ -1081,7 +1099,13 @@ fn analyze_contexts_with_rows(
         {
             bail!("Cannot analyze live pages without the configured network profile");
         }
-        configure_fetcher(fetcher, opts, config, cancel.clone(), scoped_replay)
+        configure_fetcher(
+            fetcher,
+            opts,
+            config,
+            cancel.clone(),
+            scoped_replay || config["_runtime"]["signIn"].is_string(),
+        )
     })?;
     let mut external = None;
     let selected = crate::external::Selection {
@@ -1526,6 +1550,7 @@ fn analyze_contexts_with_rows(
         && page_count > 0
         && diagnostic_skip.is_none()
         && !config["crawler"]["network_profile"].is_string()
+        && config["_runtime"]["signIn"].is_null()
         && !comparisons.iter().any(|v| v["hostRateLimited"] == true)
     {
         missing_routes = pages.with_context(0, |page| {
@@ -1553,6 +1578,7 @@ fn analyze_contexts_with_rows(
                 diagnostic_skip.or_else(|| {
                     if stored_analysis
                         || list_mode
+                        || config["_runtime"]["signIn"].is_string()
                         || !entry.collect_tls
                         || config["crawler"]["network_profile"].is_string()
                     {

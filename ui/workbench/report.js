@@ -1963,6 +1963,7 @@ export async function renderReport(main, route) {
   const crawl = context.result.run?.crawl ?? context.audit?.run?.crawl;
   const scopeName = { sitemap: t('XML sitemap'), linked: t('Website crawl'), list: t('URL list') }[scope]
     ?? (crawl === false ? t('Single page') : crawl ? t('Website crawl') : null);
+  if ((context.result.run?.networkProfile ?? context.audit?.run?.networkProfile)?.authenticated) meta.append(el('strong', {}, 'Private · signed-in observations'));
   if (scopeName) meta.append(el('span', {}, scopeName));
   meta.append(el('span', {}, scoringModelLabel(scoringVersion)));
   if (validation && Number.isFinite(context.result.overallScore)) meta.append(el('span', {}, 'Score covers the selected checks.'));
