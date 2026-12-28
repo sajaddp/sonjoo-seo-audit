@@ -167,7 +167,7 @@ async function initializeRoute() {
     tab = '/tools';
     render = async () => mount((await import('../studio/src/tools/Tools.svelte')).default, { target: main, props: { path } });
   } else if (path === '/settings') {
-    render = async () => (await import('./settings.js')).renderSettings(main);
+    render = async () => mount((await import('../studio/src/Settings.svelte')).default, { target: main });
   } else if (path === '/donate') {
     wireWallets();
   } else if (path !== '/license') {
