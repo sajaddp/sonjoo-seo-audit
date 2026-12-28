@@ -1,4 +1,5 @@
 <script>
+  import { t } from '../../../workbench/locale.js';
   let { evidence } = $props();
   const pacing = $derived(evidence.pacing);
 
@@ -12,7 +13,7 @@
 <div>
   <p>{[evidence.maxPages && 'Page budget ' + evidence.maxPages, evidence.stopReason?.replaceAll('-', ' '),
     evidence.httpStatus && 'HTTP ' + evidence.httpStatus].filter(Boolean).join(' · ')}</p>
-  {#if pacing}<p>Latest pacing change · {pacing.host} · {pacing.state} · {pacing.reason.replaceAll('-', ' ')} · Host concurrency {pacing.hostConcurrency}</p>{/if}
+  {#if pacing}<p>{t('Latest pacing change ·')} {pacing.host} · {pacing.state} · {pacing.reason.replaceAll('-', ' ')} {t('· Host concurrency')} {pacing.hostConcurrency}</p>{/if}
   {#if evidence.coverage}<p>{describe(evidence.coverage)}</p>{/if}
   {#if evidence.nextAction}<p>{evidence.nextAction}</p>{/if}
   {#each Object.entries(evidence.samples ?? {}) as [kind, sample]}

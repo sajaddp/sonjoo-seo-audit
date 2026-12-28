@@ -29,7 +29,7 @@
     {const count = $derived(key === 'clicks' || key === 'impressions')}
     {const delta = $derived(before && after && (count || before.impressions && after.impressions) ? (after[key] - before[key]) * (key === 'ctr' ? 100 : 1) : null)}
     <td>
-      <bdi>{format(before, key)} → {format(after, key)}</bdi>
+      <bdi dir="ltr">{format(before, key)} → {format(after, key)}</bdi>
       {#if delta != null}<div><bdi>{delta > 0 ? '+' : ''}{delta.toFixed(count ? 0 : 2)}{key === 'ctr' ? ' pp' : ''}</bdi></div>{/if}
     </td>
   {/each}

@@ -21,7 +21,7 @@
     {#if data}
       <strong>{data.next ? 'Next audit ' : data.active ? 'Next audit time unavailable' : 'Audits paused'}</strong>
       {#if data.next}<time datetime={data.next.nextAt}>{formatDate(data.next.nextAt)}</time>{/if} · {data.cadence}
-      {#if data.total > 1} · {data.active} active · {data.total - data.active} paused{:else if data.active} · Active{/if}
+      {#if data.total > 1} · {data.active} {t('active ·')} {data.total - data.active} {t('paused')}{:else if data.active} {t('· Active')}{/if}
     {:else}{t('No audits scheduled')}{/if}
-  {:catch}Could not load the audit schedule.{/await}
+  {:catch}{t('Could not load the audit schedule.')}{/await}
 </span>

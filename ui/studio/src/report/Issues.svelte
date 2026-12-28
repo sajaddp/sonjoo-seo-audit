@@ -247,7 +247,7 @@
   <a href="#crawl-explorer">{t('{pages} referring pages · {targets} redirecting destinations · Review redirecting links in Pages',
     {pages:redirects.referrers,targets:redirects.targets})}</a>
 {/if}
-{#if fixQueue && limit}<p class="report-snapshot-note">Foundational score ceiling {limit.ceiling}/100. {limit.reason || ''}</p>{/if}
+{#if fixQueue && limit}<p class="report-snapshot-note">{t('Foundational score ceiling')} {limit.ceiling}/100. {limit.reason || ''}</p>{/if}
 {#if filterNote}<p class="report-snapshot-note" role="status">{t('The selected category is unavailable in this audit. Showing all categories with your other filters.')}</p>{/if}
 <div class="report-workbench" data-has-entries={showing.length ? '' : undefined} data-detail-active={active ? '' : undefined} data-missing-issue={missing?'':undefined}>
   <section class="report-issue-filter" aria-label={t(fixQueue?'Filter repairs':'Filter findings')}>
@@ -327,6 +327,6 @@
 </div>
 {#if fixQueue && breakdown.length}
   <details class="report-disclosure"><summary>{t('Estimated points lost by category')}</summary>
-    <dl class="report-small-facts">{#each breakdown as row}<div><dt>{row.categoryName}</dt><dd>{row.estimatedPoints} pts</dd></div>{/each}</dl>
+    <dl class="report-small-facts">{#each breakdown as row}<div><dt>{row.categoryName}</dt><dd>{row.estimatedPoints} {t('pts')}</dd></div>{/each}</dl>
   </details>
 {/if}

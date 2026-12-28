@@ -1,4 +1,5 @@
 <script>
+  import { t } from '../../../workbench/locale.js';
   let { provenance } = $props();
   const sources = $derived(provenance.projectSources.filter(s => s.policy && s.policy !== 'default'));
 </script>
@@ -9,6 +10,6 @@
     {#each sources as s}
       <p>{['Source ' + s.id, s.bot, s.excluded + ' excluded', s.ignoreQueryKeys && 'Grouped without ' + s.ignoreQueryKeys.join(', '), s.policy].filter(Boolean).join(' · ')}</p>
     {/each}
-    <p>URL coverage uses exact requests. To change grouping or restore excluded events, reimport the original files into a new project.</p>
+    <p>{t('URL coverage uses exact requests. To change grouping or restore excluded events, reimport the original files into a new project.')}</p>
   </details>
 {/if}

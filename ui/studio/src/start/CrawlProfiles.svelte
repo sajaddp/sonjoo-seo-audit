@@ -67,11 +67,11 @@
 
 <h2 id="crawl-profiles-title">{t('Crawl profiles')}</h2>
 <form class="profile-site-picker" onsubmit={event => { event.preventDefault(); load(url, true); }}>
-  <label class="field profile-field"><span class="label">Website for profiles</span>
+  <label class="field profile-field"><span class="label">{t('Website for profiles')}</span>
     <input type="text" inputmode="url" autocomplete="url" spellcheck="false" required maxlength="2048"
       placeholder="https://example.com" bind:this={input} bind:value={url} />
   </label>
-  <button type="submit" class="button" disabled={busy}>Show profiles</button>
+  <button type="submit" class="button" disabled={busy}>{t('Show profiles')}</button>
 </form>
 <p class="profile-status muted" role="status">{status}</p>
 <p class="profile-status profile-error" role="alert">{error}</p>
@@ -82,7 +82,7 @@
   {:else if site}
     <div class="profile-list-head">
       <h3 tabindex="-1" bind:this={heading}>{new URL(site).origin}</h3>
-      <button type="button" class="button primary" onclick={() => edit(null)}>New crawl profile</button>
+      <button type="button" class="button primary" onclick={() => edit(null)}>{t('New crawl profile')}</button>
     </div>
     {#if profiles.length}
       <ul class="profile-list">
@@ -91,22 +91,22 @@
           <li class="profile-list-row">
             <div>
               <strong><bdi>{item.name}</bdi></strong>
-              {#if item.isDefault}<span class="pill ok profile-default">Site default</span>{/if}
+              {#if item.isDefault}<span class="pill ok profile-default">{t('Site default')}</span>{/if}
               <p class="muted"><bdi>{item.url}</bdi></p>
             </div>
             <div>{scopes[profileScope(item.options)]}
               <p class="muted">{profileRendering(item.options, defaults.measureCwv) ? 'Chromium' : t('HTTP responses')}
-                {#if count} · {count} extraction {count === 1 ? 'rule' : 'rules'}{/if}
+                {#if count} · {count} {t('extraction')} {count === 1 ? 'rule' : 'rules'}{/if}
               </p>
             </div>
             <div class="row profile-actions">
               <button type="button" class="button" aria-label={'Edit ' + item.name} onclick={() => edit(item)}>{t('Edit')}</button>
               <a class="button" href={'/run?' + new URLSearchParams({ url: item.url, profileId: item.id })}
-                aria-label={'Use profile ' + item.name + ' for a new audit'}>Use profile</a>
+                aria-label={'Use profile ' + item.name + ' for a new audit'}>{t('Use profile')}</a>
             </div>
           </li>
         {/each}
       </ul>
-    {:else}<p class="muted">No crawl profiles saved for this site.</p>{/if}
+    {:else}<p class="muted">{t('No crawl profiles saved for this site.')}</p>{/if}
   {/if}
 </div>

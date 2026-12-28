@@ -73,12 +73,12 @@
   <p role="status">{status}</p>
   {#if items}
     <div class="stack">
-      <p>Saved in the local database. Manual decisions do not change findings or scores.</p>
-      <label class="field">New task<input maxlength="200" dir="auto" disabled={full} bind:value={title} bind:this={taskInput} /></label>
-      {#if full}<p role="status">500 tasks reached. Delete a task to add another.</p>{/if}
+      <p>{t('Saved in the local database. Manual decisions do not change findings or scores.')}</p>
+      <label class="field">{t('New task')}<input maxlength="200" dir="auto" disabled={full} bind:value={title} bind:this={taskInput} /></label>
+      {#if full}<p role="status">{t('500 tasks reached. Delete a task to add another.')}</p>{/if}
       <div class="row">
-        <button type="button" disabled={full} onclick={append}>Add task</button>
-        <button type="button" onclick={() => exportReview(domain, items)}>Export Markdown</button>
+        <button type="button" disabled={full} onclick={append}>{t('Add task')}</button>
+        <button type="button" onclick={() => exportReview(domain, items)}>{t('Export Markdown')}</button>
       </div>
       <div class="stack">
         {#each groups as [topic, tasks] (topic)}
@@ -101,11 +101,11 @@
                   {/if}
                 </label>
               {/each}
-              <button type="button" onclick={() => remove(task)}>Delete task</button>
+              <button type="button" onclick={() => remove(task)}>{t('Delete task')}</button>
             </details>
           {/each}
         {:else}
-          <p>No manual tasks yet.</p><button type="button" onclick={starter}>Use starter checklist</button>
+          <p>{t('No manual tasks yet.')}</p><button type="button" onclick={starter}>{t('Use starter checklist')}</button>
         {/each}
       </div>
     </div>

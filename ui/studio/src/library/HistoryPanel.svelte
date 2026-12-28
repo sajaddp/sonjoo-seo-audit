@@ -32,10 +32,10 @@
 
 <div class="stack" role="status">
   {#await load()}
-    Loading recent saved audits…
+    {t('Loading recent saved audits…')}
   {:then points}
     {#if points}
-      <small>Latest 10 saved runs. Changes require matching settings, versions and measured populations. Select a date for evidence.</small>
+      <small>{t('Latest 10 saved runs. Changes require matching settings, versions and measured populations. Select a date for evidence.')}</small>
       <DataTable label={t('History')} headers={['Audit', rule ? 'Affected pages' : 'Score / 100', 'Measured pages', 'Change']}>
         {#each points as { report, value, measured, change }}
           <tr>

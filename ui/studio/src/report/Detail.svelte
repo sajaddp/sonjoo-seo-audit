@@ -166,7 +166,7 @@ const briefCount = (count, label) => Number.isFinite(count)
         <button class="inline-action" disabled={busy} onclick={copy}>{t('Copy for writer or AI')}</button>
         <p class="report-inline-status" role="status">{feedback}</p>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to scrollable brief.) -->
-        <pre tabindex="0" lang="en" dir="ltr" aria-label="English brief" hidden={!output}>{output}</pre>
+        <pre tabindex="0" lang="en" dir="ltr" aria-label={t('English brief')} hidden={!output}>{output}</pre>
       </div>
     {/if}
   </div>
@@ -188,11 +188,11 @@ const briefCount = (count, label) => Number.isFinite(count)
     <section class="report-example">
       <h4>{t('Verified shared destination')}</h4>
       <SharedDestination {fix}/>
-      <p>{@render address(cause.url)}{#if cause.finalUrl} redirects to {@render address(cause.finalUrl)}{:else} returned HTTP {cause.statusCode}.{/if}</p>
+      <p>{@render address(cause.url)}{#if cause.finalUrl} {t('redirects to')} {@render address(cause.finalUrl)}{:else} {t('returned HTTP')} {cause.statusCode}.{/if}</p>
       {#if referring}<EvidencePages {context} {entry} {from} {referring} {evidence}/>{/if}
     </section>
   {/if}
-  {#if fix?.hypothesis}<p class="report-example">Hypothesis · {fix.hypothesis}</p>{/if}
+  {#if fix?.hypothesis}<p class="report-example">{t('Hypothesis ·')} {fix.hypothesis}</p>{/if}
   {#if fix?.affectedRuleIds?.length > 1}
     <section class="report-example"><h4>{t('Affected rules and evidence')}</h4>
       <ul>{#each fix.affectedRuleIds as id}<li><a href={findingHash(id)}>{id}</a></li>{/each}</ul>
@@ -215,7 +215,7 @@ const briefCount = (count, label) => Number.isFinite(count)
   {#if validate && fix?.affectedRuleIds?.length > 1}<p class="muted">{t('Validate fix checks only {rule}. Rerun the audit to verify the whole group.',{rule:entry.id})}</p>{/if}
   {#if fixQueue && Number.isFinite(fix?.estimatedPoints)}
     <details class="report-disclosure"><summary>{t('Estimated score impact')}</summary>
-      <p>The estimated score loss in this audit is {counted(fix.estimatedPoints,'point')}. The next score depends on the next audit’s measurements.</p>
+      <p>{t('The estimated score loss in this audit is {points}. The next score depends on the next audit’s measurements.', { points: counted(fix.estimatedPoints, 'point') })}</p>
     </details>
   {/if}
   {#if !referring}<EvidencePages {context} {entry} {from} {evidence}/>{/if}

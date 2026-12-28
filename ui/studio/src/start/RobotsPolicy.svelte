@@ -89,52 +89,52 @@
 </script>
 
 <details class="run-disclosure profile-disclosure">
-  <summary><span>Local robots.txt simulation</span></summary>
+  <summary><span>{t('Local robots.txt simulation')}</span></summary>
   <div class="run-disclosure-body profile-section">
-    <label class="field profile-field"><span class="label">Original policy for comparison</span>
+    <label class="field profile-field"><span class="label">{t('Original policy for comparison')}</span>
       <textarea rows="2" spellcheck="false" disabled={unavailable} bind:value={original}></textarea>
-      <small class="muted">Paste a local copy. The comparison does not contact the site.</small>
+      <small class="muted">{t('Paste a local copy. The comparison does not contact the site.')}</small>
     </label>
     <label class="run-toggle">
       <input type="checkbox" bind:checked={unavailable} onchange={event => { if (event.currentTarget.checked && template === 'original') template = null; }} />
-      <strong>Original policy unavailable</strong>
+      <strong>{t('Original policy unavailable')}</strong>
     </label>
     <div class="stack">
-      <label class="field profile-field"><span class="label">Start from</span>
+      <label class="field profile-field"><span class="label">{t('Start from')}</span>
         <select bind:value={template}>
           {#each templates as [label, policy]}<option value={policy} disabled={policy === 'original' && unavailable}>{label}</option>{/each}
         </select>
       </label>
-      <button type="button" class="button" onclick={apply}>Apply template</button>
-      <label class="field profile-field"><span class="label">Directive</span>
+      <button type="button" class="button" onclick={apply}>{t('Apply template')}</button>
+      <label class="field profile-field"><span class="label">{t('Directive')}</span>
         <select bind:value={directive}>
           {#each ['User-agent','Allow','Disallow','Sitemap','Comment'] as item}<option>{item}</option>{/each}
         </select>
       </label>
-      <label class="field profile-field"><span class="label">Value</span><input placeholder="* or a path starting with /" bind:value /></label>
-      <button type="button" class="button" onclick={append}>Append line</button>
+      <label class="field profile-field"><span class="label">{t('Value')}</span><input placeholder={t('* or a path starting with /')} bind:value /></label>
+      <button type="button" class="button" onclick={append}>{t('Append line')}</button>
     </div>
-    <label class="field profile-field"><span class="label">Simulated policy</span>
+    <label class="field profile-field"><span class="label">{t('Simulated policy')}</span>
       <textarea rows="5" spellcheck="false" bind:this={proposal} value={text} oninput={event => change(event.currentTarget.value)}></textarea>
-      <small class="muted">An empty policy permits all paths. Only an authorized simulation is saved. The live file is never edited.</small>
+      <small class="muted">{t('An empty policy permits all paths. Only an authorized simulation is saved. The live file is never edited.')}</small>
     </label>
     <p role="status">{warning || advice}</p>
     <div class="row">
-      <button type="button" class="button" onclick={copy}>Copy robots.txt</button>
-      <button type="button" class="button" onclick={save}>Download robots.txt</button>
+      <button type="button" class="button" onclick={copy}>{t('Copy robots.txt')}</button>
+      <button type="button" class="button" onclick={save}>{t('Download robots.txt')}</button>
       <a hidden bind:this={download} href="about:blank" download="robots.txt">robots.txt</a>
       <span role="status">{copied}</span>
     </div>
-    <label class="field profile-field"><span class="label">Test crawler</span>
+    <label class="field profile-field"><span class="label">{t('Test crawler')}</span>
       <select disabled={failed} bind:value={testProfile}>
-        <option value="">Use profile user agent</option>
+        <option value="">{t('Use profile user agent')}</option>
         {#each Object.entries(profiles) as [token, name]}<option value={token}>{name} · {token}</option>{/each}
       </select>
     </label>
-    <label class="field profile-field"><span class="label">URL to test</span><input type="text" maxlength="2048" bind:value={testUrl} /></label>
-    <button type="button" class="button" disabled={busy} onclick={compare}>Compare local policies</button>
+    <label class="field profile-field"><span class="label">{t('URL to test')}</span><input type="text" maxlength="2048" bind:value={testUrl} /></label>
+    <button type="button" class="button" disabled={busy} onclick={compare}>{t('Compare local policies')}</button>
     <pre role="status" hidden={!result || compared !== payload}>{result}</pre>
     <label class="run-toggle"><input type="checkbox" bind:checked={authorized} />
-      <strong>I authorize this local policy for linked crawls of {new URL(site).origin}</strong></label>
+      <strong>{t('I authorize this local policy for linked crawls of')} {new URL(site).origin}</strong></label>
   </div>
 </details>

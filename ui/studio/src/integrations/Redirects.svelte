@@ -54,59 +54,59 @@
     <div class="stack">
       {#if page}
         {#await page}
-          Reading observed links…
+          {t('Reading observed links…')}
         {:then result}
           {const { data, counts, offset } = $derived(result)}
-          <p>{counts.referrers} referring pages · {counts.targets} redirecting destinations · {counts.checked} checked pairs · {counts.excluded} excluded · {counts.unresolved} unresolved. Update links on referring pages directly where possible.</p>
-          <a href={result.href}>Export redirect pairs</a>
+          <p>{counts.referrers} {t('referring pages ·')} {counts.targets} {t('redirecting destinations ·')} {counts.checked} {t('checked pairs ·')} {counts.excluded} {t('excluded ·')} {counts.unresolved} {t('unresolved. Update links on referring pages directly where possible.')}</p>
+          <a href={result.href}>{t('Export redirect pairs')}</a>
           <DataTable label="Redirecting links" columns={[...data.columns, 'Migration']}>
             {#each data.rows as [from, url, initial, final, last, hops]}
               <tr>
                 <td>{from ?? '—'}</td><td>{url ?? '—'}</td><td>{initial ?? '—'}</td>
                 <td>{final ?? t('Partial')}</td><td>{last ?? '—'}</td>
-                <td><details><summary>Hops</summary><pre>{hops}</pre></details></td>
+                <td><details><summary>{t('Hops')}</summary><pre>{hops}</pre></details></td>
                 <td>
                   {#if final && last >= 200 && last < 300 && URL.parse(url)?.origin === origin}
-                    <button type="button" onclick={() => add(url, final)}>Add mapping</button>
-                  {:else}Review manually{/if}
+                    <button type="button" onclick={() => add(url, final)}>{t('Add mapping')}</button>
+                  {:else}{t('Review manually')}{/if}
                 </td>
               </tr>
             {/each}
           </DataTable>
-          {#if offset > 0}<button type="button" onclick={() => page = pairs(offset - 50)}>Previous pairs</button>{/if}
-          {#if offset + 50 < data.total}<button type="button" onclick={() => page = pairs(offset + 50)}>More pairs</button>{/if}
+          {#if offset > 0}<button type="button" onclick={() => page = pairs(offset - 50)}>{t('Previous pairs')}</button>{/if}
+          {#if offset + 50 < data.total}<button type="button" onclick={() => page = pairs(offset + 50)}>{t('More pairs')}</button>{/if}
         {:catch reason}
           <p role="alert">{reason.message}</p>
         {/await}
       {/if}
     </div>
     <div class="stack" oninput={clear}>
-      <label class="field">Reviewed mappings · one source and destination per line
+      <label class="field">{t('Reviewed mappings · one source and destination per line')}
         <textarea bind:this={input} bind:value={mappings} rows="5" maxlength="100000" placeholder="https://site.test/old https://site.test/new"></textarea>
       </label>
       <div class="row">
-        <label class="field">Server
+        <label class="field">{t('Server')}
           <select bind:value={format}>
             {#each ['Apache', 'Nginx', 'Next.js', 'Vercel'] as value}<option {value}>{value}</option>{/each}
           </select>
         </label>
-        <label class="field">Response
+        <label class="field">{t('Response')}
           <select bind:value={code}>
-            <option value="">Choose status</option>
+            <option value="">{t('Choose status')}</option>
             {#each [301, 302, 307, 308] as value}
               <option value={String(value)}>{value} · {[301, 308].includes(value) ? 'permanent' : 'temporary'}</option>
             {/each}
           </select>
         </label>
-        <label><input type="checkbox" bind:checked={consent}/> Allow destination origin changes</label>
+        <label><input type="checkbox" bind:checked={consent}/> {t('Allow destination origin changes')}</label>
       </div>
-      <p>Plain paths only. Apply to {origin} only. 307 and 308 preserve the method. 301 and 302 may convert POST to GET. Next.js output is the redirects array. Test trailing slash and query behavior before deploying.</p>
-      <button type="button" onclick={preview}>Preview rules</button>
+      <p>{t('Plain paths only. Apply to')} {origin} {t('only. 307 and 308 preserve the method. 301 and 302 may convert POST to GET. Next.js output is the redirects array. Test trailing slash and query behavior before deploying.')}</p>
+      <button type="button" onclick={preview}>{t('Preview rules')}</button>
       <div role="status">
         {#if error}{error}
         {:else if rules}
           <pre>{rules}</pre>
-          <button type="button" onclick={() => download('redirects.txt', rules)}>Download rules</button>
+          <button type="button" onclick={() => download('redirects.txt', rules)}>{t('Download rules')}</button>
         {/if}
       </div>
     </div>

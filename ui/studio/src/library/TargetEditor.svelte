@@ -30,12 +30,12 @@
 </script>
 {#if url}
   <details class="investigation-disclosure" ontoggle={load}>
-    <summary>Target phrase</summary>
-    <p>Editorial guidance only. Exact repetition is optional.</p>
+    <summary>{t('Target phrase')}</summary>
+    <p>{t('Editorial guidance only. Exact repetition is optional.')}</p>
     <fieldset class="stack" disabled={!loaded}>
-      <label class="field">Target for this URL<input maxlength="180" dir="auto" autocomplete="off" bind:value={phrase} oninput={() => notes.changed()} /></label>
+      <label class="field">{t('Target for this URL')}<input maxlength="180" dir="auto" autocomplete="off" bind:value={phrase} oninput={() => notes.changed()} /></label>
       <div class="row">
-        <button type="button" onclick={() => notes.save(phrase.trim())}>Save target</button>
+        <button type="button" onclick={() => notes.save(phrase.trim())}>{t('Save target')}</button>
         <button type="button" onclick={() => { phrase = ''; notes.save(''); }}>{t('Remove')}</button>
       </div>
     </fieldset>

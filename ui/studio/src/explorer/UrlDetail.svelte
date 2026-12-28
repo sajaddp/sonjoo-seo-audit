@@ -149,7 +149,11 @@
       {/snippet}
     </EvidencePage>
     {#if data.truncated}
-      <p class="url-detail-note">{t('This report retains')} {count(entries.length)}{#if Number.isFinite(data.total)} {t('of')} {data.totalIsLowerBound ? t('at least ') : ''}{count(data.total)}{/if} {t('recorded entries.')}</p>
+      <p class="url-detail-note">{#if Number.isFinite(data.total)}
+        {t(data.totalIsLowerBound ? 'This report retains {count} of at least {total} recorded entries.' : 'This report retains {count} of {total} recorded entries.', { count: count(entries.length), total: count(data.total) })}
+      {:else}
+        {t('This report retains {count} recorded entries.', { count: count(entries.length) })}
+      {/if}</p>
     {/if}
   {:else}
     <p class="url-detail-note">{sectionMessage(observation(data), empty)}</p>

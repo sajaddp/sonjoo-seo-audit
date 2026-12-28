@@ -525,11 +525,7 @@
   padding-block-end: 10px;
 }
 
-.validation-action {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-}
+.issue-actions .validation-action:not([open]) { border: 0; }
 
 .validation-action > summary {
   padding-inline: 12px;

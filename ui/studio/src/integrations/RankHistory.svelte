@@ -60,13 +60,13 @@
 </script>
 
 <summary>{t('Google rank history')}</summary>
-<p>Send keyword, location and device to SerpApi. One paid lookup checks the first organic results page for {host}. Latest 200 observations stay in this browser.</p>
+<p>{t('Send keyword, location and device to SerpApi. One paid lookup checks the first organic results page for {host}. Latest 200 observations stay in this browser.', { host })}</p>
 <div class="row">
-  <label class="field">Keyword<input maxlength="180" dir="auto" bind:value={keyword}/></label>
-  <label class="field">Location<input maxlength="120" placeholder="City or country" bind:value={location}/></label>
-  <label class="field">Device<select bind:value={device}><option value="mobile">Mobile</option><option value="desktop">Desktop</option></select></label>
-  <button type="button" disabled={busy} onclick={measure}>Check Google rank</button>
-  <button type="button" disabled={busy} onclick={clear}>Clear site history</button>
+  <label class="field">{t('Keyword')}<input maxlength="180" dir="auto" bind:value={keyword}/></label>
+  <label class="field">{t('Location')}<input maxlength="120" placeholder={t('City or country')} bind:value={location}/></label>
+  <label class="field">{t('Device')}<select bind:value={device}><option value="mobile">{t('Mobile')}</option><option value="desktop">{t('Desktop')}</option></select></label>
+  <button type="button" disabled={busy} onclick={measure}>{t('Check Google rank')}</button>
+  <button type="button" disabled={busy} onclick={clear}>{t('Clear site history')}</button>
 </div>
 <p role="status">{status}</p>
 <div class="stack">

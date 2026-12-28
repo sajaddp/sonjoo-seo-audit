@@ -1,4 +1,6 @@
 <script>
+  import { counted } from '../../../workbench/core.js';
+  import { t } from '../../../workbench/locale.js';
   import { counting } from '../../../workbench/logs.js';
   let { result, action, project, importing, run } = $props();
 
@@ -9,8 +11,8 @@
 </script>
 
 {#if action === 'preview'}
-  <h2>File preview</h2>
-  <p>First 128 lines or 128 KiB per file. Nothing saved. Adjust the mapping below and preview again if needed.</p>
+  <h2>{t('File preview')}</h2>
+  <p>{t('First 128 lines or 128 KiB per file. Nothing saved. Adjust the mapping below and preview again if needed.')}</p>
   {#each result.files as file, i}
     {const sample = $derived(file.sample)}
     <div>
@@ -28,12 +30,12 @@
 {:else}
   <h2>{project} · {result.state}</h2>
   {#if result.state !== 'deleted'}
-    {#if result.reason}<p role="alert">File {result.stoppedAtFile} · {result.reason}</p>{/if}
+    {#if result.reason}<p role="alert">{t('File')} {result.stoppedAtFile} · {result.reason}</p>{/if}
     <details open={action === 'import' && importing}>
-      <summary>{result.events.toLocaleString()} saved event{result.events === 1 ? '' : 's'} · {result.sources} file{result.sources === 1 ? '' : 's'} · {result.storageBytes.toLocaleString()} bytes on disk</summary>
-      <p>{result.malformed} malformed · {result.possibleOverlaps} matching records · {result.duplicateFiles ?? 0} duplicates skipped this time</p>
+      <summary>{counted(result.events, 'saved event')} · {counted(result.sources, 'file')} · {result.storageBytes.toLocaleString()} {t('bytes on disk')}</summary>
+      <p>{result.malformed} {t('malformed ·')} {result.possibleOverlaps} {t('matching records ·')} {result.duplicateFiles ?? 0} {t('duplicates skipped this time')}</p>
       {#if result.first}<p>{result.first} – {result.last}</p>{/if}
-      <p class="muted">Missing fields · {Object.entries(result.missing).map(([k, v]) => k + ' · ' + v).join(', ')}</p>
+      <p class="muted">{t('Missing fields ·')} {Object.entries(result.missing).map(([k, v]) => k + ' · ' + v).join(', ')}</p>
       {#each result.files ?? [] as file, i}
         <p>{['File ' + (i + 1), file.state, file.source && 'Source ' + file.source,
           file.kept != null && file.kept + ' kept', file.excluded != null && file.excluded + ' excluded', file.rejected != null && file.rejected + ' rejected'].filter(Boolean).join(' · ')}</p>
@@ -43,13 +45,13 @@
       <p>{counting(result.counting)}</p>
       {#each result.counting.rotations as match}
         <div class="row">
-          Source {match.source}{match.previous ? ' · Matches source ' + match.previous : ''} · {match.otherMatches} other matches retained
+          {t('Source')} {match.source}{match.previous ? ' · Matches source ' + match.previous : ''} · {match.otherMatches} {t('other matches retained')}
           {#if match.boundary > 0}
-            <button type="button" onclick={() => overlap(match)}>{match.excluded ? 'Restore ' : 'Exclude '}{match.boundary} boundary requests</button>
+            <button type="button" onclick={() => overlap(match)}>{match.excluded ? 'Restore ' : 'Exclude '}{match.boundary} {t('boundary requests')}</button>
           {/if}
         </div>
       {/each}
-      {#if result.counting.rotationSources > 256}<p>Showing the latest 256 files with matches.</p>{/if}
+      {#if result.counting.rotationSources > 256}<p>{t('Showing the latest 256 files with matches.')}</p>{/if}
     </div>
   {/if}
 {/if}

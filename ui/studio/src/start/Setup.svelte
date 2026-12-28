@@ -553,7 +553,7 @@
 </header>
 {#if activeRun}
   <div class="run-feedback run-notice" role="status">
-    <p>Audit running on {activeRun.url ?? 'the current target'}.</p>
+    <p>{t('Audit running on')} <bdi>{activeRun.url ?? t('the current target')}</bdi>.</p>
     <a class="button" href={activityHref(activeRun.runId)}>{t('View activity')}</a>
   </div>
 {/if}
@@ -766,6 +766,6 @@
     <p class="run-temporary run-hint" hidden={fields.save}>{t('An unsaved report stays available for up to 15 minutes or until another audit starts.')}</p>
     <div class="run-feedback run-error" role="alert" tabindex="-1" id="audit-input-error" bind:this={fieldError} hidden={!error}><p>{error}</p></div>
     <button type="submit" class="button primary run-submit" id="run-audit" {disabled} bind:this={submit}>{t(starting ? 'Starting…' : 'Run audit')}</button>
-    {#if importing}<button type="button" onclick={() => importing.abort()}>{t('Cancel')} · Search Console</button>{/if}
+    {#if importing}<button type="button" onclick={() => importing.abort()}>{t('Cancel')} {t('· Search Console')}</button>{/if}
   </aside>
 </form>

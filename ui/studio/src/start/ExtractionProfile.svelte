@@ -28,13 +28,13 @@
 <details class="run-disclosure">
   <summary><span>{t('Custom extraction')}{rows.length ? ' (' + rows.length + ')' : ''}</span></summary>
   <div class="run-disclosure-body profile-section">
-    {#if !rows.length}<p class="muted">Add a rule to collect a value from every checked page.</p>{/if}
+    {#if !rows.length}<p class="muted">{t('Add a rule to collect a value from every checked page.')}</p>{/if}
     <div class="profile-extraction-rules">
       {#each rows as row, index (row)}
         <ExtractionRule {site} {network} rule={row.rule} bind:this={row.editor} remove={() => remove(index)} />
       {/each}
     </div>
-    <div class="row"><button type="button" class="button" bind:this={add} onclick={append} disabled={rows.length >= maxRules}>Add extraction rule</button></div>
-    {#if rows.length >= maxRules}<p class="muted">This profile has reached the {maxRules}-rule limit.</p>{/if}
+    <div class="row"><button type="button" class="button" bind:this={add} onclick={append} disabled={rows.length >= maxRules}>{t('Add extraction rule')}</button></div>
+    {#if rows.length >= maxRules}<p class="muted">{t('This profile has reached the {limit}-rule limit.', { limit: maxRules })}</p>{/if}
   </div>
 </details>

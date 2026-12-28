@@ -133,7 +133,7 @@
       {/each}
     </dl>
     {#if performance.note}<p class="muted">{performance.note}</p>{/if}
-    {#if context.retained && rows.length}<strong>A new audit replaces this temporary report. Save it first to keep it.</strong>{/if}
+    {#if context.retained && rows.length}<strong>{t('A new audit replaces this temporary report. Save it first to keep it.')}</strong>{/if}
     {#if performance.queries}
       <details class="google-overlap" bind:this={overlap}>
         <summary>{t('Possible keyword cannibalization')} ({count(groups.length)})</summary>
@@ -232,7 +232,7 @@
 {/if}
 {#if inspection}
   <div class="stack google-results">
-    <h3>Latest URL inspection</h3><bdi>{inspection.rows[0][1]}</bdi><p class="muted">{inspection.source}</p>
+    <h3>{t('Latest URL inspection')}</h3><bdi>{inspection.rows[0][1]}</bdi><p class="muted">{inspection.source}</p>
     <DataTable label="Latest URL inspection" columns={['Field', t('Result')]}>
       {#each inspection.fields as name, i}<tr><td>{name}</td><td>{inspection.rows[0][6 + i] ?? '—'}</td></tr>{/each}
     </DataTable>

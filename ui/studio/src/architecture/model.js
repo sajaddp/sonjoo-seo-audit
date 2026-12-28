@@ -12,19 +12,19 @@ export const indexabilityNames = {
   'canonical-elsewhere': t('Canonical elsewhere'),
   redirect: t('Redirect'),
   'redirect-loop': t('Redirect loop'),
-  'http-status': 'HTTP error',
+  'http-status': t('HTTP error'),
   'non-html': t('Non-HTML or empty'),
   'not-fetched': t('Not fetched'),
 };
 const measurementNames = {
   measured: t('Measured'),
   'not-fetched': t('Not fetched'),
-  'depth-limit': 'Beyond the crawl depth limit',
-  'fetch-failed': 'Fetch failed',
-  'redirect-policy-blocked': 'Redirect blocked by crawl policy',
-  filtered: 'Excluded by crawl filters',
+  'depth-limit': t('Beyond the crawl depth limit'),
+  'fetch-failed': t('Fetch failed'),
+  'redirect-policy-blocked': t('Redirect blocked by crawl policy'),
+  filtered: t('Excluded by crawl filters'),
   'robots-blocked': t('Blocked by robots.txt'),
-  nofollow: 'Discovered through nofollow links only',
+  nofollow: t('Discovered through nofollow links only'),
 };
 export const issueNames = {
   broken: t('Broken link targets'),
@@ -37,7 +37,7 @@ export const issueNames = {
 export function status(node) {
   const { status, finalStatus } = node;
   if (!Number.isInteger(status)) return Number.isInteger(finalStatus) ? `HTTP ${finalStatus}` : t('Unavailable');
-  return finalStatus && finalStatus !== status ? `HTTP ${status} → ${finalStatus}` : `HTTP ${status}`;
+  return finalStatus && finalStatus !== status ? isolateLtr(`HTTP ${status} → ${finalStatus}`) : `HTTP ${status}`;
 }
 
 export function address(node) {
@@ -48,7 +48,7 @@ export function linkedFixes(context, node) {
   const matches = [];
   function add(ruleIds, label) {
     const rule = ruleIds.find((id) => context.fixesByRule?.has(id));
-    if (rule) matches.push({ rule, label });
+    if (rule) matches.push({ rule, label: t(label) });
   }
   if (node.brokenInlinkCount || node.brokenOutlinkCount) {
     add(['links-broken-internal'], 'Review broken-link fixes');
@@ -65,14 +65,14 @@ export function linkedFixes(context, node) {
 export function describeNode(data, node, observedDistances) {
   const measured = measurementNames[node.measurement] ?? t('Unavailable');
   const count = (value) => data.coverage.graphAvailable ? quantity(value) : t('Unavailable');
-  const score = Number.isFinite(node.linkScore) ? `${quantity(node.linkScore)}/100` : t('Unavailable');
+  const score = Number.isFinite(node.linkScore) ? isolateLtr(`${quantity(node.linkScore)}/100`) : t('Unavailable');
   const facts = [
     [t('HTTP status'), status(node)], [t('Indexability'), indexabilityNames[node.indexability] ?? t('Unavailable')],
     [t('Shortest observed link distance'), quantity(node.linkDistance)],
     [t('Crawl scheduling depth'), quantity(recordedCrawlDepth(node))],
     [t('Link reachability'), crawlReachability[node.reachability] ?? (node.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
     [t('Evidence'), measured],
-    [t('Internal link score'), score, 'Relative internal link strength in this audit'],
+    [t('Internal link score'), score, t('Relative internal link strength in this audit')],
     [t('Recorded URLs linking in'), count(node.inlinkCount)], [t('Internal destinations'), count(node.internalOutlinkCount)],
   ];
   const linkCheck = Number.isInteger(node.brokenLinkStatus);
@@ -83,7 +83,7 @@ export function describeNode(data, node, observedDistances) {
       : 'A recorded internal link points to this URL and its response was an error.'),
     node.brokenOutlinkCount > 0 && (node.brokenOutlinkCount === 1
       ? 'One linked destination returned an error.'
-      : `${quantity(node.brokenOutlinkCount)} linked destinations returned errors.`),
+      : t('{count} linked destinations returned errors.', { count: quantity(node.brokenOutlinkCount) })),
     node.orphanCandidate && 'Orphan candidate. No incoming links were recorded from the checked pages.',
     node.reachability === 'unreachable-linked' && 'The checked pages contain links to this URL, but no recorded internal-link path connects it to the starting URL.',
     node.inlinkCount === 1 && node.indexability === 'indexable' && node.url !== data.scope.entry
@@ -92,23 +92,23 @@ export function describeNode(data, node, observedDistances) {
     !observedDistances && recordedCrawlDepth(node) > 3
       && 'This URL has a recorded crawl scheduling depth of four or more. Review the recorded incoming links to see how visitors may reach it.',
   ];
-  return { facts, notes: notes.filter(Boolean) };
+  return { facts, notes: notes.filter(Boolean).map(note => t(note)) };
 }
 
 export function scopeNotes(data, mode, distance, pathTitle, issue) {
   const unknown = !data.coverage.graphAvailable;
   const notes = [];
   if (pathTitle) notes.push(pathTitle + '.', t('Only visible URLs are linked. Missing paths do not prove a URL is unreachable.'));
-  if (mode === 'directory') notes.push('Folders group visible URLs by path up to six levels. Branches show containment only.');
-  if (mode === 'force') notes.push('Spacing reflects the visible links only. It is not a measure of page importance.');
-  if (unknown) notes.push('No internal-link graph was recorded for this audit. Recorded URL and HTTP data are still available.');
+  if (mode === 'directory') notes.push(t('Folders group visible URLs by path up to six levels. Branches show containment only.'));
+  if (mode === 'force') notes.push(t('Spacing reflects the visible links only. It is not a measure of page importance.'));
+  if (unknown) notes.push(t('No internal-link graph was recorded for this audit. Recorded URL and HTTP data are still available.'));
   else if (data.coverage.limited) notes.push(t('Crawl coverage is incomplete. Orphan candidates reflect only checked pages.'));
   else notes.push(t('Link evidence covers checked pages only.'));
-  if (!distance) notes.push('This saved report shows the depth recorded during scheduling. Shortest link distance is unavailable.');
-  else if (data.scope?.mode === 'list') notes.push('A URL list has no single starting page for measuring click distance.');
+  if (!distance) notes.push(t('This saved report shows the depth recorded during scheduling. Shortest link distance is unavailable.'));
+  else if (data.scope?.mode === 'list') notes.push(t('A URL list has no single starting page for measuring click distance.'));
   else notes.push(t('Link distance counts the shortest observed path from the starting URL.'));
-  if (issue === 'broken') notes.push('Showing recorded broken destinations. Explore a URL’s links to see the referring pages.');
-  if (issue === 'weak') notes.push('This filter shows indexable pages among the lowest recorded internal link scores for this crawl.');
+  if (issue === 'broken') notes.push(t('Showing recorded broken destinations. Explore a URL’s links to see the referring pages.'));
+  if (issue === 'weak') notes.push(t('This filter shows indexable pages among the lowest recorded internal link scores for this crawl.'));
   return notes.join(' ');
 }
 

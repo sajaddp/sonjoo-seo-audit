@@ -254,7 +254,7 @@
     <label class="field" hidden={!!saved}><span class="label">{t('Project')}</span>
       <input bind:this={project} dir="ltr" required maxlength="64" pattern="[a-z0-9_\-]+" placeholder="example-site" aria-describedby="project-hint" disabled={busy}/>
     </label>
-    <span class="muted" hidden={!saved}>Report time zone · {preferences.zone || 'UTC'}</span>
+    <span class="muted" hidden={!saved}>{t('Report time zone ·')} {preferences.zone || 'UTC'}</span>
     <small class="muted" id="project-hint" hidden={!!saved}>{nameHint}</small>
   </div>
   <p class="muted" role="status">{listError}</p>
@@ -263,9 +263,9 @@
       <details class="log-manage" hidden={!saved} inert={busy}>
         <summary>{t('Manage project')}</summary>
         <div class="row">
-          <label class="field"><span class="label">Project time zone (IANA)</span><input bind:value={zone} placeholder="Europe/Lisbon" maxlength="80"/></label>
-          <button type="button" onclick={() => save({ zone: zone.trim() })}>Save time zone</button>
-          <button type="button" class="button danger" onclick={remove}>Delete project</button>
+          <label class="field"><span class="label">{t('Project time zone (IANA)')}</span><input bind:value={zone} placeholder="Europe/Lisbon" maxlength="80"/></label>
+          <button type="button" onclick={() => save({ zone: zone.trim() })}>{t('Save time zone')}</button>
+          <button type="button" class="button danger" onclick={remove}>{t('Delete project')}</button>
         </div>
       </details>
       <LogTransfer project={saved} disabled={running} bind:busy={transferring} {addProject}/>
@@ -276,7 +276,7 @@
     {:else if response}
       <LogStatus {...response} {run} {importing}/>
       {#if ready && importing}
-        <button type="button" bind:this={resultLink} onclick={() => show('Overview', true, true)}>View results</button>
+        <button type="button" bind:this={resultLink} onclick={() => show('Overview', true, true)}>{t('View results')}</button>
       {/if}
     {:else}{message}{/if}
   </section>

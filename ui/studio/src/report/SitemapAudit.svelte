@@ -16,13 +16,14 @@
   {#if dirs}
     <details class="report-disclosure">
       <summary>{t('Declared sitemap directories')}</summary>
-      <p>{dirs.distinct} distinct URLs · {dirs.duplicates} duplicate entries · {dirs.invalid} invalid ·
-        Showing {dirs.groups.length} of {dirs.total} directories. Crawl outcomes are separate.</p>
+      <p>{t('{distinct} distinct URLs · {duplicates} duplicate entries · {invalid} invalid · Showing {shown} of {total} directories. Crawl outcomes are separate.', {
+        distinct: dirs.distinct, duplicates: dirs.duplicates, invalid: dirs.invalid, shown: dirs.groups.length, total: dirs.total,
+      })}</p>
       {#each dirs.groups as group}
         <details class="report-disclosure">
           <summary>{group.folder} · {group.distinct}{t(' URLs')}</summary>
-          <p>Estimated type · {group.estimatedType} · Duplicate entries · {group.duplicates}</p>
-          <p>{group.members.length} of {group.distinct} declared URLs{group.membersLimited ? ' · Limited sample' : ''}</p>
+          <p>{t('Estimated type ·')} {group.estimatedType} {t('· Duplicate entries ·')} {group.duplicates}</p>
+          <p>{t('{count} of {total} declared URLs', { count: group.members.length, total: group.distinct })}{group.membersLimited ? ' · ' + t('Limited sample') : ''}</p>
           <pre>{group.members.join('\n')}</pre>
           <button type="button" onclick={() => exportDirectory(group)}>
             {t(group.membersLimited ? 'Export group sample' : 'Export directory URLs')}

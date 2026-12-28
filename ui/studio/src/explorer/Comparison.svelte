@@ -82,7 +82,7 @@
       result = { data };
     } catch (failure) {
       if (!finding) return;
-      if (failure.status === 404 && failure.message === 'No earlier audit of this domain') noEarlierAudit = true;
+      if (failure.status === 404 && failure.message === t('No earlier audit of this domain')) noEarlierAudit = true;
       else baselineError = failure.message;
     } finally {
       finding = false;

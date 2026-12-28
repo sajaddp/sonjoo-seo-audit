@@ -200,7 +200,7 @@
       if (focusResults && hasNodes) heading.focus({ preventScroll: true });
       if (focusGraph && selectedUrl) graph.select(selectedUrl, { focus: true });
     } catch (reason) {
-      if (!current.signal.aborted && root?.isConnected) error = reason.message || 'This view could not be loaded.';
+      if (!current.signal.aborted && root?.isConnected) error = reason.message || t('This view could not be loaded.');
     } finally {
       if (current === controller) loading = false;
     }
@@ -268,8 +268,8 @@
   {#if error}
     <div class="architecture-note">
       <p role="alert">{error}</p>
-      <button type="button" onclick={() => load()}>Retry loading architecture</button>
-      {#if focusedUrl}<button type="button" onclick={refreshView}>Browse all matching URLs</button>{/if}
+      <button type="button" onclick={() => load()}>{t('Retry loading architecture')}</button>
+      {#if focusedUrl}<button type="button" onclick={refreshView}>{t('Browse all matching URLs')}</button>{/if}
     </div>
   {/if}
   <div class="architecture-workspace" hidden={!hasNodes || !!error} aria-busy={loading || undefined}>
@@ -287,7 +287,7 @@
   <section class="panel architecture-results" aria-labelledby="architecture-urls-title" hidden={!hasNodes || !!error} aria-busy={loading || undefined}>
     <h3 id="architecture-urls-title" tabindex="-1" bind:this={heading}>{t('URLs in this view')}</h3>
     <div>
-      {#if lens}<button type="button" onclick={refreshView}>Browse all matching URLs</button>{/if}
+      {#if lens}<button type="button" onclick={refreshView}>{t('Browse all matching URLs')}</button>{/if}
       <DataTable label={t('Recorded URL evidence')} columns={['URL', depthLabel, t('HTTP status'), t('Indexability'), t('URLs linking in'), t('Link score')]}>
         {#each rows as node (node.url)}
           <tr>
@@ -303,8 +303,8 @@
       </DataTable>
     </div>
     <nav class="architecture-actions" aria-label={t('Architecture pages')} hidden={lens || rows.length < nodes.size || !data || data.matches <= pageSize}>
-      <button type="button" disabled={offset === 0} onclick={() => changePage(-1)}>Previous URLs</button>
-      <button type="button" disabled={!data || offset + pageSize >= data.matches} onclick={() => changePage(1)}>Next URLs</button>
+      <button type="button" disabled={offset === 0} onclick={() => changePage(-1)}>{t('Previous URLs')}</button>
+      <button type="button" disabled={!data || offset + pageSize >= data.matches} onclick={() => changePage(1)}>{t('Next URLs')}</button>
     </nav>
   </section>
 </div>

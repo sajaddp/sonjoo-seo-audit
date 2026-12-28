@@ -35,18 +35,18 @@
     const { cpu, memory: mem } = sample;
     const lines = [];
     if (Number.isFinite(cpu.sonjooPercent)) {
-      const readings = [['Sonjoo', cpu.sonjooPercent], ['Browser', cpu.browserPercent], [t('Combined'), cpu.combinedPercent]]
+      const readings = [['Sonjoo', cpu.sonjooPercent], [t('Browser'), cpu.browserPercent], [t('Combined'), cpu.combinedPercent]]
         .filter(([, value]) => Number.isFinite(value)).map(([name, value]) => name + ' ' + value + '%');
-      lines.push('CPU · ' + readings.join(' · ') + ' · 100% per core');
+      lines.push('CPU · ' + readings.join(' · ') + ' · ' + t('100% per core'));
     }
     if (Number.isFinite(mem.processBytes)) {
       const size = n => (n / 2 ** 20).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB';
-      const policy = mem.policy === 'custom' ? 'Custom maximum ' + mem.maximumBytes / 2 ** 30 + ' GiB' : t('Automatic');
-      const peak = Number.isFinite(mem.peakSampledBytes) ? ' · Sampled peak ' + size(mem.peakSampledBytes) : '';
-      lines.push('Sonjoo ' + mem.accounting + ' ' + size(mem.processBytes) + peak + ' · Browser memory excluded',
-        'Memory budget · ' + policy + ' · ' + size(mem.reservedBytes) + ' reserved of ' + size(mem.effectiveBytes)
-        + (mem.reductionPending ? ' · Target ' + size(mem.targetBytes) : ''));
-      if (mem.reductionPending) lines.push('Budget reduction pending until live reservations fit the target.');
+      const policy = mem.policy === 'custom' ? t('Custom maximum ') + mem.maximumBytes / 2 ** 30 + ' GiB' : t('Automatic');
+      const peak = Number.isFinite(mem.peakSampledBytes) ? ' · ' + t('Sampled peak ') + size(mem.peakSampledBytes) : '';
+      lines.push('Sonjoo ' + mem.accounting + ' ' + size(mem.processBytes) + peak + ' · ' + t('Browser memory excluded'),
+        t('Memory budget · ') + policy + ' · ' + t('{reserved} reserved of {effective}', { reserved: size(mem.reservedBytes), effective: size(mem.effectiveBytes) })
+        + (mem.reductionPending ? ' · ' + t('Target ') + size(mem.targetBytes) : ''));
+      if (mem.reductionPending) lines.push(t('Budget reduction pending until live reservations fit the target.'));
     }
     return lines;
   }

@@ -251,7 +251,7 @@
       <div bind:this={world} class="architecture-map-world">
         <div bind:this={layer} class="architecture-map-layer">
           {#each graph.lanes as lane}
-            <span class="architecture-map-lane" aria-hidden="true" style:left={lane.x+'px'} style:top={lane.y+'px'} style:width={lane.width+'px'}>{lane.label}</span>
+            <span class="architecture-map-lane" dir="auto" aria-hidden="true" style:left={lane.x+'px'} style:top={lane.y+'px'} style:width={lane.width+'px'}>{lane.label}</span>
           {/each}
           {#each nodes as node, index (node.url)}
             {const point = $derived(graph.points.get(node.url))}
@@ -266,9 +266,9 @@
               <span hidden id={'map-description-' + index}>{t('Inspect {url}, {evidence}, {depth}', { url: isolateLtr(displayed), evidence: evidence.text,
                 depth: depthLabel(architectureDepth(node), Object.hasOwn(node, 'linkDistance')) })}</span>
               <span class="architecture-node-path">{pathLabel(displayed)}</span>
-              <span class="architecture-node-evidence">
+              <span class="architecture-node-evidence" dir="auto">
                 <span title={evidence.text}>{evidence.text.includes(' · ') ? evidence.text.replace(/^HTTP /, '') : evidence.text}</span>
-                {#if score}<small class="architecture-node-strength" title={t('Internal link score ') + score}>
+                {#if score}<small dir="ltr" class="architecture-node-strength" title={t('Internal link score ') + score}>
                   <span class="sr-only">{t('Internal link score ')}</span>{score}</small>{/if}
               </span>
             </button>

@@ -54,8 +54,8 @@
         <p class="lib-meta">{schedule.url}</p>
         <p class="lib-meta">
           {#if monitor}
-            Last successful check · {@render date(schedule.lastCheck)} · {observation || (schedule.lastCheck ? 'Outside recent runs' : 'Awaiting first check')}
-            {#if runs[0] && !runs[0].monitorResult} · Check recent runs for gaps{/if}
+            {t('Last successful check ·')} {@render date(schedule.lastCheck)} · {observation || (schedule.lastCheck ? 'Outside recent runs' : 'Awaiting first check')}
+            {#if runs[0] && !runs[0].monitorResult} {t('· Check recent runs for gaps')}{/if}
           {:else}{profileText}{/if}
         </p>
       </div>
@@ -64,30 +64,30 @@
       {#if tracked}
         <a href={pathFor('/activity', {run: tracked.runId})}><span class="pill lib-pill" data-tone="positive">{t('Running')}</span></a>
       {:else}<span class="pill lib-pill" data-tone={scheduleState.tone}>{scheduleState.label}</span>{/if}
-      <span class="lib-meta">{#if enabled && nextAt}Next run {@render date(nextAt)}{:else}Cadence {frequency}{/if}</span>
+      <span class="lib-meta">{#if enabled && nextAt}{t('Next run')} {@render date(nextAt)}{:else}{t('Cadence')} {frequency}{/if}</span>
     </div>
   </div>
-  {#if monitor && /(?:New|Recovered) ·/.test(observation)}<strong>Page changed. Review recent runs.</strong>{/if}
+  {#if monitor && /(?:New|Recovered) ·/.test(observation)}<strong>{t('Page changed. Review recent runs.')}</strong>{/if}
   {#if !monitor}
-    {#if runs[0]?.alert}<strong>Regression alert in the latest run. Review recent runs.</strong>{/if}
+    {#if runs[0]?.alert}<strong>{t('Regression alert in the latest run. Review recent runs.')}</strong>{/if}
     <details class="lib-run-history schedule-profile-controls" data-schedule={'profile-' + id} ontoggle={event => { if (event.currentTarget.open) editing = true; }}>
-      <summary data-schedule-control={id + '-profile'}>Change crawl profile</summary>
+      <summary data-schedule-control={id + '-profile'}>{t('Change crawl profile')}</summary>
       {#if editing}
         <form class="schedule-profile-editor" onsubmit={event => submit(event, binding(profile), 'profile')}>
           <ScheduleProfile url={schedule.sourceUrl || schedule.url} {original} bind:value={profile} bind:busy disabled={changing}>
-            <button type="submit" class="button lib-small-button" disabled={changing || busy || profile === original}>Save schedule profile</button>
+            <button type="submit" class="button lib-small-button" disabled={changing || busy || profile === original}>{t('Save schedule profile')}</button>
           </ScheduleProfile>
         </form>
       {/if}
     </details>
     <details class="lib-run-history" data-schedule={'alerts-' + id}>
-      <summary data-schedule-control={id + '-alerts'}>Local regression alerts · {t(schedule.alerts ? 'On' : 'Off')}</summary>
+      <summary data-schedule-control={id + '-alerts'}>{t('Local regression alerts ·')} {t(schedule.alerts ? 'On' : 'Off')}</summary>
       <form class="schedule-profile-editor" onsubmit={event => submit(event, {alerts:{ scoreDrop:score, affectedPages:pages }}, 'alerts')}>
-        <p class="muted">Alert when either minimum is reached. Zero disables that threshold. Results stay on this device.</p>
+        <p class="muted">{t('Alert when either minimum is reached. Zero disables that threshold. Results stay on this device.')}</p>
         <div class="row">
-          <label class="field lib-field"><span class="label">Score drop</span><input type="number" min="0" max="100" required bind:value={score} /></label>
-          <label class="field lib-field"><span class="label">Affected URLs</span><input type="number" min="0" max="4294967295" required bind:value={pages} /></label>
-          <button type="submit" class="button lib-small-button" disabled={changing}>Save alert thresholds</button>
+          <label class="field lib-field"><span class="label">{t('Score drop')}</span><input type="number" min="0" max="100" required bind:value={score} /></label>
+          <label class="field lib-field"><span class="label">{t('Affected URLs')}</span><input type="number" min="0" max="4294967295" required bind:value={pages} /></label>
+          <button type="submit" class="button lib-small-button" disabled={changing}>{t('Save alert thresholds')}</button>
         </div>
       </form>
     </details>
@@ -100,7 +100,7 @@
     </form>
   </details>
   <details class="lib-run-history" data-schedule={id}>
-    <summary>Recent runs ({runs.length})</summary>
+    <summary>{t('Recent runs (')}{runs.length})</summary>
     {#if runs.length}
       <Table title={'Recent runs for ' + domain} headings={[['Due'],['Outcome'],['Change from baseline'],['Saved report']]}>
         {#each runs as run}
@@ -112,25 +112,25 @@
             <td><div class="lib-run-evidence">
               {#if run.alert}
                 <details>
-                  <summary>Regression alert · {counted(run.alert.affectedPages, 'affected URL')}</summary>
-                  <a href={reportHref(run.baselineId)}>Baseline report</a>
-                  <p>Up to 20 verified changes, failures first.</p>
+                  <summary>{t('Regression alert ·')} {counted(run.alert.affectedPages, 'affected URL')}</summary>
+                  <a href={reportHref(run.baselineId)}>{t('Baseline report')}</a>
+                  <p>{t('Up to 20 verified changes, failures first.')}</p>
                   {#each run.alert.examples as item}
                     <p>{item.rule} · {item.before} → {item.after} · <a href={reportHref(run.auditId) + '#crawl-url=' + encodeURIComponent(item.url)}>{item.url}</a></p>
                   {/each}
                 </details>
               {/if}
               {#if run.monitorResult}{run.monitorResult}
-              {:else if run.status === 'completed' && (!run.baselineId || !run.auditId)}<span>Comparable evidence unavailable</span>{/if}
+              {:else if run.status === 'completed' && (!run.baselineId || !run.auditId)}<span>{t('Comparable evidence unavailable')}</span>{/if}
               {#if run.error}<p class="muted">{run.error}</p>{/if}
-              {#if run.baselineId && Number.isFinite(run.scoreDelta)}<span>{magnitude(run.scoreDelta)} points</span>{/if}
+              {#if run.baselineId && Number.isFinite(run.scoreDelta)}<span>{magnitude(run.scoreDelta)} {t('points')}</span>{/if}
               {#if Number.isFinite(run.regressedRules)}<span>{counted(run.regressedRules, 'regressed rule')}</span>{/if}
             </div></td>
             <td>{#if run.auditId}<a class="lib-strong-link" href={reportHref(run.auditId)}>{t('Open report')}</a>{:else}—{/if}</td>
           </tr>
         {/each}
       </Table>
-    {:else}<p class="lib-state muted">This crawl has no run history yet.</p>{/if}
+    {:else}<p class="lib-state muted">{t('This crawl has no run history yet.')}</p>{/if}
   </details>
   <div class="lib-schedule-actions">
     {@render action(monitor ? 'Switch to daily crawl' : 'Switch to ' + following, 'frequency', { intervalHours: following === 'daily' ? 24 : 168 })}

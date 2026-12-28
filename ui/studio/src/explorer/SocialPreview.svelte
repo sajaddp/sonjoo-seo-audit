@@ -136,7 +136,7 @@
         <p class="muted">{t('Estimated layout and clipping. Images stay offline. Edits are discarded on close.')}</p>
         <div class="social-card" data-layout={small?'square':network}>
           <div class="social-image">
-            {#if archived.get(preview.image)}<img src={archived.get(preview.image).src} alt="Archived social preview"/>
+            {#if archived.get(preview.image)}<img src={archived.get(preview.image).src} alt={t('Archived social preview')}/>
             {:else}
               <span>{t(preview.image?'Image not captured':'No image')}</span>
               <small>{small?'1:1 crop':x?'2:1 crop':'1.91:1 crop'}</small>
@@ -152,7 +152,7 @@
             <div><b>{source.name} · </b>{source.fallback?t('Fallback')+' · ':''}{source.key} · {source.origin}</div>
           {/each}
           {#if x && !['summary','summary_large_image'].includes(preview.type)}
-            <div>Showing a sample large layout. The recorded card type has no matching preview.</div>
+            <div>{t('Showing a sample large layout. The recorded card type has no matching preview.')}</div>
           {/if}
         </div>
         <button type="button" onclick={()=>{const first=editor.firstElementChild;first.open=true;first.querySelector('summary').focus();}}>{t('Review Open Graph markup')}</button>

@@ -109,18 +109,18 @@
   <div>
     {#if form}
       {#await form}
-        <p class="lib-state muted" role="status">Loading saved domains…</p>
+        <p class="lib-state muted" role="status">{t('Loading saved domains…')}</p>
       {:then data}
         {#if data.available.length}
           <NewSchedule {...data} initialDomain={domain} {created} />
         {:else}
           <div class="lib-new-schedule-form">
-            <div class="row"><span>Save a website audit before scheduling a crawl.</span><a href="/run?crawl=true">Set up a website audit</a></div>
+            <div class="row"><span>{t('Save a website audit before scheduling a crawl.')}</span><a href="/run?crawl=true">{t('Set up a website audit')}</a></div>
           </div>
         {/if}
       {:catch error}
         <div class="lib-state lib-state-error">
-          <p role="alert"><strong>Could not load available domains.</strong> {error.message}</p>
+          <p role="alert"><strong>{t('Could not load available domains.')}</strong> {error.message}</p>
           <button type="button" class="button" onclick={() => form = prepare()}>{t('Try again')}</button>
         </div>
       {/await}
@@ -148,5 +148,5 @@
         {#if scoped.length}<a href={pathFor('/schedules', { domain })} class="button">{t('Show all schedules')}</a>{/if}
       </div>
     {/each}
-  {:else if loading}<p class="lib-state muted" role="status">Loading scheduled crawls…</p>{/if}
+  {:else if loading}<p class="lib-state muted" role="status">{t('Loading scheduled crawls…')}</p>{/if}
 </div>

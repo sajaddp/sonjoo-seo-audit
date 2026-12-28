@@ -8,7 +8,7 @@
 <details class="report-downloads" {@attach menu}>
   <summary class="button">{t('Export')} {type.toLowerCase()}</summary>
   <ul class="report-download-menu">
-    <li><a href={href('xlsx')}>{type} Excel workbook</a></li>
+    <li><a href={href('xlsx')}>{type} {t('Excel workbook')}</a></li>
     {#if id === 'links-broken-internal' && context.architectureAvailable}
       <li><a href={context.base + '/crawl?export=broken-inlinks'}>{t('All broken inlinks CSV')}</a></li>
     {/if}

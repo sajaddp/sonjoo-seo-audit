@@ -46,7 +46,7 @@
   <div class="architecture-findings">
     {#each findings as [key, field, title]}
       {const disabled = $derived(key !== 'unmeasured' && !graph)}
-      <button type="button" {disabled} {title} aria-pressed={key === fields.issue} data-finding={key}
+      <button type="button" {disabled} title={t(title)} aria-pressed={key === fields.issue} data-finding={key}
         onclick={() => setFilter('issue', fields.issue === key ? '' : key)}>
         <span>{issueNames[key]}</span><strong>{disabled ? '—' : quantity(data?.summary[field])}</strong>
       </button>
@@ -60,7 +60,7 @@
         {const total = $derived(quantity(entry.count))}
         {const unit = $derived(entry.count === 1 ? 'URL' : t('URLs'))}
         {const value = $derived(entry.depth == null ? t('Unknown') : distance
-          ? t(entry.depth === 1 ? '{count} click' : '{count} clicks', { count: entry.depth }) : 'Depth ' + entry.depth)}
+          ? t(entry.depth === 1 ? '{count} click' : '{count} clicks', { count: entry.depth }) : t('Depth ') + quantity(entry.depth))}
         <button type="button" aria-pressed={fields.depth === key} title={total + ' ' + unit + ' · ' + value} data-depth={key}
           onclick={() => setFilter('depth', fields.depth === key ? '' : key)}>
           <strong>{total}</strong><span class="sr-only">{unit}</span>
@@ -95,7 +95,7 @@
       {@render dropdown('statusClass', 'architecture-http', t('HTTP status'), statuses)}
       {@render dropdown('indexability', 'architecture-indexability', t('Indexability'), [['', t('Any outcome')], ...Object.entries(indexabilityNames)])}
       {@render dropdown('issue', 'architecture-issue', t('Finding'), [['', t('Any finding')],
-        ...Object.entries({ ...issueNames, deep: distance ? issueNames.deep : 'Recorded depth 4 or more' })])}
+        ...Object.entries({ ...issueNames, deep: distance ? issueNames.deep : t('Recorded depth 4 or more') })])}
       {@render dropdown('segment', 'architecture-segment', t('Saved segment'), [['', t('All URLs')],
         ...segments.map((entry, index) => [String(index), entry.name])])}
       <div class="field">
@@ -106,7 +106,7 @@
       <button type="button" onclick={() => { custom.value = ''; clear(); }}>{t('Clear filters')}</button>
     </div>
     {#if data?.groupCount > folders.length}
-      <p class="muted">Showing {quantity(folders.length)} of {quantity(data.groupCount)} folders. Search for a folder path to find other URLs.</p>
+      <p class="muted">{t('Showing {shown} of {count} folders. Search for a folder path to find other URLs.', { shown: quantity(folders.length), count: quantity(data.groupCount) })}</p>
     {/if}
   </div>
   <div><MapViews active={mode} recorded={!distance} force={graph} network={graph && hasNodes} onchange={changeMode}/></div>

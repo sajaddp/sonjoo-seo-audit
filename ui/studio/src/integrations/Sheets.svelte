@@ -19,7 +19,7 @@
     signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, ...values }),
   });
-  const rows = n => n.toLocaleString() + (n === 1 ? ' row' : ' rows');
+  const rows = n => n === 1 ? t('1 row') : t('{count} rows', { count: n.toLocaleString() });
 
   function show(next, status) {
     clearTimeout(timer);
@@ -105,59 +105,59 @@
 {/snippet}
 
 <dialog bind:this={dialog} onclose={close} class="sheets-dialog" aria-labelledby="sheets-heading">
-  <header class="row"><h2 id="sheets-heading">Export to Google Sheets</h2><button type="button" onclick={() => dialog.close()}>{t('Close')}</button></header>
+  <header class="row"><h2 id="sheets-heading">{t('Export to Google Sheets')}</h2><button type="button" onclick={() => dialog.close()}>{t('Close')}</button></header>
   <div class="stack sheets-body">
     <p>{description}</p>
     <p role="status" class="sheets-status">{message}</p>
-    <input bind:this={credentials} onchange={connect} type="file" accept=".json" hidden aria-label="Google Desktop app JSON"/>
+    <input bind:this={credentials} onchange={connect} type="file" accept=".json" hidden aria-label={t('Google Desktop app JSON')}/>
     <div class="stack">
       {#if step === 'setup'}
-        <p>Choose your Google Desktop app JSON file. You can use the same file as Search Console. Sheets needs separate permission.</p>
-        <div class="row"><button type="button" class="primary" onclick={() => credentials.click()}>Choose JSON file</button></div>
-        <details><summary>Where do I get the JSON file?</summary>
-          <p>In Google Cloud, enable Google Drive API. Open Google Auth Platform → Clients, create a Desktop app client and download its JSON file.</p>
+        <p>{t('Choose your Google Desktop app JSON file. You can use the same file as Search Console. Sheets needs separate permission.')}</p>
+        <div class="row"><button type="button" class="primary" onclick={() => credentials.click()}>{t('Choose JSON file')}</button></div>
+        <details><summary>{t('Where do I get the JSON file?')}</summary>
+          <p>{t('In Google Cloud, enable Google Drive API. Open Google Auth Platform → Clients, create a Desktop app client and download its JSON file.')}</p>
         </details>
-        <small class="muted">Credentials stay in memory. Google only grants access to files created or opened with this app. You can review your data before sending it.</small>
+        <small class="muted">{t('Credentials stay in memory. Google only grants access to files created or opened with this app. You can review your data before sending it.')}</small>
       {:else if step === 'sign-in' || step === 'created'}
         <div class="row">
           <a class="button primary" href={link} target="_blank" rel="noopener noreferrer">{step === 'created' ? 'Open spreadsheet' : t('Sign in with Google')}</a>
-          {#if step === 'created'}{@render revoke()}{:else}<button type="button" onclick={() => credentials.click()}>Change file</button>{/if}
+          {#if step === 'created'}{@render revoke()}{:else}<button type="button" onclick={() => credentials.click()}>{t('Change file')}</button>{/if}
         </div>
       {:else if step === 'upload'}
-        <small>Closing stops the upload. Check My Drive before retrying.</small>
+        <small>{t('Closing stops the upload. Check My Drive before retrying.')}</small>
       {:else if step === 'retry'}
-        <div class="row"><button type="button" onclick={() => check()}>Check connection</button></div>
+        <div class="row"><button type="button" onclick={() => check()}>{t('Check connection')}</button></div>
       {:else if step !== 'busy'}
-        <label class="field">New spreadsheet name<input bind:value={title} maxlength="120" required dir="auto"/></label>
+        <label class="field">{t('New spreadsheet name')}<input bind:value={title} maxlength="120" required dir="auto"/></label>
         {#if step === 'failed'}
-          <div class="row"><button type="button" onclick={refresh}>Retry preview</button>{@render revoke()}</div>
+          <div class="row"><button type="button" onclick={refresh}>{t('Retry preview')}</button>{@render revoke()}</div>
         {:else}
           {#if preview.tabs}
             <div><strong>{preview.target}</strong><p class="muted">{formatDate(preview.auditedAt)}{#if Number.isInteger(preview.pages)} · {preview.pages.toLocaleString()}{preview.pages === 1 ? ' page checked' : ' pages checked'}{/if}</p></div>
             <dl class="sheets-tabs">{#each preview.tabs as tab}<dt>{tab.name}</dt><dd>{rows(tab.rows)}</dd>{/each}</dl>
-            <p>The full report includes page URLs, findings and any custom extraction results. Check for private data before sending.</p>
+            <p>{t('The full report includes page URLs, findings and any custom extraction results. Check for private data before sending.')}</p>
           {:else}
-            <strong>{rows(preview.rows)} · {preview.columns.length} columns</strong>
+            <strong>{rows(preview.rows)} · {preview.columns.length} {t('columns')}</strong>
             {#if hasPaths}
-              <label><input type="checkbox" autocomplete="off" checked={paths} onchange={event => { paths = event.currentTarget.checked; refresh(); }}/> Include hosts and paths in Google Sheets</label>
+              <label><input type="checkbox" autocomplete="off" checked={paths} onchange={event => { paths = event.currentTarget.checked; refresh(); }}/> {t('Include hosts and paths in Google Sheets')}</label>
             {/if}
             <p class="muted">{preview.includePaths
               ? 'Google will receive page addresses without query strings. Check for sensitive paths before sharing.'
               : 'Page addresses stay private. URL IDs can be matched across exports.'}</p>
-            {#if preview.includePaths && preview.sample.length}<p>First address · <strong>{preview.sample[0][0]}</strong></p>{/if}
-            <details><summary>Preview all columns · first {rows(preview.sample.length)}</summary>
+            {#if preview.includePaths && preview.sample.length}<p>{t('First address ·')} <strong>{preview.sample[0][0]}</strong></p>{/if}
+            <details><summary>{preview.sample.length === 1 ? t('Preview all columns · first row') : t('Preview all columns · first {count} rows', { count: preview.sample.length })}</summary>
               <dl>{#each preview.columns as name, i}<dt>{name}</dt><dd>{preview.sample.map(row => row[i] || '—').join(' · ')}</dd>{/each}</dl>
             </details>
-            <details><summary>Preview summary and settings</summary>
+            <details><summary>{t('Preview summary and settings')}</summary>
               <dl>{#each [...preview.summary, ...preview.settings] as [name, value]}<dt>{name}</dt><dd>{String(value)}</dd>{/each}</dl>
             </details>
           {/if}
-          <p class="muted">Only Create spreadsheet sends these rows to Google Drive.</p>
+          <p class="muted">{t('Only Create spreadsheet sends these rows to Google Drive.')}</p>
           <div class="row sheets-actions">
             {#if step === 'preview' && title.trim() === preview.title}
-              <button type="button" class="primary" onclick={upload}>Create spreadsheet</button>
+              <button type="button" class="primary" onclick={upload}>{t('Create spreadsheet')}</button>
             {:else}
-              <button type="button" onclick={refresh}>Refresh preview</button>
+              <button type="button" onclick={refresh}>{t('Refresh preview')}</button>
             {/if}
             {@render revoke()}
           </div>

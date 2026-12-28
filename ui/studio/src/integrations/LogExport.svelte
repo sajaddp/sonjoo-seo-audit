@@ -60,16 +60,16 @@
   <div class="stack">
     <div class="row">
       <div class="row log-export" inert={!!controller}>
-        <strong>Export all {rows}</strong>
+        <strong>{t('Export all')} {rows}</strong>
         <button type="button" class="primary" onclick={sheets}>Google Sheets</button>
         <button type="button" onclick={() => download('csv')}>{t('Download CSV')}</button>
         <button type="button" onclick={() => download('xlsx')}>{t('Download Excel')}</button>
       </div>
-      {#if controller}<button type="button" onclick={() => controller.abort()}>Cancel export</button>{/if}
+      {#if controller}<button type="button" onclick={() => controller.abort()}>{t('Cancel export')}</button>{/if}
       <span role="status">{feedback}</span>
     </div>
     {#if hasPaths}
-      <label><input type="checkbox" autocomplete="off" bind:checked={excelPaths}/> Include hosts and paths in this Excel download (no query strings)</label>
+      <label><input type="checkbox" autocomplete="off" bind:checked={excelPaths}/> {t('Include hosts and paths in this Excel download (no query strings)')}</label>
     {/if}
   </div>
 {/if}

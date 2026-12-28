@@ -1,4 +1,5 @@
 <script>
+  import { t } from '../../../workbench/locale.js';
   import { counts, groups } from '../../../workbench/logs.js';
   import DataTable from './DataTable.svelte';
 
@@ -28,8 +29,8 @@
 {#snippet metric(m)}
   <td>
     {#if m.samples}
-      {m.average.toLocaleString()}<br/><small>{m.min.toLocaleString()} – {m.max.toLocaleString()} · {m.samples} samples</small>
-    {:else}Unavailable{/if}
+      {m.average.toLocaleString()}<br/><small>{m.min.toLocaleString()} – {m.max.toLocaleString()} · {m.samples} {t('samples')}</small>
+    {:else}{t('Unavailable')}{/if}
   </td>
   <td>{m.samples ? m.atOrAbove : '—'}</td>
 {/snippet}
@@ -40,15 +41,15 @@
       <tr>
         <td>
           {#if individual}
-            <strong>File {row.source} · line {row.line} · {row.bot}</strong>
+            <strong>{t('File')} {row.source} {t('· line')} {row.line} · {row.bot}</strong>
             <div><bdi>{row.url}</bdi></div>
             {#if row.detail}<bdi>{row.detail}</bdi>{/if}
-            <div>{row.first}{#if row.offset} · Source offset {row.offset}{/if}</div>
-            {#if row.device}<div>Device · {row.device}</div>{/if}
-            <div>Variant · {row.variant ?? 'Unknown'}</div>
-            {#if row.upstreamStatus}<div>Upstream HTTP {row.upstreamStatus}</div>{/if}
-            {#if row.destination}<div>Location · {row.destinationDetail ?? row.destination}</div>{/if}
-            <button type="button" onclick={() => observe(row)}>Use URL</button>
+            <div>{row.first}{#if row.offset} {t('· Source offset')} {row.offset}{/if}</div>
+            {#if row.device}<div>{t('Device ·')} {row.device}</div>{/if}
+            <div>{t('Variant ·')} {row.variant ?? 'Unknown'}</div>
+            {#if row.upstreamStatus}<div>{t('Upstream HTTP')} {row.upstreamStatus}</div>{/if}
+            {#if row.destination}<div>{t('Location ·')} {row.destinationDetail ?? row.destination}</div>{/if}
+            <button type="button" onclick={() => observe(row)}>{t('Use URL')}</button>
           {:else}
             {#if ['bot', 'ip'].includes(data.group)}
               <button type="button" onclick={event => explore(event.currentTarget, undefined, undefined, row)}>{row.key}</button>
@@ -56,12 +57,12 @@
               <bdi class="log-key">{row.key}</bdi>
             {/if}
             {#if row.detail}<div><bdi>{row.detail}</bdi></div>{/if}
-            {#if row.inconsistent}<strong class="pill warning">Mixed HTTP statuses</strong>{/if}
+            {#if row.inconsistent}<strong class="pill warning">{t('Mixed HTTP statuses')}</strong>{/if}
             <div class="row">
-              <button type="button" onclick={event => explore(event.currentTarget, row.key)}>Requests</button>
+              <button type="button" onclick={event => explore(event.currentTarget, row.key)}>{t('Requests')}</button>
               {#if !overview && (variant || data.group === 'url')}
                 {const path = $derived(row.key.split(':')[0])}
-                <label><input type="checkbox" checked={paths.has(path)} data-path={path} onchange={event => choose(event.currentTarget, path)}/> Compare path</label>
+                <label><input type="checkbox" checked={paths.has(path)} data-path={path} onchange={event => choose(event.currentTarget, path)}/> {t('Compare path')}</label>
               {/if}
             </div>
           {/if}
@@ -72,9 +73,9 @@
         </td>
         {#if variant}
           <td>
-            Latest HTTP {row.latestStatus ?? 'unknown'}
+            {t('Latest HTTP')} {row.latestStatus ?? 'unknown'}
             {#if row.localLatestStatusAt}<div>{row.localLatestStatusAt.replace('T', ' ')}</div>{/if}
-            <small>{row.daysSinceLastCrawl} days before {row.referenceDate}</small>
+            <small>{row.daysSinceLastCrawl} {t('days before')} {row.referenceDate}</small>
           </td>
         {/if}
         {#if view === 'frequency'}
@@ -94,11 +95,11 @@
         {/if}
         <td class="log-times">{row.localFirst?.replace('T', ' ')}<br/>{row.localLast?.replace('T', ' ')}</td>
         {#if !individual}
-          <td>{#if row.totalBytes == null}Unavailable{:else}{row.totalBytes.toLocaleString()}<br/><small>{row.bytes.samples} samples</small>{/if}</td>
+          <td>{#if row.totalBytes == null}{t('Unavailable')}{:else}{row.totalBytes.toLocaleString()}<br/><small>{row.bytes.samples} {t('samples')}</small>{/if}</td>
         {/if}
       </tr>
     {/each}
   </DataTable>
 {:else}
-  <p>No matching requests. Try another date range or clear filters.</p>
+  <p>{t('No matching requests. Try another date range or clear filters.')}</p>
 {/if}

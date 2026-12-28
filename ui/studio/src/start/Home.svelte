@@ -242,7 +242,7 @@
             <td>
               {#if Number.isFinite(scoreDelta) && !scoringModelChanged}
                 <a href={href + '#audit-comparison'} title={t('Compare scopes and settings before interpreting score changes')}>
-                  {scoreDelta > 0 ? '+' : ''}{scoreDelta}{t(' pts')}
+                  {isolateLtr((scoreDelta > 0 ? '+' : '') + scoreDelta)}{t(' pts')}
                 </a>
               {:else}<span class="muted">{scoringModelChanged ? t('Model changed') : '—'}</span>{/if}
             </td>

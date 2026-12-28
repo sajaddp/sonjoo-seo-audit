@@ -1,4 +1,5 @@
 <script>
+  import { t } from '../../../workbench/locale.js';
   import { tick } from 'svelte';
   import { chartNames } from '../../../workbench/logs.js';
 
@@ -21,13 +22,13 @@
 
 {#if customize}
   <div class="row log-trends">
-    <label class="field"><span class="label">Time buckets</span>
+    <label class="field"><span class="label">{t('Time buckets')}</span>
       <select value={interval} onchange={event => changeInterval(event.currentTarget.value)}>
-        <option value="day">Daily</option><option value="hour">Hourly</option>
+        <option value="day">{t('Daily')}</option><option value="hour">{t('Hourly')}</option>
       </select>
     </label>
     <details bind:this={controls}>
-      <summary>Customize charts</summary>
+      <summary>{t('Customize charts')}</summary>
       <div class="stack">
         {#each new Set([...order, ...Object.keys(chartNames)]) as key (key)}
           {const index = $derived(order.indexOf(key))}
@@ -35,14 +36,14 @@
             <label><input type="checkbox" checked={index >= 0} data-chart={key}
               onchange={event => move(key, index, event.currentTarget.checked)}/> {chartNames[key]}</label>
             {#if index > 0}
-              <button type="button" aria-label={'Move ' + chartNames[key] + ' up'} onclick={() => move(key, index, true)}>Move up</button>
+              <button type="button" aria-label={'Move ' + chartNames[key] + ' up'} onclick={() => move(key, index, true)}>{t('Move up')}</button>
             {/if}
           </div>
         {/each}
       </div>
       <div class="row">
-        <button type="button" onclick={() => save(order)}>Save charts</button>
-        <button type="button" onclick={() => save(null)}>Reset charts</button>
+        <button type="button" onclick={() => save(order)}>{t('Save charts')}</button>
+        <button type="button" onclick={() => save(null)}>{t('Reset charts')}</button>
       </div>
     </details>
   </div>
@@ -50,10 +51,10 @@
 {#if series?.notice}
   <p role="status">{series.notice}</p>
 {:else if series && !series.buckets.length}
-  <p>No matching requests for these filters.</p>
+  <p>{t('No matching requests for these filters.')}</p>
 {:else if series}
   <div class="stack">
-    <small>All filtered requests by {series.interval}. Gaps mean no matching records. Select a time to inspect requests.</small>
+    <small>{t('All filtered requests by')} {series.interval}{t('. Gaps mean no matching records. Select a time to inspect requests.')}</small>
     {#each charts ?? ['requests'] as key}
       {const max = $derived(Math.max(1, ...series.buckets.map(b => value(key, b))))}
       <figure class="log-chart">

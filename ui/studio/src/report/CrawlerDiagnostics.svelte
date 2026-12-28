@@ -64,14 +64,14 @@
           </div>
         {/each}
         {#each robots.notes ?? [] as note}
-          <div><dt>Line {note.line} · {note.directive}</dt><dd>{note.interpretation} {note.recommendation}</dd></div>
+          <div><dt>{t('Line')} {note.line} · {note.directive}</dt><dd>{note.interpretation} {note.recommendation}</dd></div>
         {/each}
       </dl>
     {/if}
     {#if comparison}
       <h3>{t('Simulated crawler responses')}</h3>
       <p>{t('These requests change the User-Agent header. They describe responses from this audit and do not verify how a real crawler fetched or indexed a page.')}</p>
-      {#if comparison.skippedReason}<p>Some or all probes were skipped · {formatState(comparison.skippedReason)}</p>{/if}
+      {#if comparison.skippedReason}<p>{t('Some or all probes were skipped ·')} {formatState(comparison.skippedReason)}</p>{/if}
       {#each comparison.pages ?? [] as sample}
         <h4>{sample.url}</h4>
         {#if sample.state !== 'complete'}<p>{formatState(sample.state)}</p>{/if}

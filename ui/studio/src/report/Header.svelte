@@ -117,17 +117,17 @@
       <summary class="button" bind:this={toggle}><Icon name="download" size={16}/>{t('Export report')}</summary>
       <ul class="report-download-menu"><Exports {base} pdf={context.pdfAvailable} {sheets} {brand}/></ul>
     </details>
-    {#if failed}<p class="report-feedback" role="alert">Could not save this report. Retry or export a copy before opening another audit.</p>{/if}
+    {#if failed}<p class="report-feedback" role="alert">{t('Could not save this report. Retry or export a copy before opening another audit.')}</p>{/if}
   </div>
 </header>
 <div class="report-record">
   <span class="report-chip" data-tone={saveFailed?'warn':'record'}>{label}</span>
-  {#if (result.run?.networkProfile ?? audit?.run?.networkProfile)?.authenticated}<strong>Private · signed-in observations</strong>{/if}
+  {#if (result.run?.networkProfile ?? audit?.run?.networkProfile)?.authenticated}<strong>{t('Private · signed-in observations')}</strong>{/if}
   {#if scope}<span>{scope}</span>{/if}
   <span>{scoringModelLabel(version)}</span>
-  {#if validation && Number.isFinite(result.overallScore)}<span>Score covers the selected checks.</span>{/if}
+  {#if validation && Number.isFinite(result.overallScore)}<span>{t('Score covers the selected checks.')}</span>{/if}
   {#if result.completionState === 'completed-with-gaps'}<span class="report-chip" data-tone="warn">{t('Completed with gaps')}</span>{/if}
-  {#if retained}<span>{saveFailed ? 'Retry saving or export a copy.' : 'Save to keep this report in your library.'}</span>{/if}
+  {#if retained}<span>{t(saveFailed ? 'Retry saving or export a copy.' : 'Save to keep this report in your library.')}</span>{/if}
   <bdi class="report-id">{id}</bdi>
 </div>
 {#if review}<CrawlReviewResults audit={review}/>{/if}

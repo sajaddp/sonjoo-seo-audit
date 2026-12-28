@@ -561,6 +561,11 @@ try {
     assert.equal(await horizontalSign('.health-current .button svg'), forward, code + ' report arrow');
     assert.equal(await horizontalSign('.path-separator svg'), forward, code + ' breadcrumb');
     assert.equal(await horizontalSign('[aria-controls="project-picker"] svg'), 1, code + ' dropdown');
+    await anotherTab.goto(base + report + '#fix-validation');
+    const fallback = catalog.messages['The {name} view requires {reason}. Summary opened instead.'][code]
+      .replace('{name}', catalog.messages.Validation[code])
+      .replace('{reason}', catalog.messages['a fix validation report'][code]);
+    assert((await anotherTab.locator('.report-snapshot-note').innerText()).includes(fallback), code);
     await anotherTab.goto(base + '/settings');
   }
   await anotherTab.setViewportSize({ width: 390, height: 844 });

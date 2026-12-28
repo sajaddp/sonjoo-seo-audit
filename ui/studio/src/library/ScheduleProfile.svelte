@@ -34,23 +34,23 @@
 <div class={original ? 'row' : undefined}>
   <label class="field lib-field"><span class="label">{t(original ? 'Crawl profile' : 'Crawl profile for scheduled runs')}</span>
     <select aria-label={t('Schedule crawl profile')} disabled={busy || disabled} bind:value>
-      <option value="default" disabled={unavailable}>Follow site default</option>
-      <option value="frozen">Keep saved audit settings</option>
+      <option value="default" disabled={unavailable}>{t('Follow site default')}</option>
+      <option value="frozen">{t('Keep saved audit settings')}</option>
       {#each choices as item}<option value={String(item.id)}>{profileLabel(item)}</option>{/each}
       {#if original && !['default','frozen'].includes(original) && !choices.some(item => String(item.id) === original)}
-        <option value={original}>Unavailable saved profile</option>
+        <option value={original}>{t('Unavailable saved profile')}</option>
       {/if}
     </select>
   </label>
   {@render children?.()}
 </div>
 <p class={['muted', original ? 'lib-meta' : 'lib-form-notice']} role="status">
-  {#if busy}Loading linked crawl profiles…
+  {#if busy}{t('Loading linked crawl profiles…')}
   {:else if error}
-    Named profiles could not be loaded. {error}
-    <button type="button" class="button lib-small-button" onclick={load}>Retry profiles</button>
+    {t('Named profiles could not be loaded.')} {error}
+    <button type="button" class="button lib-small-button" onclick={load}>{t('Retry profiles')}</button>
   {:else if url}
-    {#if unavailable}The current site default has a non-linked scope. Use saved audit settings or choose a linked crawl profile.
-    {:else}With no site default, the schedule uses saved audit settings. If a followed default changes to a non-linked scope, the scheduled run is recorded as failed.{/if}
+    {#if unavailable}{t('The current site default has a non-linked scope. Use saved audit settings or choose a linked crawl profile.')}
+    {:else}{t('With no site default, the schedule uses saved audit settings. If a followed default changes to a non-linked scope, the scheduled run is recorded as failed.')}{/if}
   {/if}
 </p>

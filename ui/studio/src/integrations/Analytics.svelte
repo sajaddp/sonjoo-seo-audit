@@ -146,29 +146,29 @@
 <summary><span>Google Analytics 4</span><Icon name="chevronDown" size={15}/></summary>
 <div class="investigation-disclosure-body stack">
   <form class="stack" bind:this={form} onsubmit={run} oninput={event => { if (event.target.name !== 'budget') partial = null; }}>
-    <p>Enable Google Analytics Data API. Google receives your property ID and date range. Review high-traffic pages first. Scores stay unchanged.</p>
-    <label class="field">Desktop OAuth client<input type="file" accept=".json" bind:this={file} onchange={connect} disabled={busy}/></label>
+    <p>{t('Enable Google Analytics Data API. Google receives your property ID and date range. Review high-traffic pages first. Scores stay unchanged.')}</p>
+    <label class="field">{t('Desktop OAuth client')}<input type="file" accept=".json" bind:this={file} onchange={connect} disabled={busy}/></label>
     <div class="row">
-      <button type="button" disabled={busy} onclick={() => check()}>Check access</button>
-      <button type="button" disabled={busy} onclick={() => check(true)}>Disconnect</button>
+      <button type="button" disabled={busy} onclick={() => check()}>{t('Check access')}</button>
+      <button type="button" disabled={busy} onclick={() => check(true)}>{t('Disconnect')}</button>
     </div>
     <div class="row">
-      <label class="field">GA4 property ID<input inputmode="numeric" pattern="[0-9]+" required bind:value={property} disabled={busy}/></label>
-      <label class="field">From<input type="date" required bind:value={start} disabled={busy}/></label>
-      <label class="field">Through<input type="date" required bind:value={end} disabled={busy}/></label>
+      <label class="field">{t('GA4 property ID')}<input inputmode="numeric" pattern="[0-9]+" required bind:value={property} disabled={busy}/></label>
+      <label class="field">{t('From')}<input type="date" required bind:value={start} disabled={busy}/></label>
+      <label class="field">{t('Through')}<input type="date" required bind:value={end} disabled={busy}/></label>
       <label class="field">{t('Request limit per run')}<input type="number" min="1" max="20" name="budget" required bind:value={budget} disabled={busy}/></label>
     </div>
     <p role="status">
-      {#if authorization}<a href={authorization} target="_blank" rel="noreferrer">Authorize Google Analytics</a> then return and check access.
+      {#if authorization}<a href={authorization} target="_blank" rel="noreferrer">{t('Authorize Google Analytics')}</a> {t('then return and check access.')}
       {:else}{status}{/if}
     </p>
     <div class="row">
-      <button class="primary" type="submit" disabled={busy}>{partial && !busy ? 'Resume GA4' : 'Read organic landing pages'}</button>
+      <button class="primary" type="submit" disabled={busy}>{t(partial && !busy ? 'Resume GA4' : 'Read organic landing pages')}</button>
       {#if busy}
         <button type="button" disabled={stopped} onclick={() => { stopped = true; status = t('Stopping after the current request…'); }}>{t('Cancel')}</button>
       {/if}
-      <button type="button" disabled={busy} onclick={() => saved('read')}>Read saved snapshot</button>
-      <button type="button" disabled={busy} onclick={() => saved('forget')}>Forget snapshot</button>
+      <button type="button" disabled={busy} onclick={() => saved('read')}>{t('Read saved snapshot')}</button>
+      <button type="button" disabled={busy} onclick={() => saved('forget')}>{t('Forget snapshot')}</button>
     </div>
     {#if result}
       <div class="stack">
@@ -186,10 +186,10 @@
               </tr>
             {/each}
           </DataTable>
-          {#if offset > 0}<button type="button" onclick={() => navigate(-50)}>Previous results</button>{/if}
-          {#if offset + 50 < result.matches.length}<button type="button" onclick={() => navigate(50)}>More results</button>{/if}
+          {#if offset > 0}<button type="button" onclick={() => navigate(-50)}>{t('Previous results')}</button>{/if}
+          {#if offset + 50 < result.matches.length}<button type="button" onclick={() => navigate(50)}>{t('More results')}</button>{/if}
         </div>
-        <button type="button" onclick={() => saved('save')}>Save snapshot in this browser</button>
+        <button type="button" onclick={() => saved('save')}>{t('Save snapshot in this browser')}</button>
       </div>
     {/if}
   </form>

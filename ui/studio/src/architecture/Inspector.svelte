@@ -26,7 +26,7 @@
       const kinds = [
         edge.followed ? quantity(edge.followed) + ' followed' : '',
         edge.nofollow ? quantity(edge.nofollow) + ' nofollow' : '',
-        Number.isInteger(edge.brokenLinkStatus) ? 'Recorded link check HTTP ' + edge.brokenLinkStatus : '',
+        Number.isInteger(edge.brokenLinkStatus) ? t('Recorded link check HTTP ') + edge.brokenLinkStatus : '',
       ].filter(Boolean).join(' · ');
       return { neighbor, kinds };
     });
@@ -40,11 +40,11 @@
 <section class="panel architecture-inspector" aria-label={t('URL and links')}>
   <h3 tabindex="-1" bind:this={heading}>{t('URL and links')}</h3>
   {#if !node}
-    <p>Select a URL to see its recorded relationships.</p>
+    <p>{t('Select a URL to see its recorded relationships.')}</p>
   {:else}
     {const { facts, notes } = $derived(describeNode(data, node, observedDistances))}
     <p class="architecture-inspector-url" dir="ltr" title={address(node)}>{address(node)}</p>
-    {#if node.queryRedacted}<p class="muted">Query withheld</p>{/if}
+    {#if node.queryRedacted}<p class="muted">{t('Query withheld')}</p>{/if}
     {#if node.title}<p class="architecture-inspector-title" dir="auto">{node.title}</p>{/if}
     <div class="architecture-actions">
       <a href={urlDetailHref(node.url, hash)}>{t('Open URL details')}</a>

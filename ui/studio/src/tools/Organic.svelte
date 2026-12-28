@@ -117,11 +117,11 @@
   <p role="status">{status}</p>
   {#if topics}
     <div class="stack">
-      <p>Mean competitor TF-IDF minus your page, using words and two-word phrases found on at least two sites. Review relevance before editing.</p>
+      <p>{t('Mean competitor TF-IDF minus your page, using words and two-word phrases found on at least two sites. Review relevance before editing.')}</p>
       {#each topics as topic}
         <details>
-          <summary>{topic.term} · {topic.support} sources · {topic.missing ? 'Absent' : 'Lower weight'} · +{topic.delta.toPrecision(3)}</summary>
-          <p>Would a reader searching for “{search.query}” need more about “{topic.term}”?</p>
+          <summary>{topic.term} · {t('{count} sources', { count: topic.support })} · {t(topic.missing ? 'Absent' : 'Lower weight')} · +{topic.delta.toPrecision(3)}</summary>
+          <p>{t('Would a reader searching for “{query}” need more about “{term}”?', { query: search.query, term: topic.term })}</p>
           {#each topic.sources as r}<p>#{r.position} <bdi>{r.url}</bdi><br/><bdi>{r.excerpt}</bdi></p>{/each}
         </details>
       {/each}

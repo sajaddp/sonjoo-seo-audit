@@ -1,4 +1,5 @@
 <script>
+  import { t } from '../../../workbench/locale.js';
   import { post } from '../../../workbench/enrichment.js';
 
   let { audit } = $props();
@@ -26,15 +27,15 @@
   }
 </script>
 
-<summary>Looker Studio · scheduled delivery</summary>
-<p>After each scheduled crawl, append one row to your Google Sheets tab named Sonjoo. Connect that tab to Looker Studio. Configure the Sheets refresh token on this machine first.</p>
-<p>Always sent · audit ID, UTC date, scope, measured pages, attempted pages, completion state and scoring version. Additional columns · score, failures, warnings.</p>
-<label class="field">Destination spreadsheet ID<input autocomplete="off" disabled={busy} bind:value={sheet}/></label>
-<label><input type="checkbox" disabled={busy} bind:checked={score}/> Include comparable score</label>
-<label><input type="checkbox" disabled={busy} bind:checked={issues}/> Include issue counts</label>
+<summary>{t('Looker Studio · scheduled delivery')}</summary>
+<p>{t('After each scheduled crawl, append one row to your Google Sheets tab named Sonjoo. Connect that tab to Looker Studio. Configure the Sheets refresh token on this machine first.')}</p>
+<p>{t('Always sent · audit ID, UTC date, scope, measured pages, attempted pages, completion state and scoring version. Additional columns · score, failures, warnings.')}</p>
+<label class="field">{t('Destination spreadsheet ID')}<input autocomplete="off" disabled={busy} bind:value={sheet}/></label>
+<label><input type="checkbox" disabled={busy} bind:checked={score}/> {t('Include comparable score')}</label>
+<label><input type="checkbox" disabled={busy} bind:checked={issues}/> {t('Include issue counts')}</label>
 <div class="row">
-  <button type="button" disabled={busy} onclick={() => update({})}>Check delivery</button>
-  <button type="button" disabled={busy} onclick={authorize}>Authorize scheduled uploads</button>
-  <button type="button" disabled={busy} onclick={() => update({ disable: true })}>Stop uploads</button>
+  <button type="button" disabled={busy} onclick={() => update({})}>{t('Check delivery')}</button>
+  <button type="button" disabled={busy} onclick={authorize}>{t('Authorize scheduled uploads')}</button>
+  <button type="button" disabled={busy} onclick={() => update({ disable: true })}>{t('Stop uploads')}</button>
 </div>
 <p role="status">{message}</p>

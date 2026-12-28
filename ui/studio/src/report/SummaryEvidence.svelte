@@ -36,7 +36,7 @@
 </script>
 
 {#snippet policy(name, text, group)}
-  <section><h4>{name} · group {group ?? 'unknown'}</h4><pre>{text ?? t('Unavailable')}</pre></section>
+  <section><h4>{name} {t('· group')} {group ?? t('Unknown')}</h4><pre>{text ?? t('Unavailable')}</pre></section>
 {/snippet}
 
 {#snippet observation(title, value)}
@@ -61,7 +61,7 @@
 {#if simulation}
   <details class="report-disclosure">
     <summary>{t('Local robots.txt simulation')}</summary>
-    <p>{simulation.discovered} discovered URLs · {simulation.newlyAllowed ?? 'unknown'} newly allowed · {simulation.newlyBlocked ?? 'unknown'} newly blocked</p>
+    <p>{simulation.discovered} {t('discovered URLs ·')} {simulation.newlyAllowed ?? t('Unknown')} {t('newly allowed ·')} {simulation.newlyBlocked ?? t('Unknown')} {t('newly blocked')}</p>
     {@render policy(t(simulation.originalTruncated ? 'Original (truncated)' : 'Original'), simulation.original, simulation.originalMatchedGroup)}
     {@render policy(t('Simulated'), simulation.simulated, simulation.simulatedMatchedGroup)}
     <ul>
@@ -89,7 +89,7 @@
 {#if amp?.samples?.length}
   <details class="report-disclosure">
     <summary>{t('Official AMP validation')}</summary>
-    <p>Showing {amp.samples.length} of {amp.total} observations. These diagnostics do not affect scoring.</p>
+    <p>{t('Showing {shown} of {total} observations. These diagnostics do not affect scoring.', { shown: amp.samples.length, total: amp.total })}</p>
     {#each amp.samples as item}
       <details class="report-disclosure">
         <summary>{item.status} · {item.url}</summary>
@@ -98,7 +98,7 @@
           [t('Specification revision'), item.specFileRevision], [t('Total diagnostics'), item.totalDiagnostics],
         ]}/>
         {#each item.diagnostics ?? [] as diagnostic}
-          <p>{diagnostic.severity} · {diagnostic.code} · Line {diagnostic.line}, column {diagnostic.column} · {diagnostic.message}</p>
+          <p>{diagnostic.severity} · {diagnostic.code} · {t('Line {line}, column {column}', { line: diagnostic.line, column: diagnostic.column })} · {diagnostic.message}</p>
         {/each}
       </details>
     {/each}
@@ -118,9 +118,9 @@
   <details class="report-disclosure">
     <summary>{t('Links excluded by selector')}</summary>
     <div>
-      <p>{skipped.occurrences} matching links. These exclusions do not indicate broken links. Showing up to 25 examples.</p>
+      <p>{t('{count} matching links. These exclusions do not indicate broken links. Showing up to 25 examples.', { count: skipped.occurrences })}</p>
       {#if skipped.missingRenderedPages > 0}
-        <p>Partial count. Rendered HTML was unavailable for {skipped.missingRenderedPages} pages.</p>
+        <p>{t('Partial count. Rendered HTML was unavailable for {count} pages.', { count: skipped.missingRenderedPages })}</p>
       {/if}
       <SummaryFacts items={skipped.examples.map(item => [item.selector, item.source + ' · ' + item.from + ' → ' + item.target])}/>
     </div>

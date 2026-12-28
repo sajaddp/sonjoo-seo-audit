@@ -1,4 +1,5 @@
 <script>
+  import { t } from '../../../workbench/locale.js';
   import { post, selectionRows } from '../../../workbench/enrichment.js';
 
   let { endpoint, selection, importRows } = $props();
@@ -29,11 +30,11 @@
   }
 </script>
 
-<summary>Backlink metrics</summary>
-<p>Import a CSV from any provider below. Record the provider and scope as the source. Optional Majestic Fresh lookup sends up to 50 URLs and consumes API units.</p>
-<label class="field">Review public URLs for page-level metrics<textarea rows="4" placeholder="One public URL per line" bind:value={input} disabled={busy}></textarea></label>
+<summary>{t('Backlink metrics')}</summary>
+<p>{t('Import a CSV from any provider below. Record the provider and scope as the source. Optional Majestic Fresh lookup sends up to 50 URLs and consumes API units.')}</p>
+<label class="field">{t('Review public URLs for page-level metrics')}<textarea rows="4" placeholder={t('One public URL per line')} bind:value={input} disabled={busy}></textarea></label>
 <div class="row">
-  <button type="button" disabled={busy} onclick={load}>Load first 50 filtered URLs</button>
-  <button type="button" disabled={busy} onclick={query}>Send URLs to Majestic</button>
+  <button type="button" disabled={busy} onclick={load}>{t('Load first 50 filtered URLs')}</button>
+  <button type="button" disabled={busy} onclick={query}>{t('Send URLs to Majestic')}</button>
 </div>
 <p role="status">{message}</p>

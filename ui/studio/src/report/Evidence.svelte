@@ -14,7 +14,7 @@
     {#each rows as [label,value,kind]}
       <div>
         {#if kind==='advisory'}
-          <dt><span><code dir="ltr">{label}</code><small class="muted"> · Schema.org guidance</small></span></dt>
+          <dt><span><code dir="ltr">{label}</code><small class="muted"> {t('· Schema.org guidance')}</small></span></dt>
           <dd><div>{value[0]}<p>{value[1]}</p><p>{value[2]}</p>{@render address(value[3])}</div></dd>
         {:else}
           <dt>{label}</dt>
@@ -37,16 +37,16 @@
       <section>
         <h4>{t('Structured data')}</h4>
         <p>Schema.org {schema.schemaOrg} · Google Search Central {schema.googleSearchCentral}</p>
-        <p>JSON-LD scripts parsed {schema.syntax.jsonParsed}, errors {schema.syntax.jsonErrors}. HTML syntax unchecked. Actual search appearance is unknown.</p>
+        <p>{t('JSON-LD scripts parsed {parsed}, errors {errors}. HTML syntax unchecked. Actual search appearance is unknown.', { parsed: schema.syntax.jsonParsed, errors: schema.syntax.jsonErrors })}</p>
         {#each data.entities as entity}
           <details class="report-disclosure"><summary>{entity.title}</summary>{@render facts(entity.rows)}</details>
         {/each}
         {#if schema.unsupported.length}<p>{schema.unsupported.join(', ')}</p>{/if}
-        {#if schema.truncated}<p>Evidence limit reached. Some items were omitted.</p>{/if}
+        {#if schema.truncated}<p>{t('Evidence limit reached. Some items were omitted.')}</p>{/if}
       </section>
     {/if}
     {#if data.broken.length}
-      <section class="report-broken-targets"><h4>Broken link targets</h4>
+      <section class="report-broken-targets"><h4>{t('Broken link targets')}</h4>
         <ul>{#each data.broken as target}<li>{@render address(target.href)}<span class="muted">HTTP {target.statusCode}</span></li>{/each}</ul>
       </section>
     {/if}
@@ -55,12 +55,12 @@
       <ul>{#each data.sources as source}<li>{source.label?source.label+' · ':''}{@render address(source.url)}</li>{/each}</ul>
     {/if}
     {#if data.access.length}
-      <details class="report-disclosure"><summary>Crawler access by provider</summary>
+      <details class="report-disclosure"><summary>{t('Crawler access by provider')}</summary>
         <ul class="report-crawler-access">{#each data.access as [name,value]}<li><strong>{name}</strong><span>{value}</span></li>{/each}</ul>
       </details>
     {/if}
     {#if data.references.length}
-      <details class="report-disclosure"><summary>/llms.txt references</summary>
+      <details class="report-disclosure"><summary>{t('/llms.txt references')}</summary>
         <ul>{#each data.references as ref}<li>{ref}</li>{/each}</ul>
       </details>
     {/if}

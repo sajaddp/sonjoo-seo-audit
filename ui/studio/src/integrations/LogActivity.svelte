@@ -160,52 +160,52 @@
     {@render dropdown('Group by', 'group', groups)}
     {@render dropdown('Sort by', 'sort', sorts)}
     {@render dropdown('Search field', 'field', searchFields)}
-    <label class="field"><span class="label">Search all requests</span><input name="search" type="search" maxlength="256" placeholder="Search requests"/></label>
+    <label class="field"><span class="label">{t('Search all requests')}</span><input name="search" type="search" maxlength="256" placeholder={t('Search requests')}/></label>
     <details class="log-filters" bind:this={filters}>
-      <summary>Filters and privacy</summary>
+      <summary>{t('Filters and privacy')}</summary>
       <div class="stack">
         <div class="log-options">
-          <label class="field"><span class="label" data-zone-label="From (UTC)">From ({zone})</span><input type="datetime-local" name="from" step="1"/></label>
-          <label class="field"><span class="label" data-zone-label="Until (UTC, exclusive)">Until ({zone}, exclusive)</span><input type="datetime-local" name="until" step="1"/></label>
-          <label class="field"><span class="label">Crawler name</span><input name="bot" placeholder="Googlebot, @search" maxlength="1024"/></label>
-          <label class="field"><span class="label">IP identifier</span><input name="client" placeholder="All addresses" maxlength="64"/></label>
+          <label class="field"><span class="label" data-zone-label="From (UTC)">{t('From (')}{zone})</span><input type="datetime-local" name="from" step="1"/></label>
+          <label class="field"><span class="label" data-zone-label="Until (UTC, exclusive)">{t('Until (')}{zone}{t(', exclusive)')}</span><input type="datetime-local" name="until" step="1"/></label>
+          <label class="field"><span class="label">{t('Crawler name')}</span><input name="bot" placeholder="Googlebot, @search" maxlength="1024"/></label>
+          <label class="field"><span class="label">{t('IP identifier')}</span><input name="client" placeholder={t('All addresses')} maxlength="64"/></label>
           {@render dropdown('Current range check', 'identity', {'': 'All results', verified: 'verified', contradicted: 'contradicted', unverified: 'unverified', unknown: 'unknown'})}
-          <label class="field"><span class="label">{t('HTTP status')}</span><input name="status" type="number" min="100" max="599" placeholder="All codes"/></label>
+          <label class="field"><span class="label">{t('HTTP status')}</span><input name="status" type="number" min="100" max="599" placeholder={t('All codes')}/></label>
           {@render dropdown('Outcome', 'outcome', outcomes)}
-          <label class="field"><span class="label">Source number</span><input name="source" type="number" min="1" placeholder="All files"/></label>
+          <label class="field"><span class="label">{t('Source number')}</span><input name="source" type="number" min="1" placeholder={t('All files')}/></label>
         </div>
         <details bind:this={comparison}>
-          <summary>Compare a recorded URL with a separate observation</summary>
-          <p class="muted">Use a URL key and optional variant from a request. Enter the independently recorded time and status.</p>
+          <summary>{t('Compare a recorded URL with a separate observation')}</summary>
+          <p class="muted">{t('Use a URL key and optional variant from a request. Enter the independently recorded time and status.')}</p>
           <div class="log-options">
-            <label class="field"><span class="label">URL key</span><input name="url" placeholder="url-…" maxlength="64"/></label>
-            <label class="field"><span class="label">Variant key</span><input name="variant" placeholder="All variants" maxlength="24"/></label>
+            <label class="field"><span class="label">{t('URL key')}</span><input name="url" placeholder="url-…" maxlength="64"/></label>
+            <label class="field"><span class="label">{t('Variant key')}</span><input name="variant" placeholder={t('All variants')} maxlength="24"/></label>
             {@render dropdown('Observation source', 'observation', {'': t('No comparison'), browser: 'Browser', audit: 'Website Audit'})}
-            <label class="field"><span class="label">Observed at (UTC)</span><input name="observedAt" type="datetime-local" step="1"/></label>
-            <label class="field"><span class="label">Observed status</span><input name="observedStatus" type="number" min="100" max="599"/></label>
+            <label class="field"><span class="label">{t('Observed at (UTC)')}</span><input name="observedAt" type="datetime-local" step="1"/></label>
+            <label class="field"><span class="label">{t('Observed status')}</span><input name="observedStatus" type="number" min="100" max="599"/></label>
           </div>
-          <label><input name="noindex" type="checkbox"/> Website Audit recorded noindex</label>
+          <label><input name="noindex" type="checkbox"/> {t('Website Audit recorded noindex')}</label>
         </details>
-        <p class="muted">Combine names with @search, @training or @retrieval using commas.</p>
-        <label><input type="checkbox" name="botsOnly"/> Recognized crawlers only</label>
-        <label><input type="checkbox" name="verify"/> Allow downloading official IP lists, configured feeds and DNS checks of public crawler IPs</label>
-        <label><input type="checkbox" name="reveal"/> Show private IP addresses, request paths, destinations and filenames on this device</label>
+        <p class="muted">{t('Combine names with @search, @training or @retrieval using commas.')}</p>
+        <label><input type="checkbox" name="botsOnly"/> {t('Recognized crawlers only')}</label>
+        <label><input type="checkbox" name="verify"/> {t('Allow downloading official IP lists, configured feeds and DNS checks of public crawler IPs')}</label>
+        <label><input type="checkbox" name="reveal"/> {t('Show private IP addresses, request paths, destinations and filenames on this device')}</label>
       </div>
     </details>
     <div class="row">
-      <button type="submit" class="button primary" disabled={!!reading}>View activity</button>
-      <button type="button" onclick={resetFilters}>Clear filters</button>
+      <button type="submit" class="button primary" disabled={!!reading}>{t('View activity')}</button>
+      <button type="button" onclick={resetFilters}>{t('Clear filters')}</button>
     </div>
   </div>
   {#if paths.size}
     <div class="row">
-      <span>{paths.size} of 6 paths selected</span>
-      <button type="button" onclick={() => { paths.clear(); load(); }}>Clear selection</button>
-      {#if !overview}<button type="button" onclick={compare}>Compare in Overview</button>
+      <span>{paths.size} {t('of 6 paths selected')}</span>
+      <button type="button" onclick={() => { paths.clear(); load(); }}>{t('Clear selection')}</button>
+      {#if !overview}<button type="button" onclick={compare}>{t('Compare in Overview')}</button>
       {:else}
-        <label class="field"><span class="label">Selection</span>
+        <label class="field"><span class="label">{t('Selection')}</span>
           <select value={mode} onchange={event => { mode = event.currentTarget.value; load(); }}>
-            <option value="separate">Separate paths</option><option value="combined">Combined totals</option>
+            <option value="separate">{t('Separate paths')}</option><option value="combined">{t('Combined totals')}</option>
           </select>
         </label>
       {/if}
@@ -222,7 +222,7 @@
       </LogSummary>
       <LogTable {data} view={options[2]} {paths} {overview} {explore} {observe}/>
       <LogPage {data} filename="crawler-activity.json" label="Next groups" next={after => load(after, query.requestsFor, back, bucket)}/>
-    {:else if reading}<p role="status">Reading activity…</p>
+    {:else if reading}<p role="status">{t('Reading activity…')}</p>
     {:else if error}<p role="alert">{error}</p>
     {:else if message}<p class="muted" role="status">{message}</p>{/if}
   </div>

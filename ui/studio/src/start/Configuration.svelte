@@ -1,11 +1,12 @@
 <script>
+  import { t } from '../../../workbench/locale.js';
   import { untrack } from 'svelte';
   import { getInfo } from '../../../workbench/core.js';
   import RuleSettings from './RuleSettings.svelte';
 
   // A new profile gets a new editor. Defaults can arrive after editing starts.
   let { config = {}, selected = [], ciDefaults, temporary = false } = $props();
-  const title = label => temporary ? label + ' for this audit' : label;
+  const title = label => temporary ? t('{label} for this audit', { label: t(label) }) : t(label);
   const filters = [
     ['include', 'Include URL patterns', 'For example, /products/**.'],
     ['exclude', 'Exclude URL patterns', 'For example, /account/**.'],
@@ -40,7 +41,7 @@
   }
 
   function reset() {
-    if (!ciDefaults || !confirm('Run all categories and rules, restore default priorities and classifications, and remove required rules and custom CI thresholds?')) return;
+    if (!ciDefaults || !confirm(t('Run all categories and rules, restore default priorities and classifications, and remove required rules and custom CI thresholds?'))) return;
     selection = [];
     lines.enable = '*';
     lines.disable = '';
@@ -77,21 +78,21 @@
 </script>
 
 {#snippet line(key, label, hint)}
-  <label class="field profile-field"><span class="label">{label}</span>
-    <textarea rows="2" spellcheck="false" bind:value={lines[key]}></textarea>
-    {#if hint}<small class="muted">{hint}</small>{/if}
+  <label class="field profile-field"><span class="label">{t(label)}</span>
+    <textarea dir="ltr" rows="2" spellcheck="false" bind:value={lines[key]}></textarea>
+    {#if hint}<small class="muted">{t(hint)}</small>{/if}
   </label>
 {/snippet}
 
 <details class="run-disclosure profile-disclosure">
   <summary><span>{title('URL filters')}</span></summary>
   <div class="run-disclosure-body profile-section">
-    <p class="muted">Enter one pattern or parameter name per line.</p>
+    <p class="muted">{t('Enter one pattern or parameter name per line.')}</p>
     <label class="run-toggle"><input type="checkbox" bind:checked={checks.check_slash_variants} />
-      <strong>Check alternate trailing slashes (up to 8 extra requests)</strong></label>
+      <strong>{t('Check alternate trailing slashes (up to 8 extra requests)')}</strong></label>
     {@render line('missing_route_prefixes','Missing-page probes · up to four paths','One prefix per line, such as /products/. Leave empty to disable extra requests. Linked crawls only.')}
     <label class="run-toggle"><input type="checkbox" bind:checked={checks.compare_crawler_responses} />
-      <strong>Compare simulated crawler responses</strong></label>
+      <strong>{t('Compare simulated crawler responses')}</strong></label>
     {@render line('comparison_agents','Crawler profiles','Leave blank for all or enter one per line. Googlebot, bingbot, OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, Applebot.')}
     <div class="profile-grid">{#each filters as field}{@render line(field[0], field[1], field[2])}{/each}</div>
   </div>
@@ -99,15 +100,15 @@
 <details class="run-disclosure profile-disclosure">
   <summary><span>{title('Rule selection')}</span></summary>
   <div class="run-disclosure-body profile-section">
-    <p class="muted">By default all rules and categories run. Use one pattern per line, with * as a wildcard. Excluding checks can remove security findings and change scoring coverage.</p>
+    <p class="muted">{t('By default all rules and categories run. Use one pattern per line, with * as a wildcard. Excluding checks can remove security findings and change scoring coverage.')}</p>
     <details class="profile-category-menu" ontoggle={loadCategories} data-loaded={categoriesList ? 'true' : undefined}>
-      <summary>Select categories</summary>
+      <summary>{t('Select categories')}</summary>
       <div class="profile-category-list">
-        {#if error}<p role="alert">{error}</p><p>Close and reopen the section to retry.</p>
-        {:else if loading}<p role="status">Loading categories…</p>
+        {#if error}<p role="alert">{error}</p><p>{t('Close and reopen the section to retry.')}</p>
+        {:else if loading}<p role="status">{t('Loading categories…')}</p>
         {:else}
           {#each categoriesList ?? [] as {id, name} (id)}
-            <label class="run-toggle"><input type="checkbox" value={id} bind:group={selection} /><strong>{name}</strong></label>
+            <label class="run-toggle"><input type="checkbox" value={id} bind:group={selection} /><strong>{t(name)}</strong></label>
           {/each}
         {/if}
       </div>
@@ -119,15 +120,15 @@
 <details class="run-disclosure profile-disclosure">
   <summary><span>{title('CI policy')}</span></summary>
   <div class="run-disclosure-body profile-section">
-    <p class="muted">Set required rules under Repair priorities and classification. Thresholds affect CI results only.</p>
+    <p class="muted">{t('Set required rules under Repair priorities and classification. Thresholds affect CI results only.')}</p>
     <div class="profile-grid">
       {#each thresholds as [key, label]}
-        <label class="field profile-field"><span class="label">{label}</span>
+        <label class="field profile-field"><span class="label">{t(label)}</span>
           <input type="number" min="0" max="100" step="any" required value={key in limits ? limits[key] : ciDefaults?.[key]}
             oninput={event => limits[key] = event.currentTarget.valueAsNumber} />
         </label>
       {/each}
     </div>
-    <button type="button" class="button" onclick={reset}>Restore rule and CI defaults</button>
+    <button type="button" class="button" onclick={reset}>{t('Restore rule and CI defaults')}</button>
   </div>
 </details>

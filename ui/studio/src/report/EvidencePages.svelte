@@ -76,7 +76,7 @@
                 <a href={urlDetailHref(page.pageUrl,from)} class="report-inspect-url" aria-label={t('Inspect URL')+' '+isolateLtr(page.pageUrl)}>{t('Inspect URL')}</a>
               {/if}
             </div>
-            {#if scoringRoleLabels[page.scoringRole]}<small class="muted">{scoringRoleLabels[page.scoringRole]}</small>{/if}
+            {#if scoringRoleLabels[page.scoringRole]}<span class="muted">{scoringRoleLabels[page.scoringRole]}</span>{/if}
             {#if message}<p class="muted" dir="auto">{message}</p>{/if}
             {#if page.reason}<p class="muted">{reasons[page.reason] ?? page.reason.replaceAll('-',' ')}</p>{/if}
             <Evidence data={structuredEvidence(page.details)}/>

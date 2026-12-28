@@ -75,23 +75,23 @@
 </script>
 
 <div class="stack investigation-disclosure-body">
-  <p>Reference · {reference.domain}. Select up to four additional audits. Affected / evaluated counts refer to pages.</p>
-  <select multiple size="6" aria-label="Additional audits" bind:value={selected} disabled={comparing}
+  <p>{t('Reference ·')} {reference.domain}{t('. Select up to four additional audits. Affected / evaluated counts refer to pages.')}</p>
+  <select multiple size="6" aria-label={t('Additional audits')} bind:value={selected} disabled={comparing}
     onchange={() => { status = ''; reports = []; }}>
     {#each audits as audit}
       <option value={audit.auditId}>{audit.domain} · {formatDate(audit.completedAt)} · {audit.auditId}</option>
     {/each}
   </select>
-  {#if more}<button type="button" disabled={loading || comparing} onclick={load}>Load older audits</button>{/if}
-  <button type="button" disabled={comparing} onclick={compare}>Compare selected sites</button>
+  {#if more}<button type="button" disabled={loading || comparing} onclick={load}>{t('Load older audits')}</button>{/if}
+  <button type="button" disabled={comparing} onclick={compare}>{t('Compare selected sites')}</button>
   <p role="status">{status}</p>
   {#if reports.length}
     <div class="stack">
-      <select aria-label="Comparison category" bind:value={category}>
+      <select aria-label={t('Comparison category')} bind:value={category}>
         <option value="">{t('All categories')}</option>
         {#each categories as item}<option value={item}>{item}</option>{/each}
       </select>
-      <button type="button" onclick={save}>Export comparison</button>
+      <button type="button" onclick={save}>{t('Export comparison')}</button>
       <div class="cross-site-results">
         <DataTable label="Cross-site findings" headers={['Rule · affected / evaluated pages', ...columns]}>
           {#each rows as row}

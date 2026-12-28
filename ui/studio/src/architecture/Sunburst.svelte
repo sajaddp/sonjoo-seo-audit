@@ -55,7 +55,7 @@
     {:else}<button type="button" onclick={() => show(part)}><bdi>{part.label}</bdi></button>{/if}
   {/each}
 </nav>
-<h3 bind:this={heading} tabindex="-1" class="sr-only">{crumbs.map(c => c.label).join(' › ')}</h3>
+<h3 bind:this={heading} tabindex="-1" class="sr-only">{crumbs.map(c => c.label).join(' / ')}</h3>
 <p class="architecture-note">
   {t('{count} URLs in scope. Showing {shown} of {total} filtered URLs. Angles show the share of this scope. Up to four rings at once.', {count, shown:root.urls.length, total:matches})}
   {t(crawl ? 'Each ring adds one discovery step. This URL counts the parent itself. Select a branch for deeper steps.' : 'Paths deeper than six folders are grouped at level six.')}

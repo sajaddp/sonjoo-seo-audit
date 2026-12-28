@@ -120,21 +120,21 @@
               {#if mobile.skipped>0} {t('(limit: {budget}, deadline: {deadline}, unavailable: {unavailable})',mobile.skippedByReason)}{/if}</p>
           {/if}
           {#if browser?.notice}<p class="report-snapshot-note">{browser.notice}{#if browser.state === 'partial'} <a href="#report-findings">{t('Review all checks')}</a>{/if}</p>{/if}
-          {#if status}<p class="report-snapshot-note">{Number.isFinite(attempted) && Number.isFinite(pages) ? pages+' of '+attempted+' attempted pages were checked.'
-            : Number.isFinite(gap) ? gap+' pages could not be checked.' : status}</p>{/if}
+          {#if status}<p class="report-snapshot-note">{Number.isFinite(attempted) && Number.isFinite(pages) ? t('{pages} of {attempted} attempted pages were checked.', { pages, attempted })
+            : Number.isFinite(gap) ? t('{count} pages could not be checked.', { count: gap }) : t(status)}</p>{/if}
         </section>
       {:else if id === 'repairs'}
         <section class="report-summary-block report-triage" data-widget={id}><Priorities {...data}/></section>
         {#if support}
           <aside class="report-support" aria-labelledby="support-title">
-            <div><h2 id="support-title">You just audited {counted(pages,'page')} for free!</h2>
-              <p>Professional SEO crawlers can cost over $200 a year. Help keep Sonjoo free and open source.</p>
-              <p>Join other supporters and <strong>donate $1 today</strong> from your wallet.</p>
+            <div><h2 id="support-title">{t('You just audited {pages} for free!', { pages: counted(pages, 'page') })}</h2>
+              <p>{t('Professional SEO crawlers can cost over $200 a year. Help keep Sonjoo free and open source.')}</p>
+              <p>{t('Join other supporters and')} <strong>{t('donate $1 today')}</strong> {t('from your wallet.')}</p>
             </div>
             <div class="support-actions"><a href="/donate" class="button primary"><Icon name="heart" size={18}/>{t('Donate to Sonjoo')}</a>
-              <div><button class="button" onclick={()=>dismiss(false)}>Maybe later</button><button class="button" onclick={()=>dismiss(true)}>Don’t show again</button></div>
+              <div><button class="button" onclick={()=>dismiss(false)}>{t('Maybe later')}</button><button class="button" onclick={()=>dismiss(true)}>{t('Don’t show again')}</button></div>
             </div>
-            {#if error}<p role="alert">Could not save this preference. Choose “Maybe later” to dismiss this message.</p>{/if}
+            {#if error}<p role="alert">{t('Could not save this preference. Choose “Maybe later” to dismiss this message.')}</p>{/if}
           </aside>
         {/if}
         <section class="report-ask"><Ask {answer}/></section>

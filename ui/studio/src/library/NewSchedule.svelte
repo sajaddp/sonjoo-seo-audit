@@ -106,12 +106,12 @@
   </div>
   {#if interval === 'monitor'}<MonitorTiming bind:minutes {url} disabled={saving} />{/if}
   <p role="status" class="lib-form-notice muted">
-    {#if loading}Loading saved audits…
-    {:else if domain && !reports.length && !error}No completed reports from an unscheduled website origin are shown.{/if}
+    {#if loading}{t('Loading saved audits…')}
+    {:else if domain && !reports.length && !error}{t('No completed reports from an unscheduled website origin are shown.')}{/if}
   </p>
   {#if error}<p role="alert" class="lib-form-notice lib-error-copy">{error}</p>{/if}
   <div class="row lib-form-actions">
-    <button type="submit" class="button primary" {disabled}>{saving ? 'Creating schedule…' : t('Create schedule')}</button>
+    <button type="submit" class="button primary" {disabled}>{saving ? t('Creating schedule…') : t('Create schedule')}</button>
     {#if more}
       <button type="button" class="button lib-small-button" aria-disabled={loading || saving} onclick={() => !loading && !saving && load(true)}>
         {retry ? 'Retry loading reports' : t('Load older reports')}
