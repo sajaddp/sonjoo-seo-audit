@@ -60,6 +60,10 @@ try {
   assert.equal(logins, 2);
   send({ url: url + '/redirect' });
   assert((await next()).waiting);
+  assert.equal((await next()).waiting, false);
+  assert.deepEqual(await next(), { excluded: true });
+  send({ url: url + '/next' });
+  assert.equal((await next()).status, 200);
   child.stdin.end();
   await once(child, 'exit');
   assert.equal(foreign, 0);

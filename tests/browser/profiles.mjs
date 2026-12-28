@@ -174,7 +174,11 @@ try {
   const depth = setup.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true });
   assert.equal(await depth.inputValue(), '2');
   assert.equal(await setup.getByRole('spinbutton', { name: 'Concurrent requests', exact: true }).inputValue(), '2');
+  await setup.locator('#audit-render:enabled').waitFor();
+  assert.equal(await setup.getByText(/^Chromium is unavailable/).isVisible(), !(await json('/api/info')).capabilities.browserRender);
+  await setup.locator('#audit-text').check();
   const baseline = await audit();
+  assert.equal(settings(baseline.report).effectiveConfig.crawler.record_text, true);
   const baselineId = baseline.path.split('/').at(-1);
   assert.equal(settings(baseline.report).siteProfile.id, defaultId);
   assert.equal(settings(baseline.report).effectiveOptions.maxPages, 3);
@@ -245,7 +249,11 @@ try {
     profileResponse.resolve();
   }
   await selectedProfile.and(setup.locator('select:enabled')).waitFor();
+  assert(await setup.locator('#audit-text').isChecked());
+  await setup.locator('#audit-text').uncheck();
   const repeat = await audit();
+  assert.equal(repeat.submitted.config.crawler.record_text, false);
+  assert.notEqual(settings(repeat.report).effectiveConfig.crawler.record_text, true);
   assert.equal(repeat.submitted.sourceAuditId, baselineId);
   assert.equal(settings(repeat.report).sourceAuditId, baselineId);
   assert.equal(settings(repeat.report).effectiveOptions.maxPages, 3);

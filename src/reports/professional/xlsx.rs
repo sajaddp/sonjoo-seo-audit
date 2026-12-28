@@ -1194,7 +1194,8 @@ mod tests {
         let pages = entry(&mut archive, "xl/worksheets/sheet2.xml");
         assert_eq!(pages.matches("<row r=").count(), 10_001);
         assert!(pages.contains("https://example.test/filtered-10000"));
-        assert!(pages.contains(r#"<autoFilter ref="A1:AB10001""#));
+        assert_eq!(cell(&pages, "AC1").as_deref(), Some("Link coverage"));
+        assert!(pages.contains(r#"<autoFilter ref="A1:AC10001""#));
         assert!(pages.contains(r#"topLeftCell="B2""#));
         let last_status = pages
             .split(r#"r="B10001""#)

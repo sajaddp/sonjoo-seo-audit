@@ -529,13 +529,15 @@ function applyScheduleProfiles(select, profiles, selected = select.value) {
 function monitorTiming(initial = 30, enabled = true) {
   const minutes = el('input', { type: 'number', min: 15, max: 720, value: initial, required: true });
   const preview = el('p', { class: 'muted', role: 'status' });
-  const panel = el('div', { class: 'stack' }, labeled('Interval in minutes (15–720)', minutes), preview);
+  const panel = el('div', { class: 'stack' }, labeled(t('Interval in minutes (15–720)'), minutes), preview);
   minutes.oninput = () => {
     const n = minutes.valueAsNumber;
-    preview.textContent = minutes.validity.valid ? 'Check noindex and title on the public start URL only. Up to ' +
-      2 * Math.ceil(1440 / n) + ' requests per day including robots.txt. ' +
-      (enabled ? 'Next check around ' +
-      formatDate(new Date(Date.now() + n * 60000).toISOString()) : 'First check ' + n + ' minutes after resuming') + '. Keep Sonjoo running. No profile, sign-in or external delivery.' : '';
+    preview.textContent = minutes.validity.valid ? [
+      t('Check noindex and title on the public start URL only. Up to {count} requests per day including robots.txt.', { count: 2 * Math.ceil(1440 / n) }),
+      enabled ? t('Next check around {time}', { time: formatDate(new Date(Date.now() + n * 60000).toISOString()) })
+        : t('First check {count} minutes after resuming', { count: n }),
+      t('Keep Sonjoo running. No profile, sign-in or external delivery.'),
+    ].join(' ') : '';
   };
   minutes.oninput();
   return { minutes, panel };
@@ -544,7 +546,7 @@ function monitorTiming(initial = 30, enabled = true) {
 function scheduleForm(available, initialDomain, scheduledOrigins, created) {
   const domain = options(t('Domain to schedule'), [['', t('Choose a domain')], ...available.map((item) => [item.domain, item.domain])], initialDomain);
   const report = options(t('Saved audit'), [['', t('Choose a report')]], '');
-  const interval = options(t('Frequency'), [['24', t('Daily')], ['168', t('Weekly')], ['monitor', 'Page monitor']], '24');
+  const interval = options(t('Frequency'), [['24', t('Daily')], ['168', t('Weekly')], ['monitor', t('Page monitor')]], '24');
   const profile = options(t('Schedule crawl profile'), scheduleProfileValues(), 'default');
   const profileStatus = el('p', { class: 'lib-form-notice muted', role: 'status' });
   const notice = el('p', { role: 'status', class: 'lib-form-notice muted' });
@@ -552,6 +554,8 @@ function scheduleForm(available, initialDomain, scheduledOrigins, created) {
   const more = el('button', { type: 'button', class: 'button lib-small-button', hidden: true }, t('Load older reports'));
   const submit = el('button', { type: 'submit', class: 'button primary', disabled: true }, t('Create schedule'));
   const { minutes, panel } = monitorTiming();
+  const monitorUrl = el('bdi', { dir: 'ltr' });
+  panel.prepend(monitorUrl);
   const form = el('form', { class: 'lib-new-schedule-form' },
     el('div', { class: 'lib-schedule-form-fields' }, labeled(t('Domain to schedule'), domain), labeled(t('Saved audit'), report), labeled(t('Frequency'), interval)),
     el('div', { class: 'schedule-profile-field' }, labeled(t('Crawl profile for scheduled runs'), profile), profileStatus),
@@ -569,7 +573,10 @@ function scheduleForm(available, initialDomain, scheduledOrigins, created) {
   let profileLoad = 0;
   let loadingProfiles = false;
   const known = new Map();
-  function update() { submit.disabled = saving || loading || loadingProfiles || !report.value; }
+  function update() {
+    monitorUrl.textContent = known.get(report.value) || '';
+    submit.disabled = saving || loading || loadingProfiles || !report.value;
+  }
   async function loadProfiles() {
     const request = ++profileLoad;
     const selected = known.get(report.value);

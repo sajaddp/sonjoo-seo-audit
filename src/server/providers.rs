@@ -395,10 +395,19 @@ fn organic_text(input: &Value, cancel: Arc<AtomicBool>) -> Result<Value> {
         let policy = read(&url.join("/robots.txt")?)?;
         match policy.status {
             404 | 410 => (),
-            200..=299 => ensure!(
-                crate::engine::robots_allowed(&policy.html, &url, crate::AUDIT_USER_AGENT),
-                "Blocked by robots.txt."
-            ),
+            200..=299 => {
+                let rules =
+                    crate::crawler::RobotsMatcher::new(&policy.html, crate::AUDIT_USER_AGENT);
+                ensure!(rules.is_allowed(url.as_str()), "Blocked by robots.txt.");
+                let delay = rules.crawl_delay_seconds.unwrap_or_default();
+                ensure!(
+                    delay <= 5.,
+                    "Crawl delay exceeds 5 seconds. Import HTML instead."
+                );
+                if delay > 0. {
+                    std::thread::sleep(std::time::Duration::from_secs_f64(delay));
+                }
+            }
             _ => bail!("Could not verify robots.txt."),
         }
         let page = read(&url)?;

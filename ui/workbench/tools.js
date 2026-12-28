@@ -72,7 +72,7 @@ export function renderTools(main, path) {
     { href: '/tools/draft', title: t('Draft content analysis'), icon: 'reports', render: draftEditor,
       description: t('Paste a draft to count words and find repeated phrases before you publish.') },
     { href: '/tools/keyword-gaps', title: t('Competitor keyword gaps'), icon: 'logs', render: gapsEditor,
-      description: t('Import a JSON file of search rankings to find keywords your competitors rank for but your site misses.') },
+      description: t('Import rankings to find missed keywords or compare your content with organic search results.') },
   ];
   const tool = tools.find(item => item.href === path);
   const title = t('SEO tools');
@@ -406,6 +406,7 @@ function gapsEditor() {
   };
   for (const control of [reference,domains,query,only]) control.oninput=()=>result.replaceChildren();
   return el('div', { class: 'panel tool-panel stack' },
+    organicReview(),
     el('div', { class: 'campaign-fields' }, field(t('Reference domain'), reference), field(t('Competitors (comma separated)'), domains)),
     field(t('Ranking observations'), file),
     el('p', { class: 'muted' }, t('Use a local JSON file with up to 10,000 rows (4 MiB). Sonjoo does not fetch rankings.')),
@@ -414,7 +415,7 @@ function gapsEditor() {
       el('pre', { dir: 'ltr' }, JSON.stringify([sample, { ...sample, domain: 'example.net', state: 'ranked', position: 3, url: 'https://example.net/seo' }], null, 2))),
     field(t('Query contains'), query),
     el('div', { class: 'row' }, el('label', {}, only, ' ', t('Confirmed gaps only')),
-      el('button', { class: 'primary', onclick: show }, t('Compare'))), result, organicReview());
+      el('button', { class: 'primary', onclick: show }, t('Compare'))), result);
 }
 
 // Relative frequency is computed separately per page so longer pages do not
@@ -505,7 +506,7 @@ function organicReview() {
           imported ? ' · Imported HTML ' : ' · Public fetch ', state);
         return { url: url.href, host: url.hostname.replace(/^www\.|\.+$/g, ''), position: r.position, html: r.html, imported, reason, check, state, label };
       });
-      const run = el('button', { type: 'button' }, 'Compare selected pages');
+      const run = el('button', { type: 'button' }, t('Compare selected pages'));
       const context = [query, engine, date, location, device, language, intent].join(' · ');
       preview.replaceChildren(el('strong', {}, context), ...pages.map(row => row.label), run);
       const insufficient = 'Insufficient evidence. Include the target and two comparable sites.';
@@ -520,7 +521,7 @@ function organicReview() {
           status.textContent = insufficient;
           return;
         }
-        if (approved.some(row => !row.imported) && !confirm('Read robots.txt and HTML from the selected public URLs without captured HTML? No ranking service is used.')) return;
+        if (approved.some(row => !row.imported) && !confirm(t('Read robots.txt and HTML from the selected public URLs without captured HTML? No ranking service is used.'))) return;
         const domains = new Set(), texts = new Set(), samples = [];
         preview.onchange();
         run.disabled = file.disabled = true;
@@ -531,6 +532,7 @@ function organicReview() {
             if (row !== pages[0] && !samples.length) break;
             row.state.textContent = row.reason || (!row.check.checked ? 'Excluded' : domains.has(row.host) ? 'Duplicate domain' : '');
             if (row.state.textContent) continue;
+            if (!row.imported) domains.add(row.host);
             status.textContent = 'Reading ' + row.url;
             try {
               const page = await api('/api/measurements', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -565,10 +567,10 @@ function organicReview() {
       };
     } catch (error) { status.textContent = error.message; }
   };
-  return el('details', {}, el('summary', {}, 'Compare content with organic results'),
-    el('p', {}, 'Import one search. Review URLs before fetching. Include an html string for each page to work entirely offline.'),
-    el('button', { type: 'button', onclick: () => download('organic.json', JSON.stringify(example, null, 2)) }, 'Download example'),
-    field('Organic results JSON', file), preview, status, output);
+  return el('details', {}, el('summary', {}, t('Compare content with organic results')),
+    el('p', {}, t('Import one search. Review URLs before fetching. Include an html string for each page to work entirely offline.')),
+    el('button', { type: 'button', onclick: () => download('organic.json', JSON.stringify(example, null, 2)) }, t('Download example')),
+    field(t('Organic results JSON'), file), preview, status, output);
 }
 
 const fieldCache=new Map();

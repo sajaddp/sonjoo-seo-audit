@@ -717,6 +717,11 @@ try {
   assert.equal(await evidence.getByLabel('Accepted words').inputValue(), '');
   await dictionaryLanguage.selectOption('en');
   assert.equal(await evidence.getByLabel('Accepted words').inputValue(), 'Sonjoo');
+  page.once('dialog', dialog => dialog.dismiss());
+  await evidence.getByLabel('Accepted words').fill('');
+  await evidence.getByRole('button', { name: 'Save words' }).click();
+  assert.equal(await evidence.getByLabel('Accepted words').inputValue(), 'Sonjoo');
+  page.once('dialog', dialog => { assert.match(dialog.message(), /English dictionary for/); return dialog.accept(); });
   await evidence.getByRole('button', { name: 'Remove dictionary' }).click();
   assert.equal(await evidence.getByLabel('Accepted words').inputValue(), '');
   await evidence.getByRole('button', { name: 'Review selection' }).click();

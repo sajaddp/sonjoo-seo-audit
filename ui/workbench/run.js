@@ -203,16 +203,16 @@ export function renderSetup(main, { url, welcome = false }) {
     '0 collects only starting URLs. Sitemaps can supply more starting URLs. Clear a shown limit to remove it for this audit.');
   const crawlControls = el('div', { class: 'run-crawl-fields' }, labelInput(t('Concurrent requests'), concurrency),
     labelInput(t('Crawl time limit (seconds)'), maxDuration, t('Optional. Leave blank for the configured default.')), depthField);
-  const editorial = crawlReview();
-  const signIn = toggle('Sign in for this crawl', 'audit-sign-in',
-    'Only for sites you are authorized to access. Uses a new Chromium window for one origin.');
+  const editorial = crawlReview(sync);
+  const signIn = toggle(t('Sign in for this crawl'), 'audit-sign-in',
+    t('Only for sites you are authorized to access. Uses a new Chromium window for one origin.'));
   const marker = el('input', { id: 'signed-in-element', placeholder: '#account-menu', maxlength: 81, dir: 'ltr' });
-  const approve = toggle('I authorize access for this run', 'approve-sign-in');
+  const approve = toggle(t('I authorize access for this run'), 'approve-sign-in');
   const approvedOrigin = el('bdi', { dir: 'ltr' });
   approve.label.querySelector('strong').append(' · ', approvedOrigin);
   const privateFields = el('div', { class: 'stack', hidden: true },
-    labelInput('Signed-in element', marker, 'Enter an #id or .class in the HTML of every private page and absent from the login form.'),
-    el('small', { class: 'run-hint' }, 'Requires local Playwright. One worker, no rendering, redirects or archives. Reports may contain private content.'),
+    labelInput(t('Signed-in element'), marker, t('Enter an #id or .class in the HTML of every private page and absent from the login form.')),
+    el('small', { class: 'run-hint' }, t('Requires local Playwright. One worker, no rendering, redirects or archives. Reports may contain private content.')),
     approve.label);
   const signInSection = el('div', { class: 'run-browser' }, signIn.label, privateFields);
   const networkSection = disclosure(t('Fetch and crawl settings'), el('div', { class: 'stack' },
@@ -259,6 +259,7 @@ export function renderSetup(main, { url, welcome = false }) {
     el('a', { href: '#audit-address', 'aria-label': t('Edit starting address') }, t('Edit')));
   const scopeHint = el('p', { class: 'run-hint' });
   const evidenceSummary = el('span');
+  const reviewPlan = term(t('AI content review'), editorial.summary);
   const evidencePlan = term(t('Keep evidence'), evidenceSummary);
   const collectionSummary = el('span');
   const ruleSummary = el('span');
@@ -276,7 +277,7 @@ export function renderSetup(main, { url, welcome = false }) {
     el('h2', { id: 'audit-review-title', tabindex: -1 }, t('Run plan')),
     el('div', { class: 'run-intent', 'aria-live': 'polite' }, planMode, planTarget, scopeHint),
     el('dl', { class: 'run-plan' }, term(t('Scope'), scopeSummary), term(t('Collection'), collectionSummary),
-      term(t('Search Console'), searchConsole.summary), evidencePlan,
+      term(t('Search Console'), searchConsole.summary), evidencePlan, reviewPlan,
       term(t('Rules'), ruleSummary), term(t('Crawl profile'), profileSummary), memoryPlan, extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, t('An unsaved report stays available for up to 15 minutes or until another audit starts.')),
     fieldError, submit, cancelImport);
@@ -290,7 +291,7 @@ export function renderSetup(main, { url, welcome = false }) {
   const controls = new Map([
     [maxPages, 'maxPages'], [concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration'], [maxDepth, 'maxDepth'],
     [textarea, 'urlList'], [file, 'urlList'], [question, 'question'], [save.input, 'save'], [chromium.input, 'measureCwv'],
-    [sitemaps.input, 'discoverSitemaps'], [mobile.input, 'mobile'], [budget.count, 'mobileBudget'], [budget.all, 'mobileBudget'], [interaction.input, 'simulateInteraction'],
+    [recordText.input, 'recordText'], [sitemaps.input, 'discoverSitemaps'], [mobile.input, 'mobile'], [budget.count, 'mobileBudget'], [budget.all, 'mobileBudget'], [interaction.input, 'simulateInteraction'],
   ]);
   const requestOverrides = new Map([
     ['maxPages', 'maxPages'], ['concurrency', 'concurrency'], ['timeout', 'timeout'], ['maxDuration', 'maxDuration'], ['maxDepth', 'maxDepth'],
@@ -321,7 +322,9 @@ export function renderSetup(main, { url, welcome = false }) {
     if (profile?.sourceAuditId || selectedProfile?.sourceAuditId) {
       restoreMemory(profile?.config?.crawler?.memory_budget_bytes / 2 ** 30);
     }
+    if (profile !== selectedProfile) editorial.invalidate();
     selectedProfile = profile;
+    if (!manual.has('recordText')) recordText.input.checked = Boolean(profile?.config?.crawler?.record_text);
     const values = profile?.options ?? {};
     const apply = (key, write) => { if (!manual.has(key)) write(values[key]); };
     apply('mode', () => {
@@ -434,11 +437,13 @@ export function renderSetup(main, { url, welcome = false }) {
     const privateRun = discoverLinks && signIn.input.checked;
     privateFields.hidden = !privateRun;
     editorial.panel.hidden = privateRun || !discoverLinks || !recordText.input.checked;
+    reviewPlan.hidden = !editorial.showSummary();
     concurrency.disabled = privateRun;
     concurrency.closest('label').hidden = privateRun;
     searchConsole.panel.hidden = searchConsole.summary.closest('div').hidden = privateRun;
     const rendering = !privateRun && chromium.input.checked && !chromium.input.disabled;
-    chromium.label.hidden = browserHelp.hidden = privateRun;
+    chromium.label.hidden = privateRun;
+    browserHelp.hidden = privateRun || capabilities?.browserRender === true;
     planMode.textContent = modes.find(([key]) => key === mode)[1];
     const destination = listing ? '' : normalizeWebsiteAddress(targetUrl.value);
     const origin = safeAddress(destination) ? new URL(destination).origin : '';
@@ -499,7 +504,7 @@ export function renderSetup(main, { url, welcome = false }) {
     evidencePlan.hidden = !crawling;
     evidenceSummary.textContent = !privateRun && capture.input.checked && !save.input.checked
       ? t('Private captures need a saved report') : kept.join(', ') || t('Off');
-    const collection = privateRun ? 'Private · browser sign-in' : rendering ? t('Chromium rendering') : t('HTTP responses');
+    const collection = privateRun ? t('Private · browser sign-in') : rendering ? t('Chromium rendering') : t('HTTP responses');
     collectionSummary.textContent = discoverLinks && !privateRun && sitemaps.input.checked ? t('{collection}, XML sitemaps', { collection }) : collection;
     const categories = configuration?.categories().length ?? 0;
     const ruleChanges = configuration?.changed().rules;
@@ -586,7 +591,7 @@ export function renderSetup(main, { url, welcome = false }) {
     const privateRun = mode === 'crawl' && signIn.input.checked;
     if (privateRun && (!/^[.#][a-zA-Z_][a-zA-Z0-9_-]{0,79}$/.test(marker.value.trim()) || !approve.input.checked)) {
       options.open = true;
-      showError('Enter an #id or .class and authorize this private crawl.', marker);
+      showError(t('Enter an #id or .class and authorize this private crawl.'), marker);
       return;
     }
     const listMode = mode === 'list';
@@ -666,7 +671,8 @@ export function renderSetup(main, { url, welcome = false }) {
       if (!interaction.label.hidden) settings.simulateInteraction = interaction.input.checked;
     }
     const configPatch = configuration.changed();
-    if (settings.crawl && !privateRun && recordText.input.checked) (configPatch.crawler ??= {}).record_text = true;
+    const keepText = settings.crawl && !privateRun && recordText.input.checked;
+    if (keepText || selectedProfile?.config?.crawler?.record_text) (configPatch.crawler ??= {}).record_text = Boolean(keepText);
     if (Object.keys(configPatch).length) settings.config = configPatch;
     const categories = configuration.categories();
     if (categories.length || selectedProfile?.options.categories?.length) settings.categories = categories;
@@ -787,7 +793,6 @@ export function renderSetup(main, { url, welcome = false }) {
         }
       }
       chromium.input.checked = wantsChromium;
-      browserHelp.hidden = capabilities.browserRender === true;
       browserHelp.textContent = t('Chromium is unavailable. HTTP checks can still run; browser evidence will be unavailable.');
       setMessage(infoError, wantsChromium && capabilities?.browserRender === false ? t('Chromium rendering is unavailable.') : '');
     } catch {

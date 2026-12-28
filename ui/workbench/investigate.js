@@ -452,7 +452,12 @@ function siteDictionary(address, invalidate) {
     try {
       const next = read();
       if (list.length) next[language.value] = list;
-      else delete next[language.value];
+      else {
+        if (next[language.value]?.length && !confirm(t('Remove the {language} dictionary for {host}?', {
+          language: language.selectedOptions[0].text, host: isolateLtr(host),
+        }))) { load(); return; }
+        delete next[language.value];
+      }
       const json = JSON.stringify(next);
       if (new Blob([json]).size > 32768) { message.textContent = 'Limit site dictionaries to 32 KiB.'; return; }
       if (Object.keys(next).length) localStorage.setItem(key, json);

@@ -36,10 +36,11 @@ try {
     if (url.origin !== new URL(config.url).origin || url.username || url.password) throw Error();
     for (;;) {
       const before = await context.cookies(url.href);
-      const result = await reader.evaluate(async ({ url, marker, timeout }) => {
+      const result = await reader.evaluate(async ({ url, marker, timeout, retried }) => {
         const start = performance.now();
         const response = await fetch(url, { redirect: 'manual', mode: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(timeout) });
-        if (response.type === 'opaqueredirect' || [401, 403].includes(response.status)) return null;
+        if (response.type === 'opaqueredirect') return retried ? { excluded: true } : null;
+        if ([401, 403].includes(response.status)) return null;
         if ([429, 503].includes(response.status)) return {
           status: response.status, headers: { 'retry-after': response.headers.get('retry-after') || '' }, html: '', elapsed: performance.now() - start,
         };
@@ -64,7 +65,7 @@ try {
           if (response.headers.has(name)) headers[name] = response.headers.get(name);
         }
         return { html, headers, status: response.status, elapsed: performance.now() - start };
-      }, { url: url.href, marker: config.marker, timeout: config.timeout });
+      }, { url: url.href, marker: config.marker, timeout: config.timeout, retried: message.retried });
       if (result) {
         // Withhold reflected session values before any evidence leaves this isolated context.
         if (!result.excluded) {

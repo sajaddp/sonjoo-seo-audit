@@ -1,5 +1,5 @@
 import { api, el } from './core.js';
-import { t } from './locale.js';
+import { isolateLtr, t } from './locale.js';
 import { download } from './tools.js';
 
 const presets = [
@@ -237,8 +237,9 @@ export function aiSettings() {
   return section;
 }
 
-export function crawlReview() {
-  const panel = el('details', { class: 'run-disclosure' }, el('summary', {}, 'Review matching pages with AI'));
+export function crawlReview(sync) {
+  const summary = el('span');
+  const panel = el('details', { class: 'run-disclosure' }, el('summary', {}, t('Review matching pages with AI')));
   const ready = el('p', { role: 'status' });
   const enable = el('input', { type: 'checkbox' });
   const path = el('input', { value: '/', maxlength: 256, dir: 'ltr' });
@@ -253,38 +254,48 @@ export function crawlReview() {
   const limits = el('div', { class: 'run-crawl-fields' }, label('Request limit', requests), label('Token budget', tokens), spending);
   const fields = el('div', { class: 'stack', hidden: true },
     label('URL path starts with', path), label('Questions (one per line, up to four)', questions), limits,
-    el('small', { class: 'run-hint' }, 'One request per unique sample as new pages arrive. Limits are estimates. Cancel from the report. Review results last until disconnect, restart or the next review.'),
+    el('small', { class: 'run-hint' }, t('One request per unique sample as new pages arrive. Limits are estimates. Cancel from Activity or the report. Review results last until disconnect, restart or the next review.')),
     el('label', {}, approve, ' ', permission));
   const refresh = el('button', { type: 'button', class: 'button lib-small-button' }, t('Refresh connection'));
   let connection;
   async function load() {
     approve.checked = false;
     enable.disabled = approve.disabled = refresh.disabled = true;
+    sync();
     try {
       connection = await setupRequest('prompt-status');
       const name = connection?.model && providers[connection.provider]?.[0];
       ready.textContent = name ? name + ' · ' + connection.model + (connection.ratePerMillion ? ' · $' + connection.ratePerMillion + ' per million tokens' : '')
-        : 'Connect a model in Settings, then refresh.';
+        : t('Connect a model in Settings, then refresh.');
       enable.disabled = !name;
       spending.hidden = !connection?.ratePerMillion;
-      permission.textContent = 'For this crawl only, allow ' + name + ' to process my questions and up to 4,096 bytes of visible text per matching page. No URL field or HTML.';
+      permission.textContent = t('For this crawl only, allow {provider} to process my questions and up to 4,096 bytes of visible text per matching page. No URL field or HTML.', { provider: name });
     } catch (error) { ready.textContent = error.message; }
     finally {
       if (enable.disabled) { enable.checked = false; fields.hidden = true; }
       approve.checked = approve.disabled = refresh.disabled = false;
+      sync();
     }
   }
   refresh.onclick = load;
   panel.ontoggle = () => { if (panel.open && !connection?.model) load(); };
   enable.onchange = () => { fields.hidden = !enable.checked; };
   panel.append(el('div', { class: 'run-disclosure-body stack' }, el('div', { class: 'row' }, ready, setupLink(), refresh),
-    el('label', {}, enable, ' Review text from this crawl'), fields));
-  return { panel, invalidate() { approve.checked = false; }, input(url) {
+    el('label', {}, enable, ' ', t('Review text from this crawl')), fields));
+  function showSummary() {
+    if (panel.hidden || !enable.checked) return false;
+    summary.textContent = [isolateLtr(providers[connection.provider][0] + ' · ' + connection.model),
+      isolateLtr(path.value), t('{count} requests', { count: requests.value }),
+      t('{count} tokens', { count: tokens.value }), !spending.hidden && isolateLtr('$' + (cents.value / 100).toFixed(2)),
+      t(approve.checked ? 'Authorized' : 'Approval required')].filter(Boolean).join(' · ');
+    return true;
+  }
+  return { panel, summary, showSummary, invalidate() { approve.checked = false; }, input(url) {
     if (panel.hidden || !enable.checked) return;
     if (enable.disabled || !approve.checked || !path.value.startsWith('/') || !questions.value.trim() ||
         ![requests, tokens, ...(spending.hidden ? [] : [cents])].every(field => field.checkValidity())) {
       panel.open = true;
-      throw new Error('Check the AI connection, questions, path and limits. Authorize this run or turn off review.');
+      throw new Error(t('Check the AI connection, questions, path and limits. Authorize this run or turn off review.'));
     }
     const { provider, model, connectionId, ratePerMillion } = connection;
     approve.checked = false;

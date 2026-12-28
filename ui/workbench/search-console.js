@@ -77,7 +77,7 @@ function connection(settings) {
   const property = el('select', { id: 'google-property', required: true });
   const start = el('input', { id: 'google-start', type: 'date', required: true });
   const end = el('input', { id: 'google-end', type: 'date', required: true });
-  const requestLimit = el('input', { type: 'number', min: 1, max: 120, value: 20, required: true });
+  const requestLimit = el('input', { id: 'google-request-limit', type: 'number', min: 1, max: 120, value: 20, required: true });
   const includeQueries = el('input', { type: 'checkbox', 'aria-describedby': 'google-query-note' });
   const devices = el('input', { type: 'checkbox' });
   const compare = el('input', { type: 'checkbox' });
