@@ -7,7 +7,7 @@ Open **Issues** to see the [prioritized repair queue](../../features/dashboard-r
 
 ## Inspect a sample crawl report
 
-These four exports come from one saved audit. Sonjoo 1.9.0 checked four local URLs using only Core and Links. Three pages contributed to the measured subset. With only two categories selected, Sonjoo shows **Insufficient evidence** for the overall score. Open the [interactive sample report](../../#what-a-finding-looks-like) and find `links-broken-internal` to see which page links to a missing destination.
+These four exports come from one saved audit. Sonjoo 1.9.0 checked four local URLs using only Core and Links. Three pages contributed to the measured subset. With only two categories selected, the dashboard shows **Insufficient data**. Expand **Score details** to see why the overall score is unavailable. Open the [interactive sample report](../../#what-a-finding-looks-like) and find `links-broken-internal` to see which page links to a missing destination.
 
 Use JSON to verify exact response codes. The AI-readable text can truncate the evidence.
 
@@ -50,7 +50,7 @@ Measured outcomes contribute to the score. Diagnostic findings can still warrant
 
 ## Understand score reliability
 
-A measured score describes technical audit health within the recorded scope. When measurements are incomplete but support a useful minimum, the dashboard shows that minimum rounded down to two decimal places. For example, a lower bound of 69.859 appears as **69.85 / 100**. Expand **Score details** to see the estimated range and open the relevant checks. **Score coverage** shows how much evidence contributed to scoring. If the evidence cannot support a headline score, the dashboard shows **Insufficient evidence**.
+Open **Summary → Score details** for the numeric score within the recorded scope. When measurements are incomplete but support a useful minimum, the dashboard shows that minimum rounded down to two decimal places. For example, a lower bound of 69.859 appears as **69.85 / 100**. The same section shows the measured subset and estimated range when available, with links to unresolved checks. **Score coverage** shows how much evidence contributed to scoring. If the evidence cannot support a headline score, the dashboard shows **Insufficient evidence**.
 
 A broken link to a missing page still appears in **Issues**. A 404 or 410 on a linked URL alone no longer forces the minimum score to zero. If the missing URL is the audit entry or appears in the sitemap, check the reported access blocker.
 

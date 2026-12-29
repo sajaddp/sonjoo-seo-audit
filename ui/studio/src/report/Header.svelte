@@ -8,6 +8,7 @@
   import CrawlReviewResults from '../explorer/CrawlReviewResults.svelte';
   import Branding from './Branding.svelte';
   import Exports from './Exports.svelte';
+  import AiExport from './AiExport.svelte';
 
   let { context, site, date, titleAddress, rerun, section, remember } = $props();
   const { audit, result, id, retained, saveFailed, base } = $derived(context);
@@ -112,6 +113,7 @@
       <button class="button primary" id="save-audit-report" disabled={saving} bind:this={saveButton} onclick={save}>{t(saving?'Saving report…':'Save report')}</button>
     {/if}
     <a class="button" href={rerun}>{t('Audit again')}</a>
+    <AiExport {base}/>
     <Branding bind:this={branding} {context} restore={() => toggle.focus()}/>
     <details class="report-downloads" bind:this={formats} {@attach menu}>
       <summary class="button" bind:this={toggle}><Icon name="download" size={16}/>{t('Export report')}</summary>

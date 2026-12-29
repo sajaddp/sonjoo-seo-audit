@@ -767,5 +767,13 @@
     <div class="run-feedback run-error" role="alert" tabindex="-1" id="audit-input-error" bind:this={fieldError} hidden={!error}><p>{error}</p></div>
     <button type="submit" class="button primary run-submit" id="run-audit" {disabled} bind:this={submit}>{t(starting ? 'Starting…' : 'Run audit')}</button>
     {#if importing}<button type="button" onclick={() => importing.abort()}>{t('Cancel')} {t('· Search Console')}</button>{/if}
+    <div class="mt-4 grid gap-1">
+      <strong>{t('Use Sonjoo with AI')}</strong>
+      <p class="run-hint">{t('Export your report for ChatGPT, Claude or Gemini and ask what to fix first. No API key needed. Or connect your assistant directly via MCP.')}</p>
+      <div class="row text-sm">
+        <a href="https://sajaddehshiri.ir/sonjoo-seo-audit/ai/review-reports/#export-a-report" target="_blank" rel="noopener noreferrer">{t('How it works')}</a>
+        <a href="https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/" target="_blank" rel="noopener noreferrer">{t('Set up MCP')}</a>
+      </div>
+    </div>
   </aside>
 </form>

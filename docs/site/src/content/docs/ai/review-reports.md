@@ -43,7 +43,11 @@ Open **Activity** or **Summary** to cancel pending work, see coverage or downloa
 
 ## Export a report
 
-Replace the example URL in the command below to create a fresh AI-readable report.
+In a saved or temporary audit, select **Export for AI → Download AI report**. This creates a local file without an API key or a connected account. Check it for private URLs and sensitive data before uploading it yourself to ChatGPT, Claude or Gemini. Select **Copy prompt** and paste it into the same conversation. Sonjoo sends nothing to an assistant during export.
+
+To run audits directly from your assistant, [set up MCP](../mcp/).
+
+To export from the CLI, replace the example URL below.
 
 ```sh
 sonjoo audit https://example.com/ --no-save --fail-under 0 --format llm --output audit.txt

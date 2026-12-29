@@ -2,7 +2,7 @@ import { brokenTargets } from '../studio/src/report/evidence.js';
 import { statusLabels, findingHash, fixHash, needsReview, defaultClass, severityBreakdown, searchable } from '../studio/src/report/rules.js';
 import { SvelteMap } from 'svelte/reactivity';
 import { language, t } from './locale.js';
-import { citations } from './planning.js';
+import { auditHealth, citations } from './planning.js';
 import { api, affectedReach, classificationLabels, counted, inventoryBreakdown, destinationCounts, statusClasses, indexabilityNames, sharedTarget, conservativeScoreBounds, getInfo, issueAction, issueAdvice, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld } from './core.js';
 
 const reasons = {
@@ -199,7 +199,11 @@ export function reportSummary(context, entries, fixes) {
     metrics.push({ name, value: count(outcome), href: '#report-findings?status=' + outcome,
       detail: scored != null ? t('Page results · {scored} scored · {diagnostic} diagnostic', { scored, diagnostic }) : null });
   }
-  const overview = { score: measured ? score : lowerScore ?? null, minimum: lowerScore != null, insufficient, metrics };
+  const overview = {
+    health: auditHealth(result, pages, failures > 0 || warnings > 0), partial: provisional, metrics, insufficient,
+    score: measured ? score : lowerScore ?? null, minimum: lowerScore != null,
+    subset: provisional && Number.isFinite(score) ? score : null,
+  };
   const browser = result.coverage?.browser;
   const inventory = context.architectureAvailable && result.extras.crawlIndex.coverage;
   const broken = entries.some(entry => entry.id === 'links-broken-internal' && entry.status === 'fail');
@@ -254,7 +258,6 @@ export function reportSummary(context, entries, fixes) {
         [t('Measured category weight'), reliability.measuredCategoryWeight],
         [t('Applicable category weight'), reliability.applicableCategoryWeight],
         [t('Nominal category weight'), reliability.nominalCategoryWeight],
-        [t('Provisional measured subset'), provisional && Number.isFinite(score) ? `${score} / 100` : null],
       ],
     };
   }
@@ -309,7 +312,7 @@ export function reportSummary(context, entries, fixes) {
     ];
   }
   const widgets = {
-    score: [t('Score and totals'), overview],
+    score: [t('Audit health and totals'), overview],
     repairs: [t('Repair priorities'), reportPriorities(entries, fixes)],
     http: [t('HTTP status'), inventoryBreakdown(inventory, 'statusClass', statusClasses)],
     indexability: [t('Indexability'), inventoryBreakdown(inventory, 'indexability', indexabilityNames)],

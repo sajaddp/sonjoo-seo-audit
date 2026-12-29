@@ -122,24 +122,33 @@
         <section class="report-snapshot" data-widget={id}>
           <Overview {...data}/>
           <MetricHistory {history} metric="checked"/>
-          {#if data.insufficient || (lowerScore != null && bounds.lower !== bounds.upper)}
-            <details class="report-disclosure">
-              <summary>{t('Score details')}</summary>
-              {#if data.insufficient}
-                <p class="muted">{t(result.scoreReliability?.restrictedRuleSelection
-                  ? 'Only selected checks ran. Run all checks to assess the site.'
-                  : 'Some measurements are missing. Review the findings before comparing scores.')}</p>
-              {:else}
-                <strong class="block">{t('Estimated range')} <bdi dir="ltr">{bounds.lower}–{bounds.upper} / 100</bdi>.</strong>
-                <p class="muted">{t('The summary shows the minimum score supported by this audit. Missing measurements may raise it.')}</p>
+          <details class="report-disclosure">
+            <summary>{t('Score details')}</summary>
+            {#if data.score != null}
+              <strong class="block">{t(data.minimum ? 'Minimum audit score' : 'Audit score')} · <bdi dir="ltr">{data.score} / 100</bdi></strong>
+              {#if !data.minimum}
+                <meter class="sr-only" min="0" max="100" value={Number(data.score)} aria-label={t('Audit score')}></meter>
               {/if}
-              <div class="row">
-                {#each ['not-measured','unknown-applicability'] as outcome}
-                  {#if count(outcome)}<a href={'#report-findings?status='+outcome}>{t(statusLabels[outcome])} ({count(outcome)})</a>{/if}
-                {/each}
-              </div>
-            </details>
-          {/if}
+            {:else}
+              <strong>{t(data.insufficient ? 'Insufficient evidence' : 'No score')}</strong>
+            {/if}
+            {#if data.insufficient}
+              <p class="muted">{t(result.scoreReliability?.restrictedRuleSelection
+                ? 'Only selected checks ran. Run all checks to assess the site.'
+                : 'Some measurements are missing. Review the findings before comparing scores.')}</p>
+            {:else if lowerScore != null && bounds.lower !== bounds.upper}
+              <strong class="block">{t('Estimated range')} <bdi dir="ltr">{bounds.lower}–{bounds.upper} / 100</bdi>.</strong>
+              <p class="muted">{t('Missing measurements may raise the minimum score.')}</p>
+            {/if}
+            {#if data.subset != null}
+              <p><span>{t('Provisional measured subset')}</span> · <bdi dir="ltr">{data.subset} / 100</bdi></p>
+            {/if}
+            <div class="row">
+              {#each ['not-measured','unknown-applicability'] as outcome}
+                {#if count(outcome)}<a href={'#report-findings?status='+outcome}>{t(statusLabels[outcome])} ({count(outcome)})</a>{/if}
+              {/each}
+            </div>
+          </details>
           {#if mobile?.enabled}
             <p class="report-snapshot-note">{t('Mobile: {eligible} eligible pages · {attempted} attempts · {usable} usable · {failed} failed · {skipped} skipped',mobile)}
               {#if mobile.skipped>0} {t('(limit: {budget}, deadline: {deadline}, unavailable: {unavailable})',mobile.skippedByReason)}{/if}</p>

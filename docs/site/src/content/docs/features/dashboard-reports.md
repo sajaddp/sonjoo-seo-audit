@@ -59,6 +59,16 @@ When you switch audits for the same site, compatible investigation filters follo
 
 ## Understand scores and coverage
 
+Start with **Audit health** in **Summary**. The label describes this audit’s evidence and scope. Even a high numeric score can coexist with a serious problem.
+
+- **Critical** — A verified access or indexing blocker affects the public entry page or at least half the public pages with known accessibility.
+- **Poor** — Other verified public pages are blocked, a high-priority safety or access issue is confirmed, or a scored repair has failures on at least two pages and at least half the pages checked.
+- **Needs attention** — Other scored failures or warnings, or confirmed diagnostic failures, need review.
+- **Healthy** — The measured scope has no significant findings. Diagnostic warnings alone do not lower this status.
+- **Insufficient data** — The audit lacks enough evidence to assess health. For example, a targeted recheck covers only selected rules. Verified public blockers still surface even with incomplete data.
+
+Open **Score details** for the numbers. History, comparisons and CI continue to use numeric scores.
+
 Sonjoo combines applicable, measured findings into a technical website audit-health score. Search rankings require separate evidence. Rules and categories have explicit weights. Related checks share a construct to avoid duplicating a penalty. A verified blocker affects the intended public pages it reaches. A confirmed foundational blocker on the public entry limits the overall score. Optional features, diagnostics and advisory observations retain their evidence. [Scoring methodology and rule evidence](../../guides/scoring-methodology/)
 
 Read rule and page coverage, applicability and crawl stop reasons alongside the score. See [score reliability](../../guides/reports-and-coverage/#understand-score-reliability) for what the dashboard displays when measurements are incomplete or unavailable.
