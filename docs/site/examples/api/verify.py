@@ -284,7 +284,8 @@ def main():
         project = work / "embed"
         (project / "src").mkdir(parents=True)
         (work / "sonjoo-seo-audit").symlink_to(ROOT, target_is_directory=True)
-        shutil.copyfile(ROOT / "Cargo.lock", project / "Cargo.lock")
+        for name in ("Cargo.lock", "rust-toolchain.toml"):
+            shutil.copyfile(ROOT / name, project / name)
         for name in ("Cargo.toml", "src/main.rs"):
             (project / name).write_text(snippet("rust/embedding.md", name), encoding="utf-8")
         result = subprocess.check_output(

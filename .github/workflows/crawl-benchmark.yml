@@ -26,7 +26,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ inputs.profile == 'reference' && '0' || '1' }}
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v7.1.0
         if: inputs.profile == 'rendered'

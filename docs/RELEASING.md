@@ -81,9 +81,9 @@ The MSI installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`. In Powe
 Use Terminal on a Mac with Apple silicon to build the disk image. The release workflow builds and verifies the package on macOS 15. Install Git, [Rustup](https://rustup.rs/), Python 3.11 or newer, and the Xcode command-line tools. Run the commands from the repository root at the release tag you want to build.
 
 ```sh
-toolchain=1.100.1
 target=aarch64-apple-darwin
-rustup toolchain install "$toolchain" --profile minimal --target "$target"
+rustup toolchain install
+rustup target add "$target"
 export CARGO_TARGET_DIR=target
 version=$(python3 scripts/package_release.py version)
 binary="target/$target/release/sonjoo"
@@ -92,8 +92,8 @@ python3 -m venv target/dmg-tooling
 target/dmg-tooling/bin/python -m pip install --require-hashes --only-binary=:all: \
   -r scripts/packaging/macos/requirements.txt
 
-rustup run "$toolchain" cargo build --locked --release --target "$target" --bin sonjoo
-rustup run "$toolchain" cargo metadata --locked --format-version 1 --filter-platform "$target" > target/cargo-metadata-macos.json
+cargo build --locked --release --target "$target" --bin sonjoo
+cargo metadata --locked --format-version 1 --filter-platform "$target" > target/cargo-metadata-macos.json
 archive=$(python3 scripts/package_release.py package --target "$target" \
   --binary "$binary" --cargo-metadata target/cargo-metadata-macos.json --output "$output")
 target/dmg-tooling/bin/python scripts/package_macos.py build --target "$target" --version "$version" \

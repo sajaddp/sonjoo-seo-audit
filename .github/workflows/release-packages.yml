@@ -29,7 +29,6 @@ jobs:
             target: x86_64-unknown-linux-gnu
             binary: sonjoo
     env:
-      RUSTUP_TOOLCHAIN: '1.100.1'
       CARGO_TARGET_DIR: target
       TARGET: ${{ matrix.target }}
       BINARY: ${{ matrix.binary }}
@@ -60,7 +59,9 @@ jobs:
           echo "value=$version" >> "$GITHUB_OUTPUT"
       - name: Install the pinned Rust toolchain
         shell: bash
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add "$TARGET"
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.runner }}-${{ matrix.target }}
@@ -132,7 +133,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     env:
-      RUSTUP_TOOLCHAIN: '1.100.1'
       CARGO_TARGET_DIR: target
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
       CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
@@ -158,7 +158,9 @@ jobs:
           "value=$version" >> $env:GITHUB_OUTPUT
       - name: Install the pinned Rust toolchain
         shell: bash
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add "$TARGET"
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-sources-${{ matrix.runner }}-${{ env.TARGET }}
