@@ -1397,7 +1397,7 @@ pub(crate) struct InventoryQuery<'a> {
 }
 
 impl<'a> InventoryQuery<'a> {
-    fn has_filters(&self) -> bool {
+    pub(crate) fn has_filters(&self) -> bool {
         self.search.is_some()
             || self.url_regex.is_some()
             || self.extraction.is_some()
@@ -1861,12 +1861,12 @@ fn text_state(value: Option<&str>) -> &'static str {
 }
 
 // Saved JSON can encode an HTTP code as either 200 or 200.0.
-fn recorded_status(value: &Value) -> Option<u16> {
+pub(crate) fn recorded_status(value: &Value) -> Option<u16> {
     let code = value.as_f64()?;
     (code.fract() == 0. && (100.0..600.0).contains(&code)).then_some(code as u16)
 }
 
-fn status_class(status: Option<u16>) -> &'static str {
+pub(crate) fn status_class(status: Option<u16>) -> &'static str {
     match status {
         Some(100..=199) => "1xx",
         Some(200..=299) => "2xx",

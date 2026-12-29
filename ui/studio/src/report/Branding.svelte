@@ -5,6 +5,9 @@
 
   let { context, restore } = $props();
   const sections = [['findings',t('Prioritized findings')],['categories',t('Category scores and coverage')],['advisory','E-E-A-T and GEO evidence']];
+  const pageSections = [['http','HTTP status class'], ['indexability','Indexability'],
+    ['incoming','Followed incoming occurrences'], ['referrers','Distinct referring pages · all link types']];
+  let filters = $state.raw(new URLSearchParams());
   let format = $state('');
   let values = $state.raw(new Map());
   let busy = $state(false), reviewed = $state(false), text = $state('');
@@ -14,6 +17,8 @@
   const issues = $derived(reviewNarrative(text,values));
   export async function open(type) {
     format = type;
+    filters = new URLSearchParams(context.crawlSelection);
+    for (const key of ['sort', 'order', 'direction']) filters.delete(key);
     values = context.citations();
     reviewed = false;
     await tick();
@@ -63,7 +68,11 @@
         for (const byte of bytes) binary += String.fromCharCode(byte);
         body.logo = btoa(binary);
       }
-      const response = await fetch(`${context.base}/export?format=${format}`, {
+      const params = new URLSearchParams({ format });
+      if (pageSections.some(([key]) => selected.some(section => section.startsWith(key)))) {
+        for (const [key, value] of filters) params.append(key, value);
+      }
+      const response = await fetch(`${context.base}/export?${params}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       if (!response.ok) {
@@ -109,12 +118,17 @@
     <fieldset class="pdf-sections" disabled={busy}>
       <legend>{t(html?'Include in the HTML':'Include in the PDF')}</legend>
       {#each sections as [value,name]}<label><input type="checkbox" name="sections" {value} checked/>{name}</label>{/each}
-      {#each [['coverage',t('Rule coverage')],['outcomes',t('Check outcomes')]] as [key,title]}
+      {#snippet choices(key, title)}
         <div class="pdf-distribution"><span>{title}</span>
           {#each ['Chart','Table'] as part}<label><input type="checkbox" name="sections" value={key+part} aria-label={title+' '+t(part)}/>{t(part)}</label>{/each}
         </div>
-      {/each}
-      <p class="muted">{t('Summary, scope and score limits are always included. Sections without data are omitted.')}</p>
+      {/snippet}
+      {@render choices('coverage',t('Rule coverage'))}
+      {@render choices('outcomes',t('Check outcomes'))}
+      <p class="muted">{t('Summary, scope and measurement limits are always included.')}</p>
+      <strong>{t('Page distributions')}</strong>
+      <p class="muted">{t(filters.size ? 'Only these distributions use the current Pages filters.' : 'All inventory URLs, including missing measurements.')}</p>
+      {#each pageSections as [key, title]}{@render choices(key,t(title))}{/each}
     </fieldset>
     <details class="pdf-narrative" bind:this={narrative}>
       <summary>{t('Custom summary or repair plan')}</summary>

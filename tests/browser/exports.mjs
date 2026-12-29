@@ -157,10 +157,25 @@ with ZipFile(argv[1]) as archive:
   await htmlDialog.getByLabel('Client name').fill('بازار مشتری');
   await htmlDialog.getByLabel('White label', { exact: false }).check();
   await htmlDialog.getByLabel('Prioritized findings').uncheck();
+  for (const section of ['HTTP status class Chart', 'Indexability Table', 'Followed incoming occurrences Chart',
+    'Followed incoming occurrences Table', 'Distinct referring pages · all link types Table']) {
+    const option = htmlDialog.getByLabel(section);
+    assert(!await option.isChecked());
+    await option.check();
+  }
   const branded = await download(htmlDialog.getByRole('button', { name: 'Download HTML' }), 'branded', 'html');
   const white = await readFile(branded, 'utf8');
   assert(white.includes('Morgan &amp; Birch &lt;SEO&gt;') && white.includes('بازار مشتری'));
   assert(!white.includes('Sonjoo') && !white.includes('Prioritized findings') && !white.includes('<script'));
+  const inventory = await (await page.request.get(base + '/api' + saved + '/crawl?limit=1')).json();
+  assert(inventory.total > 1);
+  assert.equal(white.split('Full inventory · ' + inventory.total + ' of ' + inventory.total + ' URLs').length - 1, 4);
+  const linksOnly = await page.request.post(base + '/api' + saved + '/export?format=client-html&path=alpha',
+    { data: { sections: ['incomingTable'], whiteLabel: true } });
+  assert(linksOnly.ok());
+  const partial = await linksOnly.text();
+  assert(partial.includes('Filtered Pages · 1 of ' + inventory.total + ' URLs'));
+  assert(partial.includes('Followed incoming occurrences') && !partial.includes('<h2>Indexability</h2>'));
   await htmlDialog.waitFor({ state: 'hidden' });
   await exportReport.click();
   await download(main.getByRole('link', { name: 'Client PDF', exact: true }), 'report', 'pdf');
@@ -170,7 +185,7 @@ with ZipFile(argv[1]) as archive:
   await dialog.getByLabel('Agency name').fill('Morgan & Birch <SEO>');
   await dialog.getByLabel('Client name').fill('Northwind Market');
   await page.setViewportSize({ width: 375, height: 812 });
-  for (const section of ['Check outcomes', 'Rule coverage']) {
+  for (const section of ['Check outcomes', 'Rule coverage', 'HTTP status class', 'Indexability', 'Followed incoming occurrences']) {
     const chart = await dialog.getByLabel(section + ' Chart').boundingBox();
     const table = await dialog.getByLabel(section + ' Table').boundingBox();
     assert.equal(chart.y, table.y, section + ' choices stay on the same row');
@@ -211,6 +226,9 @@ with ZipFile(argv[1]) as archive:
   await dialog.getByRole('button', { name: 'Download PDF' }).click();
   await dialog.getByText('Choose at least one report section.').waitFor();
   await dialog.getByLabel('Prioritized findings').check();
+  await dialog.getByLabel('HTTP status class Chart').check();
+  await dialog.getByLabel('Indexability Table').check();
+  await dialog.getByLabel('Followed incoming occurrences Chart').check();
   await dialog.getByRole('button', { name: 'Preview PDF' }).click();
   const openPreview = dialog.getByRole('link', { name: 'Open PDF preview' });
   await openPreview.waitFor();
@@ -227,6 +245,7 @@ with ZipFile(argv[1]) as archive:
     assert(!data.includes('SEO audit report | Sonjoo'));
   };
   checkOutline(await readFile(whitePath), 'Prioritized findings', 'Scores by category');
+  checkOutline(await readFile(whitePath), 'HTTP status class', 'Rule coverage');
   await dialog.waitFor({ state: 'hidden' });
   const empty = await page.request.post(base + '/api' + saved + '/export?format=pdf',
     { data: { whiteLabel: true, sections: [] } });
