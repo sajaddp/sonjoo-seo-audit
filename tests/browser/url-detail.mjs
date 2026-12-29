@@ -234,11 +234,18 @@ try {
   await inspect.press('Enter');
   await selected(article).waitFor();
   assert.equal(new URL(page.url()).hash, route(article) + `&from=fix-${titleRule}`);
+  const headingFocus = await main.locator(fixHash).evaluateHandle(heading => {
+    let focused = false;
+    heading.addEventListener('focus', () => { focused = true; }, { once: true });
+    return () => focused;
+  });
   await detail.getByRole('link', { name: 'Back to prioritized fixes', exact: true }).press('Enter');
   // The original link stays visible behind the modal until hash navigation completes.
   await detail.waitFor({ state: 'hidden' });
   await inspect.waitFor();
   assert(await focusIs(inspect), 'Returning to prioritized fixes restores the original evidence link focus');
+  assert(!await headingFocus.evaluate(focused => focused()), 'Focus must not jump to the issue heading on return');
+  await headingFocus.dispose();
   await inspect.press('Enter');
   await selected(article).waitFor();
   const fixForTitle = detail.locator(`a[href="${fixHash}"]`).filter({ hasText: 'Open in prioritized fixes' });

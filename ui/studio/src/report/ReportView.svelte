@@ -164,11 +164,6 @@
     if (destination?.from && ['fix-queue', 'report-findings', 'site-architecture', 'search-console'].includes(activeSection)) {
       urlOpener = { from: destination.from, element: anchor };
     }
-    // Return focus in the same interaction, before the browser schedules hashchange.
-    if (anchor.id === 'crawl-return' && urlOpener?.from === anchor.hash.slice(1) && urlOpener.element.isConnected) {
-      sections.get('crawl-explorer').view?.leave();
-      urlOpener.element.focus({ preventScroll: true });
-    }
     if (anchor.hash === location.hash) {
       show(decodeHash(), true);
     }
