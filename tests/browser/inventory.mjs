@@ -86,6 +86,11 @@ try {
   await page.goto(base + '/settings#ai');
   const ai = main.locator('#ai');
   await ai.getByText('Not connected').waitFor();
+  await ai.getByText(/Use Ask AI in a report/).waitFor();
+  const contentHelp = ai.getByText(/How long do customers have to return an order/);
+  assert(await contentHelp.isHidden());
+  await ai.getByText('AI content review', { exact: true }).press('Enter');
+  await contentHelp.waitFor();
   const apiKey = ai.getByLabel('API key', { exact: true });
   assert(await apiKey.isHidden());
   await ai.getByLabel('Provider').selectOption('lmstudio');
@@ -99,6 +104,7 @@ try {
   await ai.getByLabel('USD per million tokens').fill('5');
   await ai.getByText('Use this model').click();
   await ai.getByText(/Ready for review/).waitFor();
+  assert.equal(await ai.getByRole('link', { name: 'Browse reports' }).getAttribute('href'), '/history');
   assert(!await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('fixture-api-key')));
   await ai.getByText('Disconnect', { exact: true }).click();
   await ai.getByText('Not connected').waitFor();
@@ -114,7 +120,7 @@ try {
   await ai.getByLabel('Provider').selectOption('chatgpt');
   assert(await apiKey.isHidden());
   await ai.getByText('Continue with ChatGPT', { exact: true }).waitFor();
-  await ai.getByText(/How long do customers have to return an order/).waitFor();
+  await contentHelp.waitFor();
   const method = ai.getByRole('combobox', { name: 'Connection method' });
   await method.selectOption('token');
   const accessToken = ai.getByLabel('ChatGPT access token', { exact: true });
