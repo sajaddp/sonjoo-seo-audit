@@ -195,3 +195,14 @@ assert.doesNotMatch(JSON.stringify(observation), /first/);
 const [chromiumLcp] = performanceMeasures('browser', '', []);
 assert.equal(chromiumLcp.read({ url: perfUrl, status: 200, domChanges: 'Failed' }).band, 'Failed');
 assert.equal(chromiumLcp.read({ url: perfUrl, status: 200 }).band, 'Missing');
+
+import { depthMeasures } from '../ui/workbench/distributions.js';
+const depthRows = [
+  { crawlDepth: 0, linkDistance: 0 }, { crawlDepth: 0, linkDistance: 3 },
+  { crawlDepth: 5, linkDistance: 1 }, { depth: 10, linkDistance: 12 },
+  { crawlDepth: 34, reachability: 'unreachable-linked' }, { crawlDepth: null, depth: 0 },
+];
+assert.deepEqual(depthRows.map(row => depthMeasures('linked')[0].read(row).band), ['0', '0', '5', '10+', '10+', 'Unmeasured']);
+assert.deepEqual(depthRows.map(row => depthMeasures('linked')[1].read(row).band), ['0', '3', '1', '10+', 'No observed path', 'Unmeasured']);
+assert.equal(depthMeasures('list')[1].read({ reachability: 'orphan-candidate' }).band, 'Unmeasured');
+assert.equal(depthMeasures('linked')[1].read({ reachability: 'orphan-candidate' }).band, 'No observed path');

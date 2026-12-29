@@ -1,13 +1,17 @@
 <script>
   import { tick } from 'svelte';
+  import { counted } from '../../../workbench/core.js';
   import { t } from '../../../workbench/locale.js';
   import { scanSummary } from '../../../workbench/distributions.js';
   import { download } from '../../../workbench/tools.js';
   import DataTable from '../start/DataTable.svelte';
   import InventoryLink from './InventoryLink.svelte';
 
-  let { endpoint, selection, measures, label } = $props();
+  let { endpoint, selection, measures, label, switchable = false } = $props();
   let result = $state.raw(null), group = $state.raw(null), message = $state('');
+  let active = $state(0);
+  const paths = $derived(switchable && result?.series[1]);
+  const unavailable = $derived(paths && !paths.measured && !paths.counts.has('No observed path'));
   let page = $state(0), title = $state(), drill;
   const pageSize = 50;
 
@@ -37,6 +41,12 @@
     }).catch(error => { if (!signal.aborted) message = error.message; });
     return () => { controller.abort(); drill?.abort(); };
   });
+
+  function switchMeasure() {
+    drill?.abort();
+    group = null;
+    message = '';
+  }
 
   async function open(m, band, cursor = 0, start = 0) {
     drill?.abort();
@@ -73,14 +83,23 @@
 
 <p role="status">{message}</p>
 {#if result?.total}
-  <strong>{label} · {t('Shares use all {count} filtered URLs.', { count: result.total })}</strong>
-  {#if !result.series.some(m => m.measured)}
+  <strong>{#if !switchable}{label} · {/if}{t('Shares use all {count} filtered URLs.', { count: result.total })}</strong>
+  {#if switchable}
+    <label class="field">{t('Measure')}
+      <select bind:value={active} onchange={switchMeasure}>
+        {#each result.series as m, i}
+          <option value={i} disabled={i > 0 && unavailable && active !== i}>{t(m.label)}</option>
+        {/each}
+      </select>
+    </label>
+    {#if unavailable}<p class="muted">{t('No link distance evidence in this selection.')}</p>{/if}
+  {:else if !result.series.some(m => m.measured)}
     <p>{t('No comparable page measurements for this selection.')}</p>
   {/if}
   <div class="band-charts">
-    {#each result.series as m}
+    {#each switchable ? [result.series[active]] : result.series as m}
       <section>
-        <h4>{t(m.label)}</h4>
+        {#if !switchable}<h4>{t(m.label)}</h4>{/if}
         <p>{t('{count} of {total} measured', { count: m.measured, total: result.total })}</p>
         {#if m.good != null}
           <small>{t('Good')} ≤ {m.good} · {t('Needs improvement')} ≤ {m.poor} · {t('Poor')} &gt; {m.poor}</small>
@@ -88,7 +107,7 @@
         <DataTable label={t(m.label)} headers={['Range', 'URLs', 'Share']}>
           {#each [...m.counts].sort(([a],[b]) => (m.order.indexOf(a) + 1 || 100) - (m.order.indexOf(b) + 1 || 100)) as [band, n]}
             <tr>
-              <td><button type="button" class="inline-action" onclick={() => open(m, band)}>{t(band)}</button></td>
+              <td><button type="button" class="inline-action" onclick={() => open(m, band)}><bdi>{t(band)}</bdi></button></td>
               <td>{n}</td>
               <td>{(100 * n / result.total).toFixed(1)}%<progress aria-hidden="true" max={result.total} value={n}></progress></td>
             </tr>
@@ -99,7 +118,7 @@
   </div>
 {/if}
 {#if group}
-  <h4 bind:this={title} tabindex="-1">{t(group.m.label)} · {t(group.band)} · {group.count} {t('URLs')}</h4>
+  <h4 bind:this={title} tabindex="-1">{t(group.m.label)} · {t(group.band)} · {counted(group.count, 'URL')}</h4>
   <div class="row">
     <button type="button" onclick={save}>{t('Export JSON')} · {group.start + 1}–{group.start + group.rows.length}</button>
     {#if group.start + group.rows.length < group.count}
@@ -127,6 +146,11 @@
 <style>
   .band-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 16px; }
   section { min-width: 0; }
+  section:only-child { grid-column: 1 / -1; }
+  .band-charts tr { position: relative; }
+  .band-charts button.inline-action::after { content: ''; position: absolute; inset: 0; }
+  .band-charts td:last-child { width: 40%; }
+  label.field { width: min(100%, 24rem); }
   small { display: block; font-size: .82rem; color: var(--muted); }
   progress { display: block; width: 100%; height: .6rem; accent-color: var(--link); }
   td { font-variant-numeric: tabular-nums; }

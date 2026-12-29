@@ -156,6 +156,7 @@ Select a result, then a group to review its matching URLs. Check the HTML and HT
 
 - Title, description and heading lengths use characters. Main text uses Unicode words. Band labels include the lower bound and exclude the upper bound. Flesch reading ease is limited to eligible English text.
 - Image counts refer to occurrences. A page may occur in multiple alternative-text groups. Explicit presentation or hidden markup is reported separately for empty alternatives. Examples show up to three occurrences per category and page with queries hidden. Several hreflang values can also describe one page.
+- Open **URL distribution by depth** in Pages for a histogram of all filtered URLs, independent of link scores. Each seed starts at scheduling depth zero. Switch to shortest observed link distance from the entry when available. List and sitemap crawls may lack that graph. A disconnected branch or orphan candidate has no observed path. Missing evidence stays unmeasured. Select a level to inspect or export its URLs (up to 2,000 per batch). The 10+ group preserves exact levels in the export.
 - Link scores are plotted against shortest observed link distance. Repeated followed links and distinct referring pages answer different questions. A missing measurement is unknown.
 - Canonical states are exclusive. Another destination may be intentional. Target status comes from recorded inventory responses. Redacted queries and unobserved destinations have unknown status.
 

@@ -13,6 +13,8 @@
   import Icon from '../Icon.svelte';
   import Inventory from './Inventory.svelte';
   import Inspector from './Inspector.svelte';
+  import Bands from './Bands.svelte';
+  import { depthMeasures } from '../../../workbench/distributions.js';
   import Distributions from './Distributions.svelte';
   import Performance from './Performance.svelte';
   import Segments from './Segments.svelte';
@@ -24,6 +26,7 @@
   const endpoint = untrack(() => context.base + '/crawl');
   const address = untrack(() => context.result.url ?? context.audit?.startUrl);
   const site = safeAddress(address);
+  let depthOpen = $state(false);
   let grid = $state(), inspector, prompts, charts, performance = $state(), social;
   const narrow = new MediaQuery('(max-width: 760px)');
   let roster, toolsTitle, redirects, evidence, opener;
@@ -103,7 +106,7 @@
   }
 
   function onloaded(data, first, changed, filtersChanged) {
-    applied = grid.current().applied;
+    if (first || changed) applied = grid.current().applied;
     onlayout();
     if (first) scope = { coverage: data.coverage, mode: data.scope?.mode, invalidRows: data.invalidRows };
     const savedSocial = first && history.state?.social;
@@ -304,6 +307,15 @@
         </details>
       {/if}
     </div>
+    <details class="investigation-disclosure" bind:open={depthOpen}>
+      <summary>{t('URL distribution by depth')}</summary>
+      {#if depthOpen}
+        <div class="stack investigation-disclosure-body">
+          <p>{t('Each seed starts at depth 0. Scheduling depth can differ from the shortest link path from the crawl entry. A list crawl may have no single entry. 10+ groups all levels from 10 onwards.')}</p>
+          <Bands {endpoint} {selection} measures={depthMeasures(scope?.mode)} label={t('URL distribution by depth')} switchable/>
+        </div>
+      {/if}
+    </details>
     <Distributions bind:this={charts} {endpoint} {selection}/>
     {#if scope}<CrawlCoverage {...scope}/>{/if}
   </div>

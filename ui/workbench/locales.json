@@ -9,6 +9,10 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "Each seed starts at depth 0. Scheduling depth can differ from the shortest link path from the crawl entry. A list crawl may have no single entry. 10+ groups all levels from 10 onwards.": {"fa": "عمق هر نشانی آغازین صفر است. عمق زمان‌بندی خزش می‌تواند با کوتاه‌ترین مسیر لینک از نقطهٔ شروع متفاوت باشد. خزش فهرستی ممکن است شروع واحدی نداشته باشد. عمق‌های ۱۰ به بالا یک گروه‌اند.", "ar": "يبدأ كل عنوان أولي بعمق صفر. قد يختلف عمق الجدولة عن أقصر مسار روابط من نقطة البداية. قد لا تكون للقائمة بداية واحدة. تُجمع الأعماق من 10 فأكثر.", "zh-CN": "每个种子网址从深度 0 开始。调度深度可能与抓取入口的最短链接路径不同。列表抓取可能没有唯一入口。10+ 包括所有深度不小于 10 的网址。", "ru": "Глубина каждого начального URL равна 0. Она может отличаться от кратчайшего пути от входной страницы. У списка может не быть единой точки входа. Уровни от 10 объединены.", "tr": "Her başlangıç URL’sinin derinliği 0’dır. Tarama derinliği, girişten en kısa bağlantı yolundan farklı olabilir. Listede tek giriş olmayabilir. 10 ve üstü birlikte gösterilir."},
+    "No link distance evidence in this selection.": {"fa": "برای این انتخاب فاصلهٔ لینک ثبت نشده است.", "ar": "لا توجد بيانات لمسافة الروابط في هذا التحديد.", "zh-CN": "所选网址没有链接距离数据。", "ru": "Нет данных о расстояниях по ссылкам в выборке.", "tr": "Bu seçimde bağlantı mesafesi verisi yok."},
+    "Measure": {"fa": "معیار", "ar": "المقياس", "zh-CN": "度量", "ru": "Показатель", "tr": "Ölçüt"},
+    "URL distribution by depth": {"fa": "توزیع نشانی‌ها بر اساس عمق", "ar": "توزيع العناوين حسب العمق", "zh-CN": "网址深度分布", "ru": "Распределение URL по глубине", "tr": "Derinliğe göre URL dağılımı"},
     "First batch": {"fa": "دستهٔ اول", "ar": "المجموعة الأولى", "zh-CN": "第一批", "ru": "Первая партия", "tr": "İlk grup"},
     "Next batch": {"fa": "دستهٔ بعدی", "ar": "المجموعة التالية", "zh-CN": "下一批", "ru": "Следующая партия", "tr": "Sonraki grup"},
     "Range": {"fa": "بازه", "ar": "النطاق", "zh-CN": "范围", "ru": "Диапазон", "tr": "Aralık"},

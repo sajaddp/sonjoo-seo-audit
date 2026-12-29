@@ -949,12 +949,42 @@ try {
   await pageSize.selectOption('50');
   await matchResult('Showing 1–50 of 68 URLs');
   assert.equal(await table.locator('tbody tr').count(), 50);
+  const depthToggle = main.locator('summary').filter({ hasText: 'URL distribution by depth' });
+  const histogram = depthToggle.locator('..');
+  await depthToggle.click();
+  const depthTotal = async expected => {
+    await histogram.getByText('Shares use all ' + expected + ' filtered URLs.', { exact: false }).waitFor();
+    assert.equal(await histogram.locator('.band-charts td:nth-child(2)').evaluateAll(cells =>
+      cells.reduce((sum, cell) => sum + Number(cell.textContent), 0)), expected);
+  };
+  await depthTotal(68);
+  await histogram.getByRole('combobox').selectOption({ label: 'Shortest observed link distance' });
+  await histogram.getByRole('button', { name: '0', exact: true }).click();
+  await histogram.getByRole('button', { name: /Export JSON · 1–1/ }).waitFor();
   await pageNumber.fill('2');
   await pageNumber.press('Enter');
   await matchResult('Showing 51–68 of 68 URLs');
+  await depthTotal(68);
+  assert(await histogram.getByRole('button', { name: /Export JSON · 1–1/ }).isVisible());
   assert.equal(await table.locator('tbody tr').count(), 18);
   assert.match(await table.locator('tbody td[data-column="title"]').first().innerText(), /Not measured/);
   await main.getByRole('button', { name: 'Previous URLs' }).click();
+  await matchResult('Showing 1–50 of 68 URLs');
+
+  await search.fill('SKU-482');
+  await matchResult('Showing 1–3 of 3 URLs');
+  await depthTotal(3);
+  assert.equal(await histogram.locator('option:checked').innerText(), 'Shortest observed link distance');
+  await histogram.locator('.band-charts button').first().click();
+  const depthExport = page.waitForEvent('download');
+  await histogram.getByRole('button', { name: /Export JSON/ }).click();
+  const depthData = JSON.parse(await readFile(await (await depthExport).path(), 'utf8'));
+  assert.equal(depthData.metric, 'Shortest observed link distance');
+  assert.equal(depthData.total, 3);
+  const filtered = await table.locator('tbody a').evaluateAll(nodes => nodes.map(n => n.dataset.crawlUrl));
+  assert(depthData.rows.length && depthData.rows.every(row => filtered.includes(row.url)));
+  await depthToggle.click();
+  await search.fill('');
   await matchResult('Showing 1–50 of 68 URLs');
 
   await columns.click();
