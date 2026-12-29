@@ -1,8 +1,8 @@
 import { brokenTargets } from '../studio/src/report/evidence.js';
-import { statusLabels, findingHash, fixHash, needsReview, defaultClass, severityBreakdown, searchable } from '../studio/src/report/rules.js';
+import { statusLabels, findingHash, fixHash, needsReview, defaultClass, severityBreakdown, searchable, searchRules } from '../studio/src/report/rules.js';
 import { SvelteMap } from 'svelte/reactivity';
-import { language, t } from './locale.js';
-import { citations } from './planning.js';
+import { isolateLtr, language, translated, t } from './locale.js';
+import { auditHealth, citations } from './planning.js';
 import { api, affectedReach, classificationLabels, counted, inventoryBreakdown, destinationCounts, statusClasses, indexabilityNames, sharedTarget, conservativeScoreBounds, getInfo, issueAction, issueAdvice, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld } from './core.js';
 
 const reasons = {
@@ -34,6 +34,17 @@ function findingMessage(row) {
   if (row.status === 'pass' && row.scoringRole === 'unmeasured') {
     if (row.reason === 'resources-blocked' || row.reason === 'render-unverified') return null;
     if (row.details?.renderedEvidence === 'unmeasured') return reasons['render-unverified'];
+  }
+  if (translated && row.message) {
+    const http = /^HTTP ([45]\d\d) replaced the requested page$/.exec(row.message);
+    if (http) return t('HTTP {status} replaced the requested page', { status: http[1] });
+    const duplicate = /^Duplicate description found on (\d+) pages$/.exec(row.message);
+    if (duplicate) return t('Duplicate description found on {count} pages', { count: countFormat.format(duplicate[1]) });
+    const length = /^Meta description is too (short|long) \((\d+) characters\)\. Recommended: ([\d.]+-[\d.]+) characters$/.exec(row.message);
+    if (length) return t(length[1] === 'short'
+      ? 'Meta description is too short ({length} characters). Recommended: {range} characters'
+      : 'Meta description is too long ({length} characters). Recommended: {range} characters',
+      { length: countFormat.format(length[2]), range: isolateLtr(length[3]) });
   }
   return t(row.message);
 }
@@ -146,30 +157,32 @@ function reportPriorities(entries, fixes) {
 }
 
 // Search only evidence loaded for this audit. No provider, network request or saved prompt.
-function askReport(entries, fixes) {
-  function preview(results, total, href) {
+function askReport(entries, fixes, fixesByRule) {
+  function preview(results, total, href, search) {
     if (total > results.length) results.push({
       title: t('First {count} of {total}', { count: countFormat.format(results.length), total: countFormat.format(total) }),
-      detail: t(href === '#fix-queue' ? 'All issues' : 'Review all checks'), href,
+      detail: t(search ? 'Show all results' : href === '#fix-queue?all' ? 'All issues' : 'Review all checks'), href, search,
     });
     return results;
   }
   function answer(question) {
-    const query = searchable(question).replace(/[?؟？]+$/u, '');
+    const search = question.replace(/[?؟？]+$/u, '').trim();
+    const query = searchable(search);
+    if (!query) return [];
     const matches = text => query === searchable(text).replace(/[?؟？]+$/u, '');
     if (matches(t('What should I fix first?')) || matches(t('Priority fixes'))) {
       return fixes.length ? preview(fixes.slice(0, 3).map(fix => ({
         href: fixHash(fix.ruleId), title: t(repairName(fix)),
         detail: [needsReview(fix) && t('Needs verification'), affectedReach(fix), t(fix.priorityReason)].filter(Boolean).join(' · '),
-      })), fixes.length, '#fix-queue') : [{ title: t('No prioritized fixes'), href: '#report-findings' }];
+      })), fixes.length, '#fix-queue?all') : [{ title: t('No prioritized fixes'), href: '#report-findings' }];
     }
     const missing = matches(t('What was not measured?')) || matches(t('Not measured'));
     const rows = missing ? entries.filter(entry => entry.status === 'not-measured')
-      : entries.filter(entry => query && (entry.haystack.includes(query) || entry.pageText.includes(query)));
+      : searchRules(entries, search, fixesByRule);
     return preview(rows.slice(0, 5).map(entry => ({
       href: findingHash(entry.id), title: entry.name,
       detail: [t(statusLabels[entry.status]), findingMessage(entry.row) || reasons[entry.row.reason]].filter(Boolean).join(' · '),
-    })), rows.length, missing ? '#report-findings?status=not-measured' : '#report-findings');
+    })), rows.length, missing ? '#report-findings?status=not-measured' : '#report-findings', missing ? undefined : search);
   }
   return answer;
 }
@@ -191,7 +204,7 @@ export function reportSummary(context, entries, fixes) {
   const warnings = recordedOutcomeCount(result, 'measured', 'warn');
   const attempted = result.coverage?.attempted;
   const metrics = [{
-    name: t('Pages checked'), value: pages, href: context.architectureAvailable ? '#crawl-explorer' : null,
+    name: t('Pages checked'), value: pages, href: context.architectureAvailable ? '#crawl-explorer?measurement=measured' : null,
     detail: Number.isFinite(attempted) && attempted !== pages ? t('{count} attempted', { count: attempted }) : null,
   }];
   for (const [name, outcome, scored] of [[t('Failed rules'), 'fail', failures], [t('Rules with warnings'), 'warn', warnings]]) {
@@ -199,7 +212,11 @@ export function reportSummary(context, entries, fixes) {
     metrics.push({ name, value: count(outcome), href: '#report-findings?status=' + outcome,
       detail: scored != null ? t('Page results · {scored} scored · {diagnostic} diagnostic', { scored, diagnostic }) : null });
   }
-  const overview = { score: measured ? score : lowerScore ?? null, minimum: lowerScore != null, insufficient, metrics };
+  const overview = {
+    health: auditHealth(result, pages, failures > 0 || warnings > 0), partial: provisional, metrics, insufficient,
+    score: measured ? score : lowerScore ?? null, minimum: lowerScore != null,
+    subset: provisional && Number.isFinite(score) ? score : null,
+  };
   const browser = result.coverage?.browser;
   const inventory = context.architectureAvailable && result.extras.crawlIndex.coverage;
   const broken = entries.some(entry => entry.id === 'links-broken-internal' && entry.status === 'fail');
@@ -254,7 +271,6 @@ export function reportSummary(context, entries, fixes) {
         [t('Measured category weight'), reliability.measuredCategoryWeight],
         [t('Applicable category weight'), reliability.applicableCategoryWeight],
         [t('Nominal category weight'), reliability.nominalCategoryWeight],
-        [t('Provisional measured subset'), provisional && Number.isFinite(score) ? `${score} / 100` : null],
       ],
     };
   }
@@ -309,7 +325,7 @@ export function reportSummary(context, entries, fixes) {
     ];
   }
   const widgets = {
-    score: [t('Score and totals'), overview],
+    score: [t('Audit health and totals'), overview],
     repairs: [t('Repair priorities'), reportPriorities(entries, fixes)],
     http: [t('HTTP status'), inventoryBreakdown(inventory, 'statusClass', statusClasses)],
     indexability: [t('Indexability'), inventoryBreakdown(inventory, 'indexability', indexabilityNames)],
@@ -318,8 +334,30 @@ export function reportSummary(context, entries, fixes) {
   };
   const offer = context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
       && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0;
+  // Send only rule identifiers, outcomes and counts. Never include captured
+  // text, URLs, finding messages, configuration or the raw report.
+  function chatSummary(question) {
+    const query = searchable(question);
+    const terms = query.split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 2);
+    const relevant = entries.map(({ id, name, status }) => {
+      const label = searchable(id + ' ' + name);
+      const hits = query.includes(id) ? Infinity : terms.filter(term => label.includes(term)).length;
+      return { id, status, hits };
+    }).filter(row => row.hits).sort((a, b) => b.hits - a.hits);
+    const check = ({ id, status }) => ({ id, status });
+    return {
+      pages, attempted, health: overview.health, partial: provisional, completedWithGaps: !!status,
+      failedRules: count('fail'), warnings: count('warn'), notMeasured: count('not-measured'),
+      topFixes: fixes.slice(0, 10).map(fix => ({
+        id: fix.ruleId, status: needsReview(fix) ? 'needs-verification' : fix.status,
+        affectedUrls: fix.affectedUrls, scope: fix.targetScope, role: fix.scoringRole,
+      })),
+      matchingChecks: relevant.slice(0, 12).map(check),
+      missingChecks: entries.filter(entry => entry.status === 'not-measured').slice(0, 6).map(check),
+    };
+  }
   return {
-    widgets, pages, attempted, result, bounds, lowerScore, count, status, offer, broken, answer: askReport(entries, fixes),
+    widgets, pages, attempted, result, bounds, lowerScore, count, status, offer, broken, chatSummary, answer: askReport(entries, fixes, context.fixesByRule),
     context, setup, settings, scope,
   };
 }

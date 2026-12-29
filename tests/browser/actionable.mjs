@@ -172,7 +172,8 @@ try {
   await page.evaluate(() => localStorage.removeItem('sonjoo.summary.layout'));
   await page.setViewportSize({ width: 1360, height: 980 });
   const queue = baseline.result.reportSummary.repairQueue;
-  await page.getByRole('link', { name: 'Ask Sonjoo', exact: true }).press('Enter');
+  assert.equal(await report.locator('.report-metrics a').first().getAttribute('href'), '#crawl-explorer?measurement=measured');
+  await page.getByRole('link', { name: 'Search this report', exact: true }).press('Enter');
   const prompt = report.locator('#ask-sonjoo');
   await report.locator('#ask-sonjoo:focus').waitFor();
   const answer = report.locator('.ask-response');
@@ -185,7 +186,7 @@ try {
   await answer.locator('a').first().waitFor();
   assert.equal(await answer.locator('a').first().getAttribute('href'), '#fix-' + queue[0].ruleId);
   if (queue.length > 3) {
-    await answer.locator('a[href="#fix-queue"]').getByText('First 3 of ' + queue.length).waitFor();
+    await answer.locator('a[href="#fix-queue?all"]').getByText('First 3 of ' + queue.length).waitFor();
   }
   await prompt.fill('private-test-prompt');
   await prompt.press('Enter');
@@ -202,6 +203,86 @@ try {
   await report.locator('#ask-sonjoo:focus').waitFor();
   await answer.getByRole('button', { name: 'Clear' }).press('Enter');
   assert.equal(await answer.locator('a').count(), 0);
+  // The chat is opt-in. No local query, page bodies or URLs belong in its context.
+  const ask = report.locator('.report-ask');
+  const chatCalls = [];
+  let model = null;
+  const providerRoute = async route => {
+    const body = route.request().postDataJSON();
+    if (body.action === 'prompt-status') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(model) });
+    }
+    assert.equal(body.action, 'report-chat');
+    chatCalls.push(body);
+    return route.fulfill({ json: { answer: chatCalls.length === 1
+      ? 'Check the evidence. <img src=x>' : 'Review ' + linkRule + ' and unknown-rule.' } });
+  };
+  await page.route('**/api/measurements', providerRoute);
+  await prompt.fill('private-test-prompt');
+  await ask.getByRole('button', { name: 'Ask AI' }).click();
+  await ask.getByRole('link', { name: 'AI settings' }).waitFor();
+  model = { provider: 'gemini', model: 'example', connectionId: 'session', ratePerMillion: 5 };
+  await ask.getByRole('button', { name: 'Refresh connection' }).click();
+  const chatInput = ask.getByRole('textbox');
+  const approve = ask.getByRole('checkbox');
+  const send = ask.getByRole('button', { name: 'Send' });
+  assert.equal(await chatInput.inputValue(), '');
+  await chatInput.fill('Fix?');
+  await approve.check();
+  await chatInput.fill('What failed?');
+  assert(!await approve.isChecked() && await send.isDisabled());
+  assert.equal(chatCalls.length, 0);
+  await approve.check();
+  await send.click();
+  const chatLog = ask.getByRole('log');
+  await chatLog.getByText('Check the evidence. <img src=x>').waitFor();
+  assert.equal(await chatLog.locator('img').count(), 0);
+  assert(!await approve.isChecked());
+  assert.equal(chatCalls[0].consent, 'gemini/example');
+  assert.equal(chatCalls[0].summary.topFixes[0].id, queue[0].ruleId);
+  assert.doesNotMatch(JSON.stringify(chatCalls[0]), /private-test-prompt|https?:\/\/|pageText/);
+  await chatInput.fill('Why?');
+  await approve.check();
+  await send.click();
+  await chatLog.locator('p').nth(1).waitFor();
+  assert.deepEqual(chatCalls[1].previous, { question: 'What failed?', answer: 'Check the evidence. <img src=x>' });
+  const citation = chatLog.getByRole('link', { name: linkRule });
+  assert.equal(await chatLog.getByRole('link').count(), 1);
+  assert.equal(await citation.getAttribute('href'), '#fix-' + linkRule);
+  await citation.press('Enter');
+  await main.locator('h3#fix-' + linkRule).waitFor();
+  // Two visits to Summary should remember two separate origins, even for the same issue.
+  await page.locator('.report-nav a[href="#report"]').click();
+  const priorityLink = report.locator('.report-priority-list a').first();
+  await priorityLink.waitFor();
+  await priorityLink.press('Enter');
+  await fixQueue.waitFor();
+  await page.goBack();
+  await report.locator('.report-priority-list a:focus').waitFor();
+  await page.goBack();
+  await main.locator('h3#fix-' + linkRule).waitFor();
+  await page.goBack();
+  await chatLog.locator('a:focus').waitFor();
+  await editor.press('Enter');
+  const showRepairs = report.getByRole('checkbox', { name: 'Show Repair priorities' });
+  await showRepairs.uncheck();
+  await citation.waitFor();
+  await showRepairs.check();
+  await editor.press('Enter');
+  assert.equal(await chatLog.locator('p').count(), 2);
+  assert.equal(chatCalls.length, 2);
+  await chatInput.fill('Unsent draft');
+  await approve.check();
+  await ask.getByRole('button', { name: 'Clear chat' }).click();
+  assert.equal(await chatLog.innerText(), '');
+  assert.equal(await chatInput.inputValue(), 'Unsent draft');
+  assert(!await approve.isChecked() && await send.isDisabled());
+  assert(await chatInput.evaluate(node => document.activeElement === node));
+  await ask.getByRole('button', { name: 'Search this report' }).click();
+  assert.equal(await prompt.inputValue(), 'private-test-prompt');
+  await prompt.clear();
+  await page.unroute('**/api/measurements', providerRoute);
+
   const diagnostic = queue.find(({ ruleId }) => ruleId === diagnosticRule);
   const brokenLink = queue.find(({ ruleId }) => ruleId === linkRule);
   assert.equal(diagnostic.scoringRole, 'diagnostic');

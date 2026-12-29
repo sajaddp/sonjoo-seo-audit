@@ -89,7 +89,12 @@ try {
   await page.goto(base + defective.path);
   const main = page.locator('main');
   await main.getByRole('heading', { name: 'Audit report', exact: true }).waitFor();
-  await main.getByText(/provisional/i).first().waitFor();
+  await main.locator('.report-health').getByText('Poor', { exact: true }).waitFor();
+  await main.getByText('Based on partial measurements', { exact: true }).waitFor();
+  const details = main.getByText('Score details', { exact: true });
+  await details.click();
+  await main.getByText('Provisional measured subset', { exact: true }).waitFor();
+  await details.click();
   if (screenshots) {
     await mkdir(screenshots, { recursive: true });
     await page.screenshot({ path: join(screenshots, 'provisional-desktop.png') });
@@ -102,6 +107,8 @@ try {
   assert(score(blockedEntry) <= 49, 'A verified noindex entry cannot receive a passing score');
   assert(score(healthy) > 49, 'The intentional login exclusion must leave the entry uncapped');
   assert.equal(blockedEntry.result.scoreCap.caps[0].reason, 'The intended public entry page declares noindex.');
+  await page.goto(base + blockedEntry.path);
+  await main.locator('.report-health').getByText('Critical', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ healthy: score(healthy), metadata: score(metadata), security: score(security),
     defective: score(defective), scoreGapPoints, entryBlocked: score(blockedEntry) }));

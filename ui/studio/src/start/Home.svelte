@@ -181,7 +181,7 @@
             <Icon name="sites" size={16} />
             <h2><a href={'/sites?' + new URLSearchParams({domain: audit.domain})}><bdi>{audit.domain || reportTitle(audit)}</bdi></a></h2>
             {#if Number.isFinite(audit.pagesAudited)}
-              {#if audit.hasCrawlInventory}<a href={report + '#crawl-explorer'}>{pageCount}</a>{:else}<span>{pageCount}</span>{/if}
+              {#if audit.hasCrawlInventory}<a href={report + '#crawl-explorer?measurement=measured'}>{pageCount}</a>{:else}<span>{pageCount}</span>{/if}
             {/if}
             <time datetime={audit.startedAt}>{formatDate(audit.startedAt)}</time>
           </div>

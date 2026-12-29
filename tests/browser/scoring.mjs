@@ -45,6 +45,15 @@ try {
   async function audit(categories, includeRules) {
     const query = new URLSearchParams({ url: targetUrl.href, mode: 'single', save: 'false' });
     await page.goto(base + '/run?' + query);
+    const plan = main.locator('.run-review');
+    const aiHelp = exact(plan, 'Export for AI or connect via MCP');
+    await aiHelp.waitFor();
+    assert.equal(await exact(plan, 'How it works').isVisible(), false);
+    await aiHelp.press('Enter');
+    await exact(plan, 'How it works').waitFor();
+    assert.match(await exact(plan, 'How it works').getAttribute('href'), /ai\/review-reports\/#export-a-report$/);
+    assert.match(await exact(plan, 'Set up MCP').getAttribute('href'), /ai\/mcp\/$/);
+    await aiHelp.press('Enter');
     await exact(main, 'Checks and collection').click();
     await exact(main, 'Rule selection for this audit').click();
     await exact(main, 'Select categories').click();
@@ -86,6 +95,39 @@ try {
     return file.path();
   }
 
+  async function aiExport(path) {
+    const trigger = main.getByRole('button', { name: 'Export for AI' });
+    await trigger.press('Enter');
+    const dialog = main.getByRole('dialog', { name: 'Export for AI' });
+    await dialog.getByText(/Nothing is sent automatically/).waitFor();
+    assert.match(await exact(dialog, 'Set up MCP').getAttribute('href'), /ai\/mcp\/$/);
+    const started = page.waitForEvent('download');
+    await dialog.getByRole('link', { name: 'Download AI report' }).click();
+    const file = await started;
+    assert.equal(file.url(), base + '/api' + path + '/export?format=llm');
+    assert.match(await readFile(await file.path(), 'utf8'), /<seo-audit/);
+    await context.grantPermissions(['clipboard-write','clipboard-read'], { origin:base });
+    const prompt = dialog.getByText(/^Analyze this SEO audit/);
+    assert.equal(await prompt.isVisible(), false);
+    await exact(dialog, 'Copy prompt').click();
+    await exact(dialog, 'Copied').waitFor();
+    await exact(dialog, 'Preview prompt').press('Enter');
+    await prompt.waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await prompt.innerText());
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state:'hidden' });
+    assert(await trigger.evaluate(button => button === document.activeElement));
+    await trigger.click();
+    assert.equal(await exact(dialog, 'Copied').count(), 0);
+    assert.equal(await prompt.isVisible(), false);
+    await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }); });
+    await exact(dialog, 'Copy prompt').click();
+    await exact(dialog, 'Clipboard unavailable. Select the text and copy manually.').waitFor();
+    assert(await prompt.isVisible());
+    await page.evaluate(() => { delete navigator.clipboard; });
+    await dialog.getByRole('button', { name:'Close' }).click();
+  }
+
   await page.goto(base + legacy);
   await reportHeading();
   await exact(main, 'Scoring model v8').waitFor();
@@ -93,9 +135,18 @@ try {
   await exact(focus, '55/100').waitFor();
   assert.equal((await json('/api' + legacy)).result.overallScore, 71);
 
+  const scoreMeter = main.getByRole('meter', { name:'Audit score', exact:true });
+  assert.equal(await scoreMeter.count(), 0);
+  await exact(main, 'Score details').click();
+  await exact(main, '71 / 100').waitFor();
+  assert.equal(await scoreMeter.getAttribute('value'), '71');
+
   const retained = await audit(labels, evidenceRules.join('\n'));
   await exact(main, 'Scoring model v11').waitFor();
+  await exact(main, 'Insufficient data').waitFor();
+  await exact(main, 'Score details').click();
   await exact(main, 'No score').waitFor();
+  await aiExport(retained);
   assert.equal(await main.getByRole('meter', { name: 'Audit score' }).count(), 0);
   for (const label of labels) await exact(focus, label).waitFor();
   assert.equal(await exact(focus, 'Evidence only').count(), 2);
@@ -158,6 +209,7 @@ try {
   await page.waitForURL('**/audits/*');
   await reportHeading();
   const saved = new URL(page.url()).pathname;
+  await aiExport(saved);
   const savedResult = (await json('/api' + saved)).result;
   assert.equal(savedResult.overallScore, null);
   assert.deepEqual(savedResult.reportSummary.focusAreas, result.reportSummary.focusAreas);
@@ -236,15 +288,17 @@ try {
   assert.deepEqual(mixedResult.reportSummary.fixQueue, scoredResult.reportSummary.fixQueue);
   assert.equal(scoredResult.scoreReliability.state, 'incomplete', 'A selective score is provisional');
   assert.equal(scoredResult.scoreHeadlineAvailable, false);
-  await exact(main, 'Insufficient evidence').waitFor();
-  await exact(main, 'Provisional measured subset').waitFor();
+  await exact(main, 'Insufficient data').waitFor();
+  assert.equal(await exact(main, 'Provisional measured subset').isVisible(), false);
   const snapshot = main.locator('.report-snapshot');
-  assert.equal(await snapshot.locator('.report-score').count(), 0);
+  assert.equal(await snapshot.locator('.score-ring').count(), 0);
   assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range|Provisional/);
   assert.equal(await main.getByRole('meter', { name: 'Provisional audit score' }).count(), 0);
   assert.equal(await main.getByRole('meter', { name: 'Audit score', exact: true }).count(), 0);
 
   await exact(snapshot, 'Score details').press('Enter');
+  await exact(snapshot, 'Insufficient evidence').waitFor();
+  await exact(snapshot, 'Provisional measured subset').waitFor();
   await exact(snapshot, 'Only selected checks ran. Run all checks to assess the site.').waitFor();
   assert.doesNotMatch(await snapshot.innerText(), /0\.00 \/ 100/);
 
@@ -263,14 +317,17 @@ try {
   } }), { times: 1 });
   await page.reload();
   await reportHeading();
-  await exact(snapshot, '69.85 / 100').waitFor();
+  const minimumScore = exact(snapshot, '69.85 / 100');
+  assert.equal(await minimumScore.isVisible(), false);
   const range = exact(snapshot, 'Estimated range 69.85–92.18 / 100.');
   assert.equal(await range.isVisible(), false);
   await exact(snapshot, 'Score details').press('Enter');
+  await minimumScore.waitFor();
   await range.waitFor();
-  assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range|Provisional/);
+  await exact(snapshot, 'Provisional measured subset').waitFor();
+  assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range/);
   assert.equal(await snapshot.getByRole('meter').count(), 0);
-  await main.getByText(/The summary shows the minimum score supported by this audit/).waitFor();
+  await main.getByText(/Missing measurements may raise the minimum score/).waitFor();
   await snapshot.getByRole('link', { name: 'Not measured (1)' }).click();
   const statusFilter = main.getByRole('combobox', { name: 'Status', exact: true });
   await statusFilter.waitFor();

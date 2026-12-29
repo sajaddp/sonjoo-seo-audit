@@ -480,13 +480,19 @@ impl Account {
     }
 }
 
-pub(super) fn review(client: &Client, token: &str, model: &str, text: &str) -> Result<Value> {
+pub(super) fn review(
+    client: &Client,
+    token: &str,
+    model: &str,
+    system: &str,
+    text: &str,
+) -> Result<Value> {
     let bytes = providers::response_bytes(
         client
             .post(format!("{RESOURCE}/responses"))
             .bearer_auth(token)
             .json(
-                &json!({"model":model,"store":false,"stream":true,"instructions":SYSTEM,
+                &json!({"model":model,"store":false,"stream":true,"instructions":system,
             "input":[{"role":"user","content":text}]}),
             ),
     )?;

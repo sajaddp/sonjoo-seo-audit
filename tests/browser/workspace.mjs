@@ -162,12 +162,23 @@ try {
   await page.waitForFunction(() => document.getElementById('audit-page-limit')?.value === '50');
   await main.getByRole('button', { name: 'Increase page limit', exact: true }).click();
   assert.equal(await limit.inputValue(), '51');
+  assert.equal(await websiteField.getAttribute('aria-invalid'), 'true');
+  assert(await main.locator('#audit-input-error').isVisible());
   await main.getByRole('button', { name: 'Decrease page limit', exact: true }).click();
   assert.equal(await limit.inputValue(), '50');
   await websiteField.fill('/relative-path');
   await main.getByRole('button', { name: 'Run audit' }).click();
   await page.waitForFunction(() => document.getElementById('audit-input-error')?.getClientRects().length > 0);
   assert(await websiteField.evaluate((input) => document.activeElement === input));
+
+  await websiteField.fill(fixture('/healthy'));
+  await main.locator('#audit-input-error').waitFor({ state: 'hidden' });
+  await limit.fill('0');
+  await main.getByRole('button', { name: 'Run audit' }).click();
+  await main.getByText('Enter a whole number of pages, at least 1.').waitFor();
+  assert.equal(await limit.getAttribute('aria-invalid'), 'true');
+  await limit.fill('1');
+  await main.locator('#audit-input-error').waitFor({ state: 'hidden' });
 
   const singlePage = new URLSearchParams({ url: fixture('/healthy?remove-title=1'), crawl: 'false', timeout: '' });
   await open('/run?' + singlePage, 'New audit');
@@ -193,7 +204,7 @@ try {
   assert.equal(firstOptions.crawl, false);
   assert.equal(firstOptions.categories, undefined);
   const first = await report();
-  const support = main.locator('.report-snapshot + .report-summary-block + .report-support');
+  const support = main.locator('.report-snapshot + .report-summary-block + .report-ask + .report-support');
   await support.getByRole('heading', { name: 'You just audited 1 page for free!' }).waitFor();
   assert.equal(await support.getByRole('link', { name: 'Donate to Sonjoo' }).getAttribute('href'), '/donate');
   await support.getByRole('button', { name: 'Maybe later' }).press('Enter');
@@ -552,6 +563,7 @@ try {
   await main.locator('#crawl-url-title').filter({ hasText: missing }).waitFor();
 
   const temporary = await audit({ website: fixture('/answers'), save: false, question: 'What is the return window?' });
+  await main.locator('.report-record').getByText(/up to 15 minutes or until another audit starts/).waitFor();
   await main.getByText(/30 days from delivery/).first().waitFor();
   const saveButton = main.getByRole('button', { name: 'Save report', exact: true });
   await page.route('**/save', (route) => route.fulfill({ status: 503, json: { error: { message: 'Save unavailable' } } }), { times: 1 });

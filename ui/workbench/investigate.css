@@ -456,7 +456,8 @@ button.investigation-filter-tag:not(.icon-button) {
     height: 9px;
   }
   .inventory-table .pill { padding-inline: 4px; font-size: .75rem; }
-  .inventory-table .investigation-url-link { min-height: 36px; font-size: .75rem; }
+  .inventory-links a, .inventory-links button.inventory-tools-jump:not(.icon-button) { min-height: 44px; }
+  .inventory-table .investigation-url-link { min-height: 44px; font-size: .8125rem; }
   .inventory-column-choice { min-height: 38px; }
   .investigation-indexability { overflow-wrap: anywhere; }
 }
@@ -603,6 +604,9 @@ button.investigation-filter-tag:not(.icon-button) {
   min-height: 28px;
   font-size: .83rem;
   font-weight: 680;
+}
+@media (pointer: coarse) {
+  .url-detail-inspect { min-height: 44px; }
 }
 .url-detail-facts {
   display: grid;

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
-  import { api, getInfo } from '../../workbench/core.js';
+  import { api, formatDate, getInfo } from '../../workbench/core.js';
   import { t } from '../../workbench/locale.js';
 
   const workspace = [
@@ -15,7 +15,10 @@
   let recent = $state<{domain:string}[]>([]);
   let saved = $state<string[]>([]);
   let localOnly = $state(false);
+  type Report = { auditId:string; domain:string; startedAt:string };
+  let reports = $state.raw<Report[]>([]);
   let bookmarks: HTMLDialogElement;
+  let closeBookmarks: HTMLButtonElement;
   const marked = $derived(saved.includes(audit));
   const label = $derived(t(marked ? 'Remove bookmark' : 'Bookmark report'));
   let pages = $state(false);
@@ -25,12 +28,28 @@
     try {
       const ids = JSON.parse(localStorage.getItem(key) || '[]');
       saved = Array.isArray(ids) ? ids.filter(id => typeof id === 'string' && /^[\w-]+$/.test(id)) : [];
-    } catch { saved = []; }
+    } catch { /* Keep tab-only bookmarks when storage is disabled. */ }
   }
-  function toggle(id:string) {
-    saved = saved.includes(id) ? saved.filter(item => item !== id) : [id, ...saved];
-    try { localStorage.setItem(key, JSON.stringify(saved)); }
-    catch { localOnly = true; }
+  async function openBookmarks() {
+    bookmarks.showModal();
+    // Only IDs are stored. Older reports still open by ID outside this bounded lookup.
+    if (saved.length) reports = await api('/api/audits?limit=200').catch(() => []);
+  }
+  async function toggle(id:string) {
+    const index = saved.indexOf(id);
+    saved = index >= 0 ? saved.filter(item => item !== id) : [id, ...saved];
+    try {
+      localStorage.setItem(key, JSON.stringify(saved));
+      localOnly = false;
+    } catch {
+      localOnly = true;
+      if (!bookmarks.open) return openBookmarks();
+    }
+    if (bookmarks.open) {
+      await tick();
+      const links = bookmarks.querySelectorAll('a');
+      (links[Math.min(index, saved.length - 1)] ?? closeBookmarks).focus();
+    }
   }
   function searchPages() {
     if (document.querySelector('#crawl-explorer:not([hidden]) #crawl-list-view:not([hidden])')) {
@@ -76,7 +95,7 @@
       <button data-page-search onclick={searchPages} title={t('Search pages')}><span><Icon name={'search'} size={19}/></span>{t('Search pages')}<kbd dir="ltr">{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd></button>
     {/if}
     {#if ready}
-      <a href="#ask-sonjoo" title={t('Ask Sonjoo')}><span><Icon name={'spark'} size={19}/></span>{t('Ask Sonjoo')}</a>
+      <a href="#ask-sonjoo" title={t('Search this report')}><span><Icon name={'search'} size={19}/></span>{t('Search this report')}</a>
     {/if}
   </nav>
   <div id="section-nav"></div>
@@ -88,8 +107,8 @@
     {/each}
     </details>
   </nav>
-  <nav aria-label={t('Saved')}>
-    <button onclick={() => bookmarks.showModal()} title={t('Saved')}><span><Icon name={'bookmark'} size={19}/></span>{t('Saved')}</button>
+  <nav aria-label={t('Bookmarks')}>
+    <button onclick={openBookmarks} title={t('Bookmarks')}><span><Icon name={'bookmark'} size={19}/></span>{t('Bookmarks')}</button>
     {#if audit && ready}
       <button onclick={() => toggle(audit)} aria-pressed={marked} title={label} aria-label={label}><span><Icon name={marked ? 'check' : 'plus'} size={19}/></span>{label}</button>
     {/if}
@@ -115,16 +134,26 @@
 <div class="sidebar-foot"><span><Icon name={'system'} size={19}/></span>{t('Local workspace')} {#if version}<span id="app-version">v{version}</span>{/if}</div>
 
 <dialog bind:this={bookmarks} aria-labelledby="bookmarks-title" class="bookmarks">
-  <header class="flex items-center justify-between"><h2 id="bookmarks-title">{t('Saved')}</h2>
-    <button class="icon-button" aria-label={t('Close')} onclick={() => bookmarks.close()}><Icon name="close" size={19}/></button>
+  <header class="flex items-center justify-between"><h2 id="bookmarks-title">{t('Bookmarks')}</h2>
+    <button class="icon-button" bind:this={closeBookmarks} aria-label={t('Close')} onclick={() => bookmarks.close()}><Icon name="close" size={19}/></button>
   </header>
   {#if localOnly}<p role="status">{t('Bookmarks are only available in this tab.')}</p>{/if}
-  {#each saved as id}
+  {#each saved as id (id)}
+    {const row = $derived(reports.find(item => item.auditId === id))}
     <div class="flex items-center justify-between gap-2">
-      <a href={'/audits/' + id} dir="ltr">{id}</a>
-      <button class="icon-button" aria-label={t('Remove bookmark') + ' ' + id} onclick={() => toggle(id)}><Icon name="close" size={19}/></button>
+      <a href={'/audits/' + id} class="min-w-0 wrap-anywhere no-underline py-1 hover:underline">
+        {#if row}
+          <strong><bdi>{row.domain}</bdi></strong>
+          <time class="muted block" datetime={row.startedAt}>{formatDate(row.startedAt)}</time>
+        {/if}
+        <bdi class="block" dir="ltr">{id}</bdi>
+      </a>
+      <button class="inline-action shrink-0 max-w-2/5" onclick={() => toggle(id)}>
+        {t('Remove bookmark')} <span class="sr-only">{id}</span>
+      </button>
     </div>
   {:else}
     <p class="muted">{t('Bookmark a saved report to find it here.')}</p>
+    <a href="/history">{t('Browse reports')}</a>
   {/each}
 </dialog>

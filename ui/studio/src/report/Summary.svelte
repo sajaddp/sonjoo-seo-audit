@@ -14,7 +14,7 @@
   import { statusLabels } from './rules.js';
 
   let props = $props();
-  const { context, setup, settings, scope, widgets, answer, pages, attempted, result, bounds, lowerScore, count, status, offer, broken } = untrack(() => props);
+  const { context, setup, settings, scope, widgets, answer, chatSummary, pages, attempted, result, bounds, lowerScore, count, status, offer, broken } = untrack(() => props);
   let history = $state.raw([]), historyError = $state(false);
   const controller = new AbortController();
   async function loadHistory() {
@@ -117,29 +117,39 @@
 <div class="summary-layout" bind:this={layout}>
   {#each order as id (id)}
     {const data = $derived(widgets[id][1])}
-    {#if data && !hidden.has(id)}
+    {#if data && (!hidden.has(id) || id === 'repairs')}
       {#if id === 'score'}
         <section class="report-snapshot" data-widget={id}>
           <Overview {...data}/>
           <MetricHistory {history} metric="checked"/>
-          {#if data.insufficient || (lowerScore != null && bounds.lower !== bounds.upper)}
-            <details class="report-disclosure">
-              <summary>{t('Score details')}</summary>
-              {#if data.insufficient}
-                <p class="muted">{t(result.scoreReliability?.restrictedRuleSelection
-                  ? 'Only selected checks ran. Run all checks to assess the site.'
-                  : 'Some measurements are missing. Review the findings before comparing scores.')}</p>
-              {:else}
-                <strong class="block">{t('Estimated range')} <bdi dir="ltr">{bounds.lower}–{bounds.upper} / 100</bdi>.</strong>
-                <p class="muted">{t('The summary shows the minimum score supported by this audit. Missing measurements may raise it.')}</p>
+          <details class="report-disclosure">
+            <summary>{t('Score details')}</summary>
+            <p class="muted">{t('Audit health reflects the severity and reach of issues. The score uses weighted checks.')}</p>
+            {#if data.score != null}
+              <strong class="block">{t(data.minimum ? 'Minimum audit score' : 'Audit score')} · <bdi dir="ltr">{data.score} / 100</bdi></strong>
+              {#if !data.minimum}
+                <meter class="sr-only" min="0" max="100" value={Number(data.score)} aria-label={t('Audit score')}></meter>
               {/if}
-              <div class="row">
-                {#each ['not-measured','unknown-applicability'] as outcome}
-                  {#if count(outcome)}<a href={'#report-findings?status='+outcome}>{t(statusLabels[outcome])} ({count(outcome)})</a>{/if}
-                {/each}
-              </div>
-            </details>
-          {/if}
+            {:else}
+              <strong>{t(data.insufficient ? 'Insufficient evidence' : 'No score')}</strong>
+            {/if}
+            {#if data.insufficient}
+              <p class="muted">{t(result.scoreReliability?.restrictedRuleSelection
+                ? 'Only selected checks ran. Run all checks to assess the site.'
+                : 'Some measurements are missing. Review the findings before comparing scores.')}</p>
+            {:else if lowerScore != null && bounds.lower !== bounds.upper}
+              <strong class="block">{t('Estimated range')} <bdi dir="ltr">{bounds.lower}–{bounds.upper} / 100</bdi>.</strong>
+              <p class="muted">{t('Missing measurements may raise the minimum score.')}</p>
+            {/if}
+            {#if data.subset != null}
+              <p><span>{t('Provisional measured subset')}</span> · <bdi dir="ltr">{data.subset} / 100</bdi></p>
+            {/if}
+            <div class="row">
+              {#each ['not-measured','unknown-applicability'] as outcome}
+                {#if count(outcome)}<a href={'#report-findings?status='+outcome}>{t(statusLabels[outcome])} ({count(outcome)})</a>{/if}
+              {/each}
+            </div>
+          </details>
           {#if mobile?.enabled}
             <p class="report-snapshot-note">{t('Mobile: {eligible} eligible pages · {attempted} attempts · {usable} usable · {failed} failed · {skipped} skipped',mobile)}
               {#if mobile.skipped>0} {t('(limit: {budget}, deadline: {deadline}, unavailable: {unavailable})',mobile.skippedByReason)}{/if}</p>
@@ -149,8 +159,11 @@
             : Number.isFinite(gap) ? t('{count} pages could not be checked.', { count: gap }) : t(status)}</p>{/if}
         </section>
       {:else if id === 'repairs'}
-        <section class="report-summary-block report-triage" data-widget={id}><Priorities {...data}/></section>
-        {#if support}
+        {#if !hidden.has(id)}
+          <section class="report-summary-block report-triage" data-widget={id}><Priorities {...data}/></section>
+        {/if}
+        <section class="report-ask"><Ask {answer} {chatSummary} ruleHref={context.ruleHref}/></section>
+        {#if support && !hidden.has(id)}
           <aside class="report-support" aria-labelledby="support-title">
             <div><h2 id="support-title">{t('You just audited {pages} for free!', { pages: counted(pages, 'page') })}</h2>
               <p>{t('Professional SEO crawlers can cost over $200 a year. Help keep Sonjoo free and open source.')}</p>
@@ -162,7 +175,6 @@
             {#if error}<p role="alert">{t('Could not save this preference. Choose “Maybe later” to dismiss this message.')}</p>{/if}
           </aside>
         {/if}
-        <section class="report-ask"><Ask {answer}/></section>
       {:else if id === 'http' || id === 'indexability'}
         <section class="report-summary-block" data-widget={id}>
           <h3>{widgets[id][0]}</h3>
@@ -185,7 +197,6 @@
       {/if}
     {/if}
   {/each}
-  {#if hidden.has('repairs')}<section class="report-ask"><Ask {answer}/></section>{/if}
   {#if hidden.has('coverage') && widgets.coverage[1]}
     <details class="report-disclosure"><summary>{t('Review rule coverage')}</summary>
       <div class="report-summary-column"><Coverage {...widgets.coverage[1]}/></div>

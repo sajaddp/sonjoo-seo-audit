@@ -11,9 +11,11 @@ On desktop, the sidebar puts the current report or project tools first. Expand *
 
 Open the date beside **Audit report** in a saved report to switch to a recent audit of that domain. Check the URL and audit ID when two audits have the same timestamp. Use **Reports** to browse the full history.
 
-Choose **Bookmark report** on a saved audit to add it to **Saved**. Bookmarks store report IDs in this browser. Removing a bookmark keeps the report.
+Choose **Bookmark report** to pin a saved audit in **Bookmarks**. The browser stores only report IDs. For recent reports, the list also shows the site and audit date. Removing a bookmark keeps the report in **Reports**.
 
-**Ask Sonjoo** searches the current report on this device. Try a rule name or select **What was not measured?** to see checks that lack evidence. Open a result to inspect the finding. This search does not send questions or report data to an AI provider. For AI content review, open **Pages → AI content review**.
+**Search this report** works locally without AI. Search by rule name or select **What was not measured?** to see checks that lack evidence. Open a result to inspect the finding or select **Show all results** to see every match in **All checks**. Use Back to return to the search.
+
+Select **Ask AI** to [discuss the report with a connected model](../../ai/review-reports/#ask-about-a-report). Your local search stays separate. For a review of actual page text, open **Pages → AI content review**.
 
 Report data is also available through the CLI, HTTP API, and MCP.
 
@@ -58,6 +60,16 @@ In **Summary → Customize summary**, choose which sections to show and move the
 When you switch audits for the same site, compatible investigation filters follow you. If a section needs evidence that the selected audit lacks, the dashboard explains the change. Before replacing a temporary report, you can open it in another tab to review or export it, cancel, or continue. Export it before continuing. Opening another tab does not save it.
 
 ## Understand scores and coverage
+
+Start with **Audit health** in **Summary**. The label describes this audit’s evidence and scope. Even a high numeric score can coexist with a serious problem.
+
+- **Critical** — A verified access or indexing blocker affects the public entry page or at least half the public pages with known accessibility.
+- **Poor** — Other verified public pages are blocked, a high-priority safety or access issue is confirmed, or a scored repair has failures on at least two pages and at least half the pages checked.
+- **Needs attention** — Other scored failures or warnings, or confirmed diagnostic failures, need review.
+- **Healthy** — The measured scope has no significant findings. Diagnostic warnings alone do not lower this status.
+- **Insufficient data** — The audit lacks enough evidence to assess health. For example, a targeted recheck covers only selected rules. Verified public blockers still surface even with incomplete data.
+
+Open **Score details** for the numbers. History, comparisons and CI continue to use numeric scores.
 
 Sonjoo combines applicable, measured findings into a technical website audit-health score. Search rankings require separate evidence. Rules and categories have explicit weights. Related checks share a construct to avoid duplicating a penalty. A verified blocker affects the intended public pages it reaches. A confirmed foundational blocker on the public entry limits the overall score. Optional features, diagnostics and advisory observations retain their evidence. [Scoring methodology and rule evidence](../../guides/scoring-methodology/)
 

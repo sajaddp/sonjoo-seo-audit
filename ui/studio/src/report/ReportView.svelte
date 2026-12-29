@@ -22,6 +22,7 @@
   let search = $state.raw();
   let activeSection = $state(), underlay = $state(), notice = $state('');
   let sidebar, navigation = $state(), urlOpener;
+  let nextReturnId = 0;
   const loaders = {
     'site-architecture': () => import('../architecture/Architecture.svelte'),
     'crawl-explorer': () => import('../explorer/Explorer.svelte'),
@@ -116,8 +117,19 @@
       return;
     }
     if (selected) return;
+    const returnId = history.state?.summaryReturn;
+    const opener = key === 'report' && Number.isInteger(returnId) && target.host.querySelector(`[data-return-id="${returnId}"]`);
+    if (opener) {
+      opener.focus({ preventScroll: true });
+      opener.scrollIntoView({ block: 'center' });
+      return;
+    }
     if (hash === 'ask-sonjoo') {
-      const input = document.getElementById('ask-sonjoo');
+      let input = document.getElementById('ask-sonjoo');
+      if (input instanceof HTMLButtonElement) {
+        flushSync(() => input.click());
+        input = document.getElementById('ask-sonjoo');
+      }
       input.focus({ preventScroll: true });
       input.scrollIntoView({ block: 'center' });
     } else if (focus) moveFocus(target, hash);
@@ -135,14 +147,22 @@
   function follow(event) {
     const anchor = event.target.closest('a[href^="#"]');
     if (!anchor || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (anchor.closest('.summary-layout')) {
+      // A report may appear more than once in Back history, with different openers.
+      const opener = anchor.closest('.ask-response') ? document.getElementById('ask-sonjoo') : anchor;
+      opener.dataset.returnId ??= String(++nextReturnId);
+      history.replaceState({ ...history.state, summaryReturn: Number(opener.dataset.returnId) }, '');
+      // Keep local search terms out of shareable URLs.
+      if (anchor.dataset.search) {
+        event.preventDefault();
+        history.pushState({ investigation: { search: anchor.dataset.search } }, '', anchor.hash);
+        show(decodeHash(), true);
+        return;
+      }
+    }
     const destination = urlDetailRoute(anchor.hash);
     if (destination?.from && ['fix-queue', 'report-findings', 'site-architecture', 'search-console'].includes(activeSection)) {
       urlOpener = { from: destination.from, element: anchor };
-    }
-    // Return focus in the same interaction, before the browser schedules hashchange.
-    if (anchor.id === 'crawl-return' && urlOpener?.from === anchor.hash.slice(1) && urlOpener.element.isConnected) {
-      sections.get('crawl-explorer').view?.leave();
-      urlOpener.element.focus({ preventScroll: true });
     }
     if (anchor.hash === location.hash) {
       show(decodeHash(), true);

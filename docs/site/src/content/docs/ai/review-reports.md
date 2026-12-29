@@ -3,15 +3,25 @@ title: Review Sonjoo reports with AI
 description: Give an assistant a JSON or AI-readable text export and require rule IDs, affected URLs, coverage, and evidence in its findings.
 ---
 
-To compare page content, [review saved text in Sonjoo](#review-page-text-in-sonjoo). To interpret technical findings from an existing audit, [export the report](#export-a-report) and ask an assistant to cite the evidence and preserve its measurement limits.
+To discuss audit findings, [ask a connected model](#ask-about-a-report). To compare page content, [review saved text in Sonjoo](#review-page-text-in-sonjoo). To interpret technical findings from an existing audit, [export the report](#export-a-report) and ask an assistant to cite the evidence and preserve its measurement limits.
 
 Try the [sample Sonjoo exports](../../guides/reports-and-coverage/#inspect-a-sample-crawl-report) to practice reading evidence from a bounded crawl.
+
+## Ask about a report
+
+Open a saved or temporary report and select **Search this report → Ask AI**. Local search is the default and never contacts a model. If needed, open **AI settings**, [connect a provider and select a model](#review-page-text-in-sonjoo), then return and select **Refresh connection**. You can chat without saving page text or rerunning the audit.
+
+Try “Which issue should I fix first?” and then “How can I verify that fix?” Each message includes the question, the previous exchange if available and a limited summary of counts, priority fixes, matching checks and missing measurements. Sonjoo does not attach URLs or page text. Leave private information out of your questions. Select a linked check ID in the answer to review the recorded evidence. Use **All checks** to verify other claims.
+
+LM Studio and Ollama run locally. For external providers, confirm each message before sending. ChatGPT uses your plan allowance. API cost estimates use your configured price and a maximum estimated budget of 16,000 tokens per message. Actual charges can differ.
+
+The dashboard keeps the last six exchanges in memory. **Clear chat** resets the conversation. Answers do not change the report or score.
 
 ## Review page text in Sonjoo
 
 Use this when you want to check the content of several pages. For example, select a product page and a returns page, then ask “How long do customers have to return an order?” If one page says 14 days and another says 30, use the quotes to find the conflicting wording. Check the original pages before editing them.
 
-Start in **Settings → AI content review**. Connecting a model does not run an audit or send page text.
+Start in **Settings → AI settings**. Connecting a model does not run an audit or send page text.
 
 1. Choose a provider and connection method.
    - **LM Studio** works without a key. Load a text model, open **Developer** and start the local server on port 1234. Keep network sharing off. Select **Connect** in Sonjoo. Sonjoo lists loaded text models at `127.0.0.1` using [LM Studio’s native API](https://lmstudio.ai/docs/developer/rest/list). Servers requiring an access token are not supported.
@@ -43,7 +53,11 @@ Open **Activity** or **Summary** to cancel pending work, see coverage or downloa
 
 ## Export a report
 
-Replace the example URL in the command below to create a fresh AI-readable report.
+In a saved or temporary audit, select **Export for AI → Download AI report**. This creates a local file without an API key or a connected account. Check it for private URLs and sensitive data before uploading it yourself to ChatGPT, Claude or Gemini. Select **Copy prompt** and paste it into the same conversation. Sonjoo sends nothing to an assistant during export.
+
+To run audits directly from your assistant, [set up MCP](../mcp/).
+
+To export from the CLI, replace the example URL below.
 
 ```sh
 sonjoo audit https://example.com/ --no-save --fail-under 0 --format llm --output audit.txt

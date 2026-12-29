@@ -6,7 +6,7 @@
   import Detail from './Detail.svelte';
   import RepairMatrix from './RepairMatrix.svelte';
   import { repairExposure } from '../../../workbench/search-insights.js';
-  import { pageShare, statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, decodeHash, reportSection } from './rules.js';
+  import { pageShare, statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, searchRules, decodeHash, reportSection } from './rules.js';
 
   // Each tab belongs to one immutable audit.
   let props = $props();
@@ -118,20 +118,10 @@
   }
 
   function calculate() {
-    const query = searchable(search);
-    const direct = [];
-    const pageMatches = [];
-    for (const entry of source) {
-      if (classification && classification !== entry.classification) continue;
-      if (category && entry.categoryId !== category) continue;
-      if (status === 'issues' ? !['fail', 'warn'].includes(entry.status)
-        : status !== 'all' && entry.status !== status) continue;
-      if (!query || entry.haystack?.includes(query) || searchable(entry.name).includes(query)
-          || needsReview(fixesByRule.get(entry.id)) && 'needs verification'.includes(query)) direct.push(entry);
-      else if (entry.pageText?.includes(query)) pageMatches.push(entry);
-    }
-    // A common sample URL (for example /broken) should not drown out an exact issue match.
-    matching = direct.length ? direct : pageMatches;
+    const rows = source.filter(entry => (!classification || classification === entry.classification)
+      && (!category || category === entry.categoryId)
+      && (status === 'issues' ? ['fail', 'warn'].includes(entry.status) : status === 'all' || entry.status === status));
+    matching = searchRules(rows, search, fixesByRule);
     if (sort && exposure) {
       const traffic = entry => {
         const score = exposure.scores.get(entry.id);
@@ -177,6 +167,7 @@
   });
 
   export function select(ruleId, focus, hash) {
+    if (hash === 'report-findings' && history.state?.investigation) restoreFilters(history.state.investigation);
     if (hash === 'fix-queue?all') {
       history.replaceState(null, '', '#fix-queue');
       search = category = classification = selected = '';
