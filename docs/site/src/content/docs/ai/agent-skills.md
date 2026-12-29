@@ -20,9 +20,7 @@ Both flags are required. Use `--scope project` to limit any of these installatio
 
 The command prints the destination. Check that it contains `SKILL.md`, then restart your client and [verify the skill](#verify-the-package-in-a-client). After upgrading Sonjoo, use the same target to update the skill.
 
-```sh
-sonjoo skill update --agent codex --scope project
-```
+For example, `sonjoo skill update --agent codex --scope project` updates the Codex skill in the current project.
 
 Repeating either command on the current revision leaves it untouched. The file `.sonjoo-install.json` records the bundled content revision, compatible CLI range and integrity check. Keep it with the skill. Updates preserve local edits and refuse redirected paths or installations managed by other tools. Back up your changes before moving a modified copy aside. Use the original installer for a marketplace, manual or npx installation.
 
