@@ -124,8 +124,8 @@ const { lowerBound, upperBound } = report.scoreReliability;
           <dd><strong>{report.ruleCoverage.selectedRules}</strong> of {report.ruleCoverage.catalogSize} in the sample catalog</dd>
         </div>
       </dl>
-      <h4>Provisional score</h4>
-      <p>This run selected Core and Links. Browser measurements were outside its scope. The possible score spans {lowerBound}–{upperBound}, so Sonjoo withholds the headline score.</p>
+      <h4>Insufficient evidence</h4>
+      <p>Only Core and Links ran, with browser measurements off. The range of {lowerBound}–{upperBound} is too wide to rate the site. Run all checks for a fuller assessment.</p>
       <a class="report-link" href={`${coverageGuide}#what-does-coverage-mean`}>How coverage and scoring work</a>
       <a class="report-link" href={`${coverageGuide}#inspect-a-sample-crawl-report`}>Download or reproduce the sample</a>
       <a class="report-link" href={pageUrl('start/first-audit').pathname}>Run your first SEO audit</a>

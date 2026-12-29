@@ -19,12 +19,15 @@ def findings(path, prefix=''):
     count = 0
     rules = set()
     missing_title = False
+    entry_title = False
+    not_measured = 0
     near = {'measuredPages': 0, 'unmeasuredPages': 0}
     with gzip.open(path, 'rb') as stream:
         for row in ijson.items(stream, prefix + 'categoryResults.item.results.item', use_float=True):
             count += 1
             rule = row['ruleId']
             rules.add(rule)
+            not_measured += row['status'] == 'not-measured'
             if rule == 'content-duplicate-near':
                 measured = row['status'] in {'pass', 'warn', 'fail'}
                 near['measuredPages' if measured else 'unmeasuredPages'] += 1
@@ -32,12 +35,14 @@ def findings(path, prefix=''):
                 for key in ('evaluatedPairs', 'complete', 'unevaluatedPairsAtLeast', 'unretainedMatches'):
                     if key in details:
                         assert near.setdefault(key, details[key]) == details[key]
-            if rule == 'core-title-present' and row['status'] in {'fail', 'warn'}:
-                missing_title |= urlsplit(row.get('pageUrl') or row.get('details', {}).get('pageUrl', '')).path == '/category/00001'
+            if rule == 'core-title-present':
+                page = urlsplit(row.get('pageUrl') or row.get('details', {}).get('pageUrl', '')).path
+                entry_title |= page == '/' and row['status'] == 'pass'
+                missing_title |= page == '/category/00001' and row['status'] in {'fail', 'warn'}
             digest.update(json.dumps(row, sort_keys=True, ensure_ascii=False).encode())
             digest.update(b'\n')
     return {'rows': count, 'rules': len(rules), 'sha256': digest.hexdigest(), 'seededTitleFinding': missing_title,
-            'nearDuplicates': near}
+            'entryTitlePresent': entry_title, 'notMeasuredRows': not_measured, 'nearDuplicates': near}
 
 
 def values(path, prefix):
@@ -138,7 +143,8 @@ def verify(args, receipt, expected, output):
         assert payload_digest == report_digest(archive, wrapped=True)
         assert result['rows'] == stored_rows > 0
         if args.mode != 'render':
-            assert result['seededTitleFinding']
+            assert result['entryTitlePresent']
+            assert result['seededTitleFinding'] == (args.pages > 1)
         else:
             render = values(report, 'coverage.discovery.javascript')
             assert render and render[0]['pagesRendered'] == args.pages, render

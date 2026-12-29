@@ -84,7 +84,7 @@ export function homeMarkdown() {
       ...(mcpb ? [`[Download the MCP bundle](${mcpb})`] : []),
       `## ${report.title}`,
       `In the pre-generated crawl of a synthetic test site, \`${sampleRule}\` failed on \`${samplePage}\` because \`${target.href}\` returned HTTP ${target.statusCode}.`,
-      `Sonjoo measured ${measured} of ${attempted} attempted URLs. The run selected ${selectedRules} of ${catalogSize} rules in the sample catalog and did not request browser measurements. Its possible score spans ${lowerBound}–${upperBound}.`,
+      `Sonjoo measured ${measured} of ${attempted} attempted URLs. The run selected ${selectedRules} of ${catalogSize} rules in the sample catalog and did not request browser measurements. The report shows **Insufficient evidence** because the range of ${lowerBound}–${upperBound} is too wide to rate the site.`,
       `[Interactive report](${pageUrl().href}#${report.id}) · [Sample exports and reproduction instructions](${reportGuide}#inspect-a-sample-crawl-report)`,
       `## ${homeSections.comparison.title}`,
       tableMarkdown(columns, highlights),

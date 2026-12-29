@@ -24,7 +24,7 @@ The workflow validates the manifest and icon with the MCPB CLI. The macOS and Wi
 
 ## Prepare a release
 
-1. Update the package version in `Cargo.toml`, run `cargo check` to refresh the workspace entry in `Cargo.lock`, and review both files.
+1. Update the package version in `Cargo.toml`, run `cargo check` to refresh the workspace entry in `Cargo.lock`, and review both files. Run `python3 scripts/package_release.py version --tag vX.Y.Z` with the intended tag and check that `docs/releases/vX.Y.Z.md` matches it.
 2. Check **Sonjoo CI**. Pull requests and pushes to `main` do not build installers. To test packaging before a release, open **Actions → Sonjoo release packages → Run workflow**, select the branch and run it. This builds and verifies the full package set without publishing.
 3. After the release commit reaches `main`, create and push its version tag from that commit.
 
@@ -37,6 +37,8 @@ git push origin "v$version"
 ```
 
 The tag must match the Cargo version. To supply release notes, include `docs/releases/vX.Y.Z.md` in the tagged commit. If the file is absent or empty, GitHub generates the notes.
+
+The documentation deployment reads the latest published tag and uploaded assets from GitHub after publication. Keep the local download snapshot in `docs/site/src/lib/release.json` tied to a published release.
 
 Once the version check passes, GitHub runs all development checks and builds and tests the packages in parallel. Each tag builds its own bundle, independently of any run on `main` or manual rehearsal.
 

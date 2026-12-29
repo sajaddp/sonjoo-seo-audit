@@ -3163,7 +3163,7 @@
         "results": []
       }
     ],
-    "timestamp": "2026-12-27T18:16:20.606Z",
+    "timestamp": "2026-12-29T05:38:26.400Z",
     "crawledPages": 4,
     "run": {
       "crawl": true,
@@ -3402,7 +3402,7 @@
               "imagesIncomplete": true,
               "images": null
             },
-            "responseTimeMs": 1.00137,
+            "responseTimeMs": 0.754524,
             "redirectCount": 0,
             "contentType": "text/html",
             "socialMeta": {},
@@ -3474,7 +3474,7 @@
             "depth": 0,
             "error": null,
             "sitemapEvidence": {},
-            "responseTimeMs": 1.339117,
+            "responseTimeMs": 0.609436,
             "redirectCount": 0,
             "contentType": "text/html",
             "socialMeta": {
@@ -3572,7 +3572,7 @@
             "depth": 1,
             "error": null,
             "sitemapEvidence": {},
-            "responseTimeMs": 3.200136,
+            "responseTimeMs": 0.602496,
             "redirectCount": 0,
             "contentType": "text/html",
             "socialMeta": {
@@ -3633,6 +3633,7 @@
             "measurement": "measured",
             "inlinkCount": 1,
             "followedOccurrences": 1,
+            "linkCoverage": "incomplete",
             "orphanCandidate": false,
             "crawlDepth": 1,
             "linkDistance": 1,
@@ -3652,7 +3653,7 @@
             ],
             "depth": 1,
             "error": null,
-            "responseTimeMs": 1.065086,
+            "responseTimeMs": 0.745511,
             "redirectCount": 0,
             "contentType": "text/html",
             "socialMeta": {
@@ -3772,6 +3773,7 @@
         },
         "coverage": {
           "anchorScope": "http-links",
+          "completeLinks": false,
           "statusClass": {
             "2xx": 4,
             "none": 1
@@ -4379,7 +4381,7 @@
   },
   "audit": {
     "id": 1,
-    "auditId": "2026-12-27-a42a05",
+    "auditId": "2026-12-29-9a000d",
     "domain": "127.0.0.1",
     "projectName": "default",
     "startUrl": "http://127.0.0.1:18765/crawl",
@@ -4388,11 +4390,11 @@
     "passedCount": 59,
     "warningCount": 2,
     "failedCount": 6,
-    "startedAt": "2026-12-27T18:16:20.606Z",
-    "completedAt": "2026-12-27T18:16:20.606Z",
+    "startedAt": "2026-12-29T05:38:26.400Z",
+    "completedAt": "2026-12-29T05:38:26.400Z",
     "status": "completed",
     "source": "cli",
-    "engineVersion": "rust-1.8.0",
+    "engineVersion": "rust-1.9.0",
     "scoringVersion": 11,
     "hasCrawlInventory": true,
     "scoringMethod": "weighted",

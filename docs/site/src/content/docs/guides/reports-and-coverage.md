@@ -7,7 +7,7 @@ Open **Issues** to see the [prioritized repair queue](../../features/dashboard-r
 
 ## Inspect a sample crawl report
 
-These four exports come from one saved audit. Sonjoo 1.8.0 checked four URLs on a local test site using Core and Links. Three pages contributed to the provisional score. Rule applicability was uncertain on the fourth, so the report has no final score. Open the [interactive sample report](../../#what-a-finding-looks-like) and find `links-broken-internal` to see which page links to a missing destination.
+These four exports come from one saved audit. Sonjoo 1.9.0 checked four local URLs using only Core and Links. Three pages contributed to the measured subset. With only two categories selected, Sonjoo shows **Insufficient evidence** for the overall score. Open the [interactive sample report](../../#what-a-finding-looks-like) and find `links-broken-internal` to see which page links to a missing destination.
 
 Use JSON to verify exact response codes. The AI-readable text can truncate the evidence.
 
