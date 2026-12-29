@@ -46,9 +46,14 @@ try {
     const query = new URLSearchParams({ url: targetUrl.href, mode: 'single', save: 'false' });
     await page.goto(base + '/run?' + query);
     const plan = main.locator('.run-review');
-    await exact(plan, 'Use Sonjoo with AI').waitFor();
+    const aiHelp = exact(plan, 'Export for AI or connect via MCP');
+    await aiHelp.waitFor();
+    assert.equal(await exact(plan, 'How it works').isVisible(), false);
+    await aiHelp.press('Enter');
+    await exact(plan, 'How it works').waitFor();
     assert.match(await exact(plan, 'How it works').getAttribute('href'), /ai\/review-reports\/#export-a-report$/);
     assert.match(await exact(plan, 'Set up MCP').getAttribute('href'), /ai\/mcp\/$/);
+    await aiHelp.press('Enter');
     await exact(main, 'Checks and collection').click();
     await exact(main, 'Rule selection for this audit').click();
     await exact(main, 'Select categories').click();
@@ -93,7 +98,7 @@ try {
   async function aiExport(path) {
     const trigger = main.getByRole('button', { name: 'Export for AI' });
     await trigger.press('Enter');
-    const dialog = main.getByRole('dialog', { name: 'Understand your audit with AI' });
+    const dialog = main.getByRole('dialog', { name: 'Export for AI' });
     await dialog.getByText(/Nothing is sent automatically/).waitFor();
     assert.match(await exact(dialog, 'Set up MCP').getAttribute('href'), /ai\/mcp\/$/);
     const started = page.waitForEvent('download');
@@ -102,15 +107,24 @@ try {
     assert.equal(file.url(), base + '/api' + path + '/export?format=llm');
     assert.match(await readFile(await file.path(), 'utf8'), /<seo-audit/);
     await context.grantPermissions(['clipboard-write','clipboard-read'], { origin:base });
+    const prompt = dialog.getByText(/^Analyze this SEO audit/);
+    assert.equal(await prompt.isVisible(), false);
     await exact(dialog, 'Copy prompt').click();
     await exact(dialog, 'Copied').waitFor();
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
-      await dialog.getByText(/^Analyze this SEO audit/).innerText());
+    await exact(dialog, 'Preview prompt').press('Enter');
+    await prompt.waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await prompt.innerText());
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state:'hidden' });
     assert(await trigger.evaluate(button => button === document.activeElement));
     await trigger.click();
     assert.equal(await exact(dialog, 'Copied').count(), 0);
+    assert.equal(await prompt.isVisible(), false);
+    await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }); });
+    await exact(dialog, 'Copy prompt').click();
+    await exact(dialog, 'Clipboard unavailable. Select the text and copy manually.').waitFor();
+    assert(await prompt.isVisible());
+    await page.evaluate(() => { delete navigator.clipboard; });
     await dialog.getByRole('button', { name:'Close' }).click();
   }
 
