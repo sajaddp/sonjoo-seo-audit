@@ -222,7 +222,8 @@ try {
     await page.waitForFunction(() => document.activeElement.id === 'crawl-url-findings-title');
     assert.equal(await tab.getAttribute('aria-current'), 'location');
     await main.getByRole('link', { name: 'Back to Search Console' }).click();
-    await issues.waitFor();
+    // The underlying table is visible throughout the modal transition. Wait for focus restoration.
+    await issues.and(page.locator(':focus')).waitFor();
     assert.equal(await filter.inputValue(), url);
     assert(await issues.evaluate(link => link === document.activeElement));
   }
