@@ -93,6 +93,8 @@ For private terminology use `POST` on the same crawl route with `view=editorial`
 
 ### Compare saved evidence by URL
 
+The saved audit comparison includes `ruleChanges` for page-level rules. Each row has distinct affected counts (`previous`, `current`), measured counts, a change label, signed `delta` and relative `percent`. Missing measurements remain null. Zero baselines have no percentage. Scope changes or incomplete measurements suppress both deltas. Site-wide checks stay in the rule summary.
+
 Use `GET /api/audits/:id/compare?against=:baseline&view=findings` with optional `change` set to `new`, `persistent`, `resolved`, `unverified` or `unconfirmed`. The last two groups distinguish previous issues without a comparable recheck from current issues without a comparable baseline. Reports without individual indexed observations return `available: false`.
 
 Use `GET /api/audits/:id/crawl?against=:baseline&view=content` for [matched content](../../features/history-scheduling/#compare-content-by-url). It respects the same inventory filters and URL mapping as the crawl comparison. Set `contentSort` to `url`, `gain`, `loss` or `text` and optionally set `contentFilter` to `gained`, `lost`, `unmeasured` (word counts), `text`, `incomplete` (body text), `schema` or `unverified` (JSON-LD). Both comparison views return `total` and up to 25 `rows`. Use `offset` to page.

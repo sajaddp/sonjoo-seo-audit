@@ -9,6 +9,14 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "Affected / measured URLs per rule. A lower count alone does not confirm a fix.": {"fa": "آدرس‌های درگیر از کل آدرس‌های سنجیده‌شده برای هر قانون. کاهش تعداد به‌تنهایی رفع مشکل را تأیید نمی‌کند.", "ar": "العناوين المتأثرة من إجمالي العناوين المقاسة لكل قاعدة. انخفاض العدد وحده لا يؤكد الإصلاح.", "zh-CN": "每项规则显示受影响网址数和已测网址数。数量减少本身不能证明问题已修复。", "ru": "Затронутые / проверенные URL по каждому правилу. Само по себе снижение числа не подтверждает исправление.", "tr": "Kural başına etkilenen / ölçülen URL’ler. Sayının azalması tek başına sorunun giderildiğini doğrulamaz."},
+    "Search rules": {"fa": "جست‌وجوی قوانین", "ar": "البحث في القواعد", "zh-CN": "搜索规则", "ru": "Поиск правил", "tr": "Kural ara"},
+    "Not comparable": {"fa": "غیرقابل مقایسه", "ar": "غير قابل للمقارنة", "zh-CN": "不可比较", "ru": "Несопоставимо", "tr": "Karşılaştırılamaz"},
+    "Relative change": {"fa": "تغییر نسبی", "ar": "التغير النسبي", "zh-CN": "相对变化", "ru": "Относительное изменение", "tr": "Göreli değişim"},
+    "Unchanged": {"fa": "بدون تغییر", "ar": "بلا تغيير", "zh-CN": "无变化", "ru": "Без изменений", "tr": "Değişmedi"},
+    "Decreased": {"fa": "کاهش", "ar": "انخفاض", "zh-CN": "减少", "ru": "Снижение", "tr": "Azaldı"},
+    "Increased": {"fa": "افزایش", "ar": "زيادة", "zh-CN": "增加", "ru": "Рост", "tr": "Arttı"},
+    "Affected URLs by rule": {"fa": "آدرس‌های درگیر به تفکیک قانون", "ar": "العناوين المتأثرة حسب القاعدة", "zh-CN": "按规则查看受影响的网址", "ru": "Затронутые URL по правилам", "tr": "Kurala göre etkilenen URL’ler"},
     "Not in the URL inventory": {"fa": "در فهرست آدرس‌ها نیست", "ar": "غير موجود في قائمة العناوين", "zh-CN": "不在网址清单中", "ru": "Нет в списке URL", "tr": "URL listesinde yok"},
     "This rule measured {measured} of {total} pages.": {"fa": "این قانون {measured} صفحه از {total} صفحه را سنجید.", "ar": "قاست هذه القاعدة {measured} من أصل {total} صفحة.", "zh-CN": "此规则测量了 {total} 个页面中的 {measured} 个。", "ru": "Правило проверило страниц: {measured} из {total}.", "tr": "Bu kural {total} sayfanın {measured} tanesini ölçtü."},
     "Page-level evidence is unavailable for this report.": {"fa": "شواهد صفحه‌ای این گزارش در دسترس نیست.", "ar": "أدلة الصفحات غير متاحة لهذا التقرير.", "zh-CN": "此报告无页面级证据。", "ru": "Данные по страницам недоступны для этого отчёта.", "tr": "Bu rapor için sayfa kanıtı yok."},

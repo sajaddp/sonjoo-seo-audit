@@ -2012,8 +2012,10 @@ fn compare_command(
             }
         }
     }
-    if let Some(changes) = cmp.get("evidenceChanges") {
-        result["evidenceChanges"] = changes.clone();
+    for key in ["evidenceChanges", "ruleChanges"] {
+        if let Some(changes) = cmp.get(key) {
+            result[key] = changes.clone();
+        }
     }
     if json_mode {
         println!("{}", serde_json::to_string_pretty(&result)?)

@@ -173,3 +173,141 @@ fn only_a_measured_pass_resolves_a_previous_url_issue() -> Result<()> {
     );
     Ok(())
 }
+// The same rule can fail twice and still affect far fewer pages. Compare
+// observations independently of score eligibility and never label a URL fixed.
+pub(super) fn rule_changes(
+    previous: &Value,
+    current: &Value,
+    compatible: bool,
+    population: u64,
+) -> Value {
+    let mut pairs = std::collections::BTreeMap::new();
+    for (side, report) in [previous, current].into_iter().enumerate() {
+        for rule in super::audit_categories(report)
+            .iter()
+            .flat_map(|category| category["results"].as_array().into_iter().flatten())
+        {
+            let Some(id) = rule["ruleId"].as_str() else {
+                continue;
+            };
+            if crate::reports::summary::site_targets(id, &Value::Null).is_none() {
+                pairs.entry(id).or_insert([None, None])[side] = Some(rule);
+            }
+        }
+    }
+    let mut changes = Vec::with_capacity(pairs.len());
+    for (id, pair) in pairs {
+        let [before, after] = pair.map(|rule| rule.map_or(&Value::Null, |row| &row["pageReach"]));
+        let counts = [before, after].map(|reach| {
+            reach["affected"]
+                .as_i64()
+                .filter(|_| reach["measured"].as_u64().unwrap_or(0) > 0)
+        });
+        let mut delta = None;
+        let mut percent = None;
+        let change = match counts {
+            [None, _] | [_, None] => "unmeasured",
+            _ if !compatible => "incompatible",
+            _ if [before, after]
+                .iter()
+                .any(|r| r["measured"] != population || r["total"] != population) =>
+            {
+                "incomplete"
+            }
+            [Some(old), Some(new)] => {
+                let difference = new - old;
+                delta = Some(difference);
+                if old > 0 {
+                    percent = Some(100.0 * difference as f64 / old as f64);
+                }
+                match difference.cmp(&0) {
+                    std::cmp::Ordering::Equal => "unchanged",
+                    std::cmp::Ordering::Less => "decreased",
+                    std::cmp::Ordering::Greater if old == 0 => "new",
+                    std::cmp::Ordering::Greater => "increased",
+                }
+            }
+        };
+        let name = pair
+            .into_iter()
+            .rev()
+            .flatten()
+            .find_map(|r| r["ruleName"].as_str())
+            .unwrap_or(id);
+        changes.push(json!({"ruleId":id,"ruleName":name,
+            "previousRecorded":pair[0].is_some(),"currentRecorded":pair[1].is_some(),
+            "previous":counts[0],"current":counts[1],"previousMeasured":before["measured"],
+            "currentMeasured":after["measured"],"change":change,"delta":delta,"percent":percent}));
+    }
+    Value::Array(changes)
+}
+
+#[test]
+fn rule_changes_reconcile_with_saved_url_evidence() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path().join("changes.db"))?;
+    let save = |id: &str, counts: &[usize], n: usize| {
+        let urls: Vec<_> = (0..n)
+            .map(|i| format!("https://example.test/{i}"))
+            .collect();
+        let mut rows = vec![];
+        for (rule, count) in counts.iter().enumerate() {
+            for (i, url) in urls.iter().enumerate() {
+                let status = if rule == 5 || (rule == 6 && i == 0) {
+                    "not-measured"
+                } else if i < *count {
+                    "fail"
+                } else {
+                    "pass"
+                };
+                rows.push(
+                    json!({"ruleId":format!("rule-{rule}"),"status":status,"score":0,"weight":10,
+                   "message":"fixture","details":{"pageUrl":url}}),
+                );
+            }
+        }
+        let report = json!({"url":"https://example.test/","timestamp":"2026-11-24T00:00:00.000Z",
+          "run":{"scoringVersion":11,"crawl":true,"maxPages":if id=="limited"{7}else{10}},"coverage":{"pages":urls,"measured":n},
+          "crawledPages":n,"categoryResults":[{"categoryId":"core","results":rows}]});
+        store.save_record(id, &report, "cli", None, None)
+    };
+    save("before", &[7, 3, 4, 0, 0, 0, 2], 7)?;
+    save("after", &[3, 6, 0, 4, 0, 0, 1], 7)?;
+    let result = store.compare_dashboard("after", Some("before"))?;
+    let rows = &result["ruleChanges"];
+    assert_eq!(
+        format!("{:.2}", rows[0]["percent"].as_f64().unwrap()),
+        "-57.14"
+    );
+    assert_eq!(rows[0]["delta"], -4);
+    assert_eq!(rows[1]["percent"], 100.0);
+    assert_eq!(rows[2]["percent"], -100.0);
+    for (i, change) in ["new", "unchanged", "unmeasured", "incomplete"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(rows[i + 3]["change"], *change);
+        assert!(rows[i + 3]["percent"].is_null());
+    }
+    assert!(rows[5]["current"].is_null());
+    let evidence = store.compare_findings("after", "before", "", 0)?;
+    for side in ["previous", "current"] {
+        let affected = evidence["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["ruleId"] == "rule-0" && r[side]["status"] == "fail")
+            .count();
+        assert_eq!(rows[0][side], affected);
+    }
+    save("limited", &[3], 7)?;
+    assert_eq!(
+        store.compare_dashboard("limited", Some("before"))?["ruleChanges"][0]["change"],
+        "incompatible"
+    );
+    save("smaller", &[3], 6)?;
+    let changed = store.compare_dashboard("smaller", Some("before"))?;
+    assert_eq!(changed["ruleChanges"][0]["change"], "incompatible");
+    assert!(changed["ruleChanges"][0]["delta"].is_null());
+    Ok(())
+}

@@ -1367,13 +1367,27 @@ impl Store {
             )?;
         let mut result = compare_details(&a, &b, current_meta, baseline);
         let settings = compare_run_profiles(&b["audit"]["run"], &a["audit"]["run"]);
-        add_dashboard_comparison_with_scope(
+        let population = result["current"]["pagesAudited"].as_u64().unwrap_or(0);
+        let covered = [current_pages.count(), previous_pages.count()]
+            .iter()
+            .all(|n| {
+                *n == Some(population as usize)
+                    || (n.is_none()
+                        && population == 1
+                        && a["audit"]["run"]["crawl"] == false
+                        && b["audit"]["run"]["crawl"] == false)
+            });
+        let comparable_pages = add_dashboard_comparison_with_scope(
             &mut result,
             &a,
             &b,
             different_count || different_set,
             &settings,
         );
+        result["comparisonCoverage"]["samePagePopulation"] =
+            json!(covered && !different_set && !different_count);
+        result["ruleChanges"] =
+            comparison::rule_changes(&b, &a, comparable_pages && covered, population);
         Ok((result, settings))
     }
 
@@ -1892,16 +1906,14 @@ fn add_dashboard_comparison_with_scope(
     previous: &Value,
     pages_differ: bool,
     settings: &[Value],
-) {
+) -> bool {
     let current_run = &current["audit"]["run"];
     let previous_run = &previous["audit"]["run"];
     let settings_recorded = [previous_run, current_run]
         .iter()
         .all(|run| run["crawl"].is_boolean());
-    let scope_differs = comparison["current"]["startUrl"] != comparison["previous"]["startUrl"]
+    let crawl_differs = comparison["current"]["startUrl"] != comparison["previous"]["startUrl"]
         || comparison["current"]["pagesAudited"] != comparison["previous"]["pagesAudited"]
-        || !has_comparable_score_scope(&current["result"])
-        || !has_comparable_score_scope(&previous["result"])
         || settings.iter().any(|change| {
             matches!(
                 change["option"].as_str(),
@@ -1915,11 +1927,16 @@ fn add_dashboard_comparison_with_scope(
             )
         })
         || pages_differ;
-    let comparable = settings_recorded
-        && !scope_differs
+    let compatible = settings_recorded
+        && !crawl_differs
         && comparison["engineChanged"] != true
         && comparison["scoringModelChanged"] != true
         && !settings.iter().any(|change| change["material"] == true);
+
+    let scope_differs = crawl_differs
+        || !has_comparable_score_scope(&current["result"])
+        || !has_comparable_score_scope(&previous["result"]);
+    let comparable = compatible && !scope_differs;
 
     let current_categories = audit_categories(current);
     let previous_categories = audit_categories(previous);
@@ -1990,6 +2007,13 @@ fn add_dashboard_comparison_with_scope(
     if !(comparable && scores_comparable) {
         comparison["scoreDelta"] = Value::Null;
     }
+    // A provisional score does not invalidate independent page measurements.
+    compatible
+        && [&current["result"], &previous["result"]]
+            .iter()
+            .all(|report| report["scoreReliability"]["crawlScopeLimited"] != true)
+        && comparison["current"]["source"] != "validation"
+        && comparison["previous"]["source"] != "validation"
 }
 
 fn audit_categories(audit: &Value) -> &[Value] {

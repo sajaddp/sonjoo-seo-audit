@@ -260,6 +260,22 @@ fn apply_recorded_impacts(raw: &mut Value) {
     }
 }
 
+fn mark_aggregated(raw: &mut Value) {
+    if raw["coverage"]["detail"] == "aggregated" {
+        for row in raw["categoryResults"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .flat_map(|category| category["results"].as_array_mut().into_iter().flatten())
+        {
+            if let Some(fields) = row.as_object_mut() {
+                fields.remove("pageReach");
+            }
+        }
+    }
+    raw["coverage"]["detail"] = json!("aggregated");
+}
+
 pub(super) fn aggregate(raw: &mut Value) {
     let categories = raw["categoryResults"].as_array_mut().unwrap();
     for category in categories {
@@ -270,7 +286,7 @@ pub(super) fn aggregate(raw: &mut Value) {
         finish_category(category, rules, Projection::Dashboard);
     }
     apply_recorded_impacts(raw);
-    raw["coverage"]["detail"] = json!("aggregated");
+    mark_aggregated(raw);
 }
 
 pub(super) struct DashboardIndex {
@@ -403,7 +419,7 @@ pub(super) fn spooled(
         }
     }
     apply_recorded_impacts(&mut raw);
-    raw["coverage"]["detail"] = json!("aggregated");
+    mark_aggregated(&mut raw);
     Ok(raw)
 }
 
@@ -550,7 +566,7 @@ pub(super) fn read_with_fields<'a>(
     if projection == Projection::Dashboard {
         apply_recorded_impacts(&mut raw);
     }
-    raw["coverage"]["detail"] = json!("aggregated");
+    mark_aggregated(&mut raw);
     Ok(StoredDetail { raw, finding_count })
 }
 
@@ -670,7 +686,8 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
             } else if match self.part {
                 Part::CrawlIndex => matches!(key.as_str(), "scope" | "coverage"),
                 Part::Coverage => {
-                    self.scan.projection == Projection::Dashboard || key == "measured"
+                    self.scan.projection == Projection::Dashboard
+                        || matches!(key.as_str(), "measured" | "detail")
                 }
                 Part::CoveredPages => false,
                 Part::Report if self.scan.projection == Projection::Comparison => {
@@ -876,6 +893,17 @@ mod tests {
             {"ruleId":"c","status":"warn","samplePages":[{"pageUrl":"one"}]},
             {"ruleId":"d","status":"fail","details":{}}
         ]}]});
+        let mut sample = data.clone();
+        sample["coverage"]["detail"] = json!("aggregated");
+        let archive = serde_json::to_vec(&sample).unwrap();
+        for projection in [Projection::Comparison, Projection::Dashboard] {
+            let loaded = read(archive.as_slice(), projection, None).unwrap();
+            assert!(
+                loaded.raw["categoryResults"][0]["results"][0]
+                    .get("pageReach")
+                    .is_none()
+            );
+        }
         aggregate(&mut data);
         let rows = data["categoryResults"][0]["results"].as_array().unwrap();
         assert_eq!(
