@@ -884,15 +884,6 @@ impl Context {
             .filter(move |(target, _)| target.host_str() == url.host_str())
     }
 
-    pub(crate) fn original_outbound_destinations(&self) -> impl Iterator<Item = (Url, bool)> + '_ {
-        let url = self.document_url();
-        let base = self.original_document_base();
-        discovery_links(&self.document, base).map(move |(target, _)| {
-            let internal = target.host_str() == url.host_str();
-            (target, internal)
-        })
-    }
-
     pub(crate) fn original_external_elements(
         &self,
     ) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
@@ -938,6 +929,19 @@ impl Context {
         &self,
         mut visit: impl FnMut(Url, ElementRef<'_>) -> Result<()>,
     ) -> Result<bool> {
+        let document = self.document_url();
+        self.visit_rendered_links(|url, element| {
+            if url.host_str() == document.host_str() {
+                visit(url, element)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn visit_rendered_links(
+        &self,
+        mut visit: impl FnMut(Url, ElementRef<'_>) -> Result<()>,
+    ) -> Result<bool> {
         let (Some(html), Some(url)) = (&self.rendered_html, self.rendered_document_url()) else {
             return Ok(false);
         };
@@ -952,9 +956,7 @@ impl Context {
             .and_then(|base| Url::parse(base).ok())
             .unwrap_or_else(|| discovery_base(&document, &url));
         for (target, element) in discovery_links(&document, base) {
-            if target.host_str() == url.host_str() {
-                visit(target, element)?;
-            }
+            visit(target, element)?;
         }
         Ok(true)
     }

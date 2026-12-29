@@ -9,6 +9,18 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "Each destination counts once per region. Rendered additions exclude matching HTML links. Unknown means placement was not recorded.": {"fa": "هر مقصد در هر بخش یک بار شمرده می‌شود. لینک‌های یکسان HTML پس از رندر دوباره شمرده نمی‌شوند. نامشخص یعنی محل لینک ثبت نشده است.", "ar": "تُحسب كل وجهة مرة لكل منطقة. لا تتكرر روابط HTML المطابقة بعد العرض. غير معروف يعني أن الموضع لم يُسجّل.", "zh-CN": "每个目标在每个区域只计一次。渲染新增项不含匹配的 HTML 链接。未知表示未记录位置。", "ru": "Каждая цель учитывается один раз в каждой области. Совпадающие ссылки HTML не дублируются после рендеринга. Неизвестно означает, что место не записано.", "tr": "Her hedef her bölgede bir kez sayılır. Eşleşen HTML bağlantıları tekrar sayılmaz. Bilinmiyor, konumun kaydedilmediğini belirtir."},
+    "Rendered additions": {"fa": "افزوده‌شده پس از رندر", "ar": "إضافات بعد العرض", "zh-CN": "渲染后新增", "ru": "Добавлено при рендеринге", "tr": "Oluşturma sonrası eklenenler"},
+    "Distinct destinations": {"fa": "مقصدهای یکتا", "ar": "الوجهات الفريدة", "zh-CN": "不同目标", "ru": "Уникальные цели", "tr": "Benzersiz hedefler"},
+    "Occurrences": {"fa": "تعداد تکرار", "ar": "مرات الظهور", "zh-CN": "出现次数", "ru": "Вхождения", "tr": "Geçiş sayısı"},
+    "Other area": {"fa": "بخش دیگر", "ar": "منطقة أخرى", "zh-CN": "其他区域", "ru": "Другая область", "tr": "Diğer alan"},
+    "Main content": {"fa": "محتوای اصلی", "ar": "المحتوى الرئيسي", "zh-CN": "主要内容", "ru": "Основное содержимое", "tr": "Ana içerik"},
+    "Navigation": {"fa": "پیمایش", "ar": "التنقل", "zh-CN": "导航", "ru": "Навигация", "tr": "Gezinme"},
+    "Footer": {"fa": "پابرگ", "ar": "التذييل", "zh-CN": "页脚", "ru": "Подвал", "tr": "Alt bilgi"},
+    "Header": {"fa": "سربرگ", "ar": "الترويسة", "zh-CN": "页头", "ru": "Шапка", "tr": "Üst bilgi"},
+    "All regions": {"fa": "همهٔ بخش‌ها", "ar": "كل المناطق", "zh-CN": "所有区域", "ru": "Все области", "tr": "Tüm bölgeler"},
+    "Page region": {"fa": "بخش صفحه", "ar": "منطقة الصفحة", "zh-CN": "页面区域", "ru": "Область страницы", "tr": "Sayfa bölgesi"},
+    "Links by page region": {"fa": "لینک‌ها به تفکیک بخش صفحه", "ar": "الروابط حسب منطقة الصفحة", "zh-CN": "按页面区域统计链接", "ru": "Ссылки по областям страницы", "tr": "Sayfa bölgesine göre bağlantılar"},
     "Each seed starts at depth 0. Scheduling depth can differ from the shortest link path from the crawl entry. A list crawl may have no single entry. 10+ groups all levels from 10 onwards.": {"fa": "عمق هر نشانی آغازین صفر است. عمق زمان‌بندی خزش می‌تواند با کوتاه‌ترین مسیر لینک از نقطهٔ شروع متفاوت باشد. خزش فهرستی ممکن است شروع واحدی نداشته باشد. عمق‌های ۱۰ به بالا یک گروه‌اند.", "ar": "يبدأ كل عنوان أولي بعمق صفر. قد يختلف عمق الجدولة عن أقصر مسار روابط من نقطة البداية. قد لا تكون للقائمة بداية واحدة. تُجمع الأعماق من 10 فأكثر.", "zh-CN": "每个种子网址从深度 0 开始。调度深度可能与抓取入口的最短链接路径不同。列表抓取可能没有唯一入口。10+ 包括所有深度不小于 10 的网址。", "ru": "Глубина каждого начального URL равна 0. Она может отличаться от кратчайшего пути от входной страницы. У списка может не быть единой точки входа. Уровни от 10 объединены.", "tr": "Her başlangıç URL’sinin derinliği 0’dır. Tarama derinliği, girişten en kısa bağlantı yolundan farklı olabilir. Listede tek giriş olmayabilir. 10 ve üstü birlikte gösterilir."},
     "No link distance evidence in this selection.": {"fa": "برای این انتخاب فاصلهٔ لینک ثبت نشده است.", "ar": "لا توجد بيانات لمسافة الروابط في هذا التحديد.", "zh-CN": "所选网址没有链接距离数据。", "ru": "Нет данных о расстояниях по ссылкам в выборке.", "tr": "Bu seçimde bağlantı mesafesi verisi yok."},
     "Measure": {"fa": "معیار", "ar": "المقياس", "zh-CN": "度量", "ru": "Показатель", "tr": "Ölçüt"},

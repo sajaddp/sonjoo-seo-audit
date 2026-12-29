@@ -376,7 +376,7 @@ pub(crate) fn capture_from_source(
                 last_inventory.visit_changes(page, |url| staged::candidate(&db, &normalize(url), "sitemap"))?;
             }
             let english = crate::context::english_document(&page.document);
-            let add_link = |raw: String, anchor: &str, nofollow: bool, rendered: bool, external: bool, rel: &str| -> Result<()> {
+            let add_link = |raw: String, anchor: &str, nofollow: bool, rendered: bool, external: bool, rel: &str, region: &str| -> Result<()> {
                 let exact=crate::external::target(&raw).unwrap_or(raw);
                 let target=if external {exact.clone()}else{normalize(&exact)};
                 if !external && target != source_key && target != final_key {
@@ -392,7 +392,7 @@ pub(crate) fn capture_from_source(
                     "unassessed"
                 };
                 let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"},
-                    "quality":quality,"external":external});
+                    "region":region,"quality":quality,"external":external});
                 edge["destination"]=destination(records,&exact,external,external_enabled)?;
                 if exact!=target {edge["linkedUrl"]=json!(exact);}
                 if !rel.is_empty() {
@@ -405,21 +405,35 @@ pub(crate) fn capture_from_source(
                 Ok(())
             };
             let document = page.document_url();
-            for (target, element) in crate::context::discovery_links(&page.document, page.original_document_base()) {
-                if crate::context::validate_url(target.as_str()).is_err() {
-                    continue;
-                }
+            // Match equal HTML occurrences one for one, including repeated destinations.
+            let rendered = page.rendered_html.is_some() && !page.private_response();
+            if rendered { db.execute("DELETE FROM placements", [])?; }
+            let observe = |target: url::Url, element: scraper::ElementRef<'_>, javascript: bool| -> Result<()> {
+                if crate::context::validate_url(target.as_str()).is_err() { return Ok(()); }
                 let external = target.host_str() != document.host_str();
-                let rel = element.value().attr("rel").unwrap_or_default();
+                let rel = element.attr("rel").unwrap_or_default();
                 let label = crate::context::anchor_text(element);
                 let anchor = label.chars().take(200).collect::<String>();
-                let href = target.into();
                 let nofollow = crate::context::has_link_rel(element, "nofollow");
-                add_link(href, &anchor, nofollow, false, external, rel)?;
+                let region = link_region(element);
+                if rendered {
+                    let tokens = rel.split_ascii_whitespace().map(str::to_ascii_lowercase).collect::<BTreeSet<_>>();
+                    let signature = serde_json::to_string(&(target.as_str(), &anchor, tokens, region))?;
+                    if !javascript {
+                        db.prepare_cached("INSERT INTO placements VALUES(?1,1) ON CONFLICT(signature) DO UPDATE SET n=n+1")?.execute([signature])?;
+                    } else if db.prepare_cached("UPDATE placements SET n=n-1 WHERE signature=?1 AND n>0")?.execute([signature])? != 0 {
+                        return Ok(());
+                    }
+                }
+                add_link(target.into(), &anchor, nofollow, javascript, external, rel, region)
+            };
+            for (target, element) in crate::context::discovery_links(&page.document, page.original_document_base()) {
+                observe(target, element, false)?;
             }
-            if discover_javascript {
+            let captured = rendered && page.visit_rendered_links(|url, element| observe(url, element, true))?;
+            if discover_javascript && !captured {
                 for link in page.crawl_rendered_links.iter().flatten() {
-                    add_link(link.href.clone(), &link.text, link.is_no_follow, true, false, "")?;
+                    add_link(link.href.clone(), &link.text, link.is_no_follow, true, false, "", "Unknown")?;
                 }
             }
             if let Some(peers)=&page.peers{peers.check()?;}
@@ -1016,6 +1030,31 @@ pub(crate) fn single_metadata(page: &Context, row: &mut Value) {
     row["openGraph"] = json!(insights::social::assessment(&row["socialMeta"]));
 }
 
+fn link_region(element: scraper::ElementRef<'_>) -> &'static str {
+    for parent in element.ancestors().filter_map(scraper::ElementRef::wrap) {
+        let role = parent
+            .attr("role")
+            .and_then(|v| v.split_ascii_whitespace().next())
+            .unwrap_or_default();
+        match role.to_ascii_lowercase().as_str() {
+            "navigation" => return "Navigation",
+            "banner" => return "Header",
+            "main" => return "Main content",
+            "contentinfo" => return "Footer",
+            "none" | "presentation" => continue,
+            _ => {}
+        }
+        match parent.value().name() {
+            "nav" => return "Navigation",
+            "header" => return "Header",
+            "main" => return "Main content",
+            "footer" => return "Footer",
+            _ => {}
+        }
+    }
+    "Other"
+}
+
 fn page_observations(
     db: &rusqlite::Connection,
     page: &Context,
@@ -1143,7 +1182,7 @@ fn page_observations(
             ),
         );
         if has_links {
-            let (internal, external) = outbound_counts(db, page, discover_javascript)?;
+            let (internal, external) = outbound_counts(db, page)?;
             fields.insert("internalOutlinkCount".into(), json!(internal));
             fields.insert("externalOutlinkCount".into(), json!(external));
         }
@@ -1232,11 +1271,7 @@ fn compact_text(text: &str, limit: usize) -> String {
     result
 }
 
-fn outbound_counts(
-    db: &rusqlite::Connection,
-    page: &Context,
-    discover_javascript: bool,
-) -> Result<(usize, usize)> {
+fn outbound_counts(db: &rusqlite::Connection, page: &Context) -> Result<(usize, usize)> {
     db.prepare_cached("DELETE FROM outbound")?.execute([])?;
     let mut insert = db.prepare_cached("INSERT OR IGNORE INTO outbound VALUES(?1,?2)")?;
     let mut counts = [0usize; 2];
@@ -1254,13 +1289,12 @@ fn outbound_counts(
         }
         Ok(())
     };
-    for (url, is_internal) in page.original_outbound_destinations() {
-        add(url.as_str(), is_internal)?;
-    }
-    if discover_javascript {
-        for link in page.crawl_rendered_links.iter().flatten() {
-            add(&link.href, true)?;
-        }
+    let mut query = db.prepare_cached(
+        "SELECT target,json_extract(data,'$.external') FROM edges WHERE source=?1",
+    )?;
+    let mut rows = query.query([page.url.as_str()])?;
+    while let Some(row) = rows.next()? {
+        add(row.get_ref(0)?.as_str()?, !row.get::<_, bool>(1)?)?;
     }
     Ok((counts[1], counts[0]))
 }
@@ -2409,6 +2443,65 @@ mod tests {
             &mut out,
         )?;
         Ok(out)
+    }
+
+    #[test]
+    fn link_regions_preserve_occurrences_and_filter_exports() -> Result<()> {
+        let url = "https://example.test/a";
+        let html = r#"<header><nav><a href="/b" rel="nofollow sponsored">Nav</a></nav></header>
+            <main><a href="/b">Same</a><a href="/b">Same</a></main>
+            <div role="contentinfo"><a href="/b">Footer</a></div>
+            <a href="https://out.test/">Other</a>"#;
+        let mut page = Context::from_html(url, html);
+        page.rendered_html = Some(format!(
+            r#"{}<main><a href="/b">Same</a><a href="/added">Only rendered</a>
+            <a href="https://out.test/" rel="sponsored nofollow">Sponsor</a></main>"#,
+            html.replace("nofollow sponsored", "SPONSORED  nofollow nofollow")
+        ));
+        let inventory = capture(
+            &AuditOptions {
+                url: url.into(),
+                crawl: true,
+                ..Default::default()
+            },
+            &[page],
+            &[],
+            &[json!({"url":url,"statusCode":200})],
+            &json!({"pages":[{"url":url}]}),
+            &json!({}),
+        );
+        let select = |scope: Option<&'static str>| {
+            insights::Insights::build(
+                Source::borrowed(&inventory).unwrap(),
+                &InventoryQuery::parse(|_| None)?,
+                &insights::Filters::parse("links", |key| match key {
+                    "linkRegion" if scope.is_some() => Some("Main content"),
+                    "linkScope" => scope,
+                    _ => None,
+                })?,
+                |_| unreachable!(),
+            )
+        };
+        let totals = select(None)?.page(0, 25)?;
+        assert_eq!(inventory["rows"][0]["internalOutlinkCount"], 2);
+        assert_eq!(totals["total"], 8);
+        assert_eq!(
+            totals["coverage"]["regions"],
+            json!([
+                ["internal", "Footer", 1, 1, 1, 0],
+                ["internal", "Main content", 4, 2, 2, 2],
+                ["internal", "Navigation", 1, 1, 1, 0],
+                ["external", "Main content", 1, 1, 0, 1],
+                ["external", "Other", 1, 1, 1, 0]
+            ])
+        );
+        let external = select(Some("external"))?;
+        let mut bytes = Vec::new();
+        external.csv(&mut bytes)?;
+        let csv = String::from_utf8(bytes)?;
+        assert_eq!(csv.lines().count(), 2);
+        assert!(csv.contains("sponsored nofollow,external,javascript,Main content"));
+        Ok(())
     }
 
     #[test]

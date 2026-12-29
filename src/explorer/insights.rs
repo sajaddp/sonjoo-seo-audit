@@ -22,6 +22,8 @@ pub(crate) struct Filters<'a> {
     platform: Option<&'a str>,
     problem: Option<&'a str>,
     quality: Option<&'a str>,
+    region: Option<&'a str>,
+    link_scope: Option<&'a str>,
     link_type: Option<&'a str>,
     search: String,
     source: &'a str,
@@ -89,6 +91,19 @@ impl<'a> Filters<'a> {
                 get("quality"),
                 &["empty", "generic", "other", "unassessed"],
             )?,
+            region: choice(
+                "linkRegion",
+                get("linkRegion"),
+                &[
+                    "Header",
+                    "Navigation",
+                    "Main content",
+                    "Footer",
+                    "Other",
+                    "Unknown",
+                ],
+            )?,
+            link_scope: choice("linkScope", get("linkScope"), &["internal", "external"])?,
             link_type: choice("linkType", get("linkType"), &["follow", "nofollow"])?,
         })
     }
@@ -282,9 +297,9 @@ impl Insights {
             sql="SELECT json_array(rule,status,role,count(DISTINCT url))
                  FROM issues GROUP BY rule,status,role ORDER BY count(DISTINCT url) DESC,rule,status,role";
         } else {
-            db.execute_batch("CREATE TABLE links(anchor TEXT,quality TEXT,source TEXT,target TEXT,kind TEXT,rel TEXT,scope TEXT,origin TEXT)")?;
+            db.execute_batch("CREATE TABLE links(anchor TEXT,quality TEXT,source TEXT,target TEXT,kind TEXT,rel TEXT,scope TEXT,origin TEXT,region TEXT)")?;
             let mut member = db.prepare("SELECT 1 FROM members WHERE url=?1")?;
-            let mut insert = db.prepare("INSERT INTO links VALUES(?1,?2,?3,?4,?5,?6,?7,?8)")?;
+            let mut insert = db.prepare("INSERT INTO links VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)")?;
             let mut recorded = 0usize;
             let mut matched = 0usize;
             source.visit("links", |link| {
@@ -301,7 +316,15 @@ impl Insights {
                 } else {
                     link["quality"].as_str().unwrap_or("unassessed")
                 };
-                if filters.quality.is_some_and(|q| q != quality)
+                let scope = if link["external"] == true {
+                    "external"
+                } else {
+                    "internal"
+                };
+                let region = link["region"].as_str().unwrap_or("Unknown");
+                if filters.region.is_some_and(|r| r != region)
+                    || filters.link_scope.is_some_and(|s| s != scope)
+                    || filters.quality.is_some_and(|q| q != quality)
                     || filters.link_type.is_some_and(|k| k != kind)
                     || (!filters.search.is_empty()
                         && ![anchor, from, target]
@@ -317,12 +340,9 @@ impl Insights {
                     target,
                     kind,
                     text(link, "rel"),
-                    if link["external"] == true {
-                        "external"
-                    } else {
-                        "internal"
-                    },
-                    link["source"].as_str().unwrap_or("html")
+                    scope,
+                    link["source"].as_str().unwrap_or("html"),
+                    region
                 ])?;
                 Ok(())
             })?;
@@ -342,6 +362,21 @@ impl Insights {
                 sql="SELECT json_array(anchor,quality,count(*),count(DISTINCT source),count(DISTINCT target),sum(kind='nofollow'))
                     FROM links GROUP BY anchor,quality ORDER BY count(*) DESC,anchor,quality";
             } else {
+                let mut groups = db.prepare("SELECT scope, region, count(*), count(DISTINCT target),
+                    sum(origin='html'),sum(origin='javascript') FROM links GROUP BY scope,region ORDER BY scope DESC,region")?;
+                let mut rows = groups.query([])?;
+                let mut regions = Vec::new();
+                while let Some(row) = rows.next()? {
+                    regions.push(json!([
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, usize>(2)?,
+                        row.get::<_, usize>(3)?,
+                        row.get::<_, usize>(4)?,
+                        row.get::<_, usize>(5)?
+                    ]));
+                }
+                coverage["regions"] = json!(regions);
                 columns = &[
                     "Anchor",
                     "Assessment",
@@ -351,8 +386,9 @@ impl Insights {
                     "Rel",
                     "Scope",
                     "Discovery",
+                    "Page region",
                 ];
-                sql = "SELECT json_array(anchor,quality,source,target,kind,rel,scope,origin) FROM links ORDER BY rowid";
+                sql = "SELECT json_array(anchor,quality,source,target,kind,rel,scope,origin,region) FROM links ORDER BY rowid";
             }
         }
         Ok(Self {
@@ -520,6 +556,14 @@ mod tests {
         assert_eq!(first["coverage"]["recorded"], 4);
         assert_eq!(totals.page(3, 1)?["total"], 3);
         assert_eq!(build("links", Some("empty"))?.page(0, 25)?["total"], 1);
+        let unknown = build("links", None)?.page(0, 25)?;
+        assert!(
+            unknown["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row[8] == "Unknown")
+        );
         let mut csv = Vec::new();
         build("links", None)?.csv(&mut csv)?;
         let csv = String::from_utf8(csv)?;
