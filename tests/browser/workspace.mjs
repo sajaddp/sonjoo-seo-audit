@@ -653,12 +653,17 @@ try {
   await page.unroute(/\/api\/runs\/[a-z0-9-]+$/, delayedSnapshot);
 
   // A transient stream failure reconnects, and a second tab's quick audit still updates Overview.
-  let streams = 0;
-  const reconnected = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/events' && ++streams === 2,
-    { timeout: 12000 });
-  await page.route('**/api/events', (route) => route.abort('connectionreset'), { times: 1 });
-  await open('/', 'Audit overview');
-  await reconnected;
+  // Close Activity's stream before intercepting the first Overview connection.
+  await page.goto('about:blank');
+  const events = base + '/api/events';
+  await page.route(events, (route) => route.abort('connectionreset'), { times: 1 });
+  const [failedStream, reconnected] = await Promise.all([
+    page.waitForEvent('requestfailed', { predicate: request => request.url() === events, timeout: 12000 }),
+    page.waitForResponse(events, { timeout: 12000 }),
+    open('/', 'Audit overview'),
+  ]);
+  assert.notEqual(failedStream, reconnected.request());
+  assert.equal(reconnected.status(), 200);
   const otherTab = await context.newPage();
   await otherTab.goto(base + '/run');
   const latest = fixture('/rich');

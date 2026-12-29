@@ -428,7 +428,7 @@ export async function loadReport(route) {
   const categoriesByRule = new Map(entries.map(({ id, categoryName }) => [id, categoryName]));
   const summary = context.result.reportSummary;
   const fixes = (summary?.repairQueue ?? summary?.fixQueue ?? []).map((fix) => ({
-    ...fix, categoryName: categoriesByRule.get(fix.ruleId) ?? fix.categoryName,
+    ...fix, categoryName: categoriesByRule.get(fix.ruleId) ?? fix.categoryName ?? context.categoryNames.get(fix.categoryId) ?? fix.categoryId,
   }));
   context.estimates = new SvelteMap();
   context.citations = () => citations(context.result, entries, fixes, context.estimates);

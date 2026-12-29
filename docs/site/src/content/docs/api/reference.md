@@ -43,6 +43,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/audits/:id/evidence` | [Filter, compare and export URL observations](../evidence-and-exports/#local-url-evidence). |
 | `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. Use `view=link-ideas` for internal link suggestions. Add `queries=1` for saved Search Console evidence or `export=csv` for the ranked selection. |
 | `POST` | `/api/audits/:id/crawl` | Review text with a site dictionary and editorial exclusions. |
+| `GET` | `/api/audits/:id/crawl-metrics` | Read [crawl metrics](../runs-and-findings/#compare-saved-evidence-by-url) for up to ten same-site audits ending at this saved audit, oldest first. |
 | `GET` | `/api/audits/:id/validation` | Preview a scoped fix recheck or list recent validations for the original audit. |
 | `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
 | `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |
