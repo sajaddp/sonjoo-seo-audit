@@ -104,12 +104,12 @@
         {#if m.good != null}
           <small>{t('Good')} ≤ {m.good} · {t('Needs improvement')} ≤ {m.poor} · {t('Poor')} &gt; {m.poor}</small>
         {/if}
-        <DataTable label={t(m.label)} headers={['Range', 'URLs', 'Share']}>
+        <DataTable label={t(m.label)} headers={['Range', 'URLs', 'Share of matching URLs']}>
           {#each [...m.counts].sort(([a],[b]) => (m.order.indexOf(a) + 1 || 100) - (m.order.indexOf(b) + 1 || 100)) as [band, n]}
             <tr>
               <td><button type="button" class="inline-action" onclick={() => open(m, band)}><bdi>{t(band)}</bdi></button></td>
               <td>{n}</td>
-              <td>{(100 * n / result.total).toFixed(1)}%<progress aria-hidden="true" max={result.total} value={n}></progress></td>
+              <td><bdi dir="ltr">{n * 2000 < result.total ? '<0.1' : n < result.total && n * 2000 >= result.total * 1999 ? '>99.9' : (100 * n / result.total).toFixed(1)}%</bdi><progress aria-hidden="true" max={result.total} value={n}></progress></td>
             </tr>
           {/each}
         </DataTable>
