@@ -254,6 +254,7 @@ try {
   // Two visits to Summary should remember two separate origins, even for the same issue.
   await page.locator('.report-nav a[href="#report"]').click();
   const priorityLink = report.locator('.report-priority-list a').first();
+  await priorityLink.waitFor();
   await priorityLink.press('Enter');
   await fixQueue.waitFor();
   await page.goBack();

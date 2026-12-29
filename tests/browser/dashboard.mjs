@@ -432,6 +432,7 @@ try {
   const issueFilter = page.locator('#fix-queue').getByRole('searchbox');
   await issueFilter.fill('no-such-repair');
   await page.goBack();
+  await allIssues.waitFor();
   await allIssues.press('Enter');
   await page.locator('#fix-queue .report-issue-row').first().waitFor();
   assert.equal(await issueFilter.inputValue(), '');
