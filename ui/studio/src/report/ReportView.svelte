@@ -117,7 +117,11 @@
     }
     if (selected) return;
     if (hash === 'ask-sonjoo') {
-      const input = document.getElementById('ask-sonjoo');
+      let input = document.getElementById('ask-sonjoo');
+      if (input instanceof HTMLButtonElement) {
+        flushSync(() => input.click());
+        input = document.getElementById('ask-sonjoo');
+      }
       input.focus({ preventScroll: true });
       input.scrollIntoView({ block: 'center' });
     } else if (focus) moveFocus(target, hash);

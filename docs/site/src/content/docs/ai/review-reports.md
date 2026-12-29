@@ -3,9 +3,19 @@ title: Review Sonjoo reports with AI
 description: Give an assistant a JSON or AI-readable text export and require rule IDs, affected URLs, coverage, and evidence in its findings.
 ---
 
-To compare page content, [review saved text in Sonjoo](#review-page-text-in-sonjoo). To interpret technical findings from an existing audit, [export the report](#export-a-report) and ask an assistant to cite the evidence and preserve its measurement limits.
+To discuss audit findings, [ask a connected model](#ask-about-a-report). To compare page content, [review saved text in Sonjoo](#review-page-text-in-sonjoo). To interpret technical findings from an existing audit, [export the report](#export-a-report) and ask an assistant to cite the evidence and preserve its measurement limits.
 
 Try the [sample Sonjoo exports](../../guides/reports-and-coverage/#inspect-a-sample-crawl-report) to practice reading evidence from a bounded crawl.
+
+## Ask about a report
+
+Open a saved or temporary report and select **Search this report → Ask AI**. Local search is the default and never contacts a model. If needed, open **AI settings**, [connect a provider and select a model](#review-page-text-in-sonjoo), then return and select **Refresh connection**. You can chat without saving page text or rerunning the audit.
+
+Try “Which issue should I fix first?” and then “How can I verify that fix?” Each message includes the question, the previous exchange if available and a limited summary of counts, priority fixes, matching checks and missing measurements. Sonjoo does not attach URLs or page text. Leave private information out of your questions. Verify answers against **All checks**.
+
+LM Studio and Ollama run locally. For external providers, confirm each message before sending. ChatGPT uses your plan allowance. API cost estimates use your configured price and a maximum estimated budget of 16,000 tokens per message. Actual charges can differ.
+
+The dashboard keeps the last six exchanges in memory. **Clear chat** resets the conversation. Answers do not change the report or score.
 
 ## Review page text in Sonjoo
 

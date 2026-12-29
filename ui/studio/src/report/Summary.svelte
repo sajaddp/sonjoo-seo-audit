@@ -14,7 +14,7 @@
   import { statusLabels } from './rules.js';
 
   let props = $props();
-  const { context, setup, settings, scope, widgets, answer, pages, attempted, result, bounds, lowerScore, count, status, offer, broken } = untrack(() => props);
+  const { context, setup, settings, scope, widgets, answer, chatSummary, pages, attempted, result, bounds, lowerScore, count, status, offer, broken } = untrack(() => props);
   let history = $state.raw([]), historyError = $state(false);
   const controller = new AbortController();
   async function loadHistory() {
@@ -171,7 +171,7 @@
             {#if error}<p role="alert">{t('Could not save this preference. Choose “Maybe later” to dismiss this message.')}</p>{/if}
           </aside>
         {/if}
-        <section class="report-ask"><Ask {answer}/></section>
+        <section class="report-ask"><Ask {answer} {chatSummary}/></section>
       {:else if id === 'http' || id === 'indexability'}
         <section class="report-summary-block" data-widget={id}>
           <h3>{widgets[id][0]}</h3>
@@ -194,7 +194,7 @@
       {/if}
     {/if}
   {/each}
-  {#if hidden.has('repairs')}<section class="report-ask"><Ask {answer}/></section>{/if}
+  {#if hidden.has('repairs')}<section class="report-ask"><Ask {answer} {chatSummary}/></section>{/if}
   {#if hidden.has('coverage') && widgets.coverage[1]}
     <details class="report-disclosure"><summary>{t('Review rule coverage')}</summary>
       <div class="report-summary-column"><Coverage {...widgets.coverage[1]}/></div>

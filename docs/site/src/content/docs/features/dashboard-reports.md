@@ -13,7 +13,9 @@ Open the date beside **Audit report** in a saved report to switch to a recent au
 
 Choose **Bookmark report** on a saved audit to add it to **Saved**. Bookmarks store report IDs in this browser. Removing a bookmark keeps the report.
 
-**Ask Sonjoo** searches the current report on this device. Try a rule name or select **What was not measured?** to see checks that lack evidence. Open a result to inspect the finding. This search does not send questions or report data to an AI provider. For AI content review, open **Pages → AI content review**.
+**Search this report** works locally without AI. Search by rule name or select **What was not measured?** to see checks that lack evidence. Open a result to inspect the finding.
+
+Select **Ask AI** to [discuss the report with a connected model](../../ai/review-reports/#ask-about-a-report). Your local search stays separate. For a review of actual page text, open **Pages → AI content review**.
 
 Report data is also available through the CLI, HTTP API, and MCP.
 

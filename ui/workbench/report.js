@@ -321,8 +321,30 @@ export function reportSummary(context, entries, fixes) {
   };
   const offer = context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
       && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0;
+  // Send only rule identifiers, outcomes and counts. Never include captured
+  // text, URLs, finding messages, configuration or the raw report.
+  function chatSummary(question) {
+    const query = searchable(question);
+    const terms = query.split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 2);
+    const relevant = entries.map(({ id, name, status }) => {
+      const label = searchable(id + ' ' + name);
+      const hits = query.includes(id) ? Infinity : terms.filter(term => label.includes(term)).length;
+      return { id, status, hits };
+    }).filter(row => row.hits).sort((a, b) => b.hits - a.hits);
+    const check = ({ id, status }) => ({ id, status });
+    return {
+      pages, attempted, health: overview.health, partial: provisional, completedWithGaps: !!status,
+      failedRules: count('fail'), warnings: count('warn'), notMeasured: count('not-measured'),
+      topFixes: fixes.slice(0, 10).map(fix => ({
+        id: fix.ruleId, status: needsReview(fix) ? 'needs-verification' : fix.status,
+        affectedUrls: fix.affectedUrls, scope: fix.targetScope, role: fix.scoringRole,
+      })),
+      matchingChecks: relevant.slice(0, 12).map(check),
+      missingChecks: entries.filter(entry => entry.status === 'not-measured').slice(0, 6).map(check),
+    };
+  }
   return {
-    widgets, pages, attempted, result, bounds, lowerScore, count, status, offer, broken, answer: askReport(entries, fixes),
+    widgets, pages, attempted, result, bounds, lowerScore, count, status, offer, broken, chatSummary, answer: askReport(entries, fixes),
     context, setup, settings, scope,
   };
 }

@@ -76,7 +76,7 @@
       <button data-page-search onclick={searchPages} title={t('Search pages')}><span><Icon name={'search'} size={19}/></span>{t('Search pages')}<kbd dir="ltr">{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd></button>
     {/if}
     {#if ready}
-      <a href="#ask-sonjoo" title={t('Ask Sonjoo')}><span><Icon name={'spark'} size={19}/></span>{t('Ask Sonjoo')}</a>
+      <a href="#ask-sonjoo" title={t('Search this report')}><span><Icon name={'search'} size={19}/></span>{t('Search this report')}</a>
     {/if}
   </nav>
   <div id="section-nav"></div>

@@ -116,7 +116,7 @@
       <li>{t('In “{crawl}”, enable “{save}” before starting.', { crawl: t('Website crawl'), save: t('Save text for content analysis') })}</li>
       <li>{t('In the report, open {pages} → {review} and select the pages to compare.', { pages: t('Pages'), review: t('AI content review') })}</li>
     </ol>
-    <p class="muted">{t('Connecting only lists models. Page text is sent to the model when you start a review.')}</p>
+    <p class="muted">{t('Use Ask AI in a report to discuss its findings. Page text is only needed for content review.')}</p>
     <p><a href="https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/" target="_blank" rel="noopener noreferrer">{t('Run audits from an AI assistant using MCP')}</a></p>
   </div>
   <form class="stack" autocomplete="off" onsubmit={submit}>
