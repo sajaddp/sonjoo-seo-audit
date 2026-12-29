@@ -67,9 +67,13 @@ Saved audits retain the original score and evidence. Numeric deltas require comp
 
 ## Distinguish crawl results from rule results
 
+Open a metric in **Summary** to see up to ten saved audits through this report. Each point represents a crawl. Missing measurements, changed settings and limited coverage interrupt the line. Targeted rechecks stay separate. **HTTP errors** counts initial 4xx and 5xx page responses. The measured inventory can also include redirect destinations, so its URL count may exceed the number of pages checked. **Indexable URLs** uses the URL inventory. Open a date or a filtered count in a new tab to keep your current investigation.
+
 **Summary** counts distinct rules by outcome. Select **Failed rules** or **Rules with warnings** to open the corresponding results in **Issues → All checks**. One rule can produce results on many pages. **Recorded outcomes** counts these individual results. A single prioritized repair can cover several rules.
 
 For a crawl, select a bar in **HTTP status** or **Indexability** to open **Pages** with that filter applied. HTTP groups use the first response recorded during the page crawl, including redirects. **No page crawl status** means the crawl recorded no response for that page. A separate link check may still have recorded a response such as HTTP 404. Choose **Review broken links** to see the referring pages and destinations when available.
+
+Open **Issues → Blocked by robots.txt → View blocked URLs** to review excluded URLs. Sonjoo groups them into one warning without deducting points. Change robots.txt only if you intended to allow crawling.
 
 Open **Crawler diagnostics** in the report summary to review recorded robots permissions and any simulated crawler responses. Check the sample state and skip reason before acting on a difference. [Enable and interpret response comparisons](../../cli/configuration/#compare-crawler-responses)
 
@@ -88,6 +92,8 @@ Use **Classification** to separate issues, warnings and opportunities. Set the c
 Search for a broken link by its destination, a path such as `/gone`, or a response code such as `404`. Search results keep their original priority numbers. Choose **Reset filters** after an empty search or **All issues** in the summary to see the full queue.
 
 Category weights determine how much each category contributes to the score. Your repair preferences set the first level of priority. Within a level, confirmed delivery, indexing and immediate safety risks come first. A public page returning HTTP 500 and a confirmed broken internal link take precedence over missing response security headers, even when those headers affect more pages. Sonjoo can group repeated header failures on one origin under **Review server security headers**. Check each rule before changing the server or CDN configuration. The shared cause is a hypothesis.
+
+**Share of measured pages** divides the distinct source pages with a warning or failure by all source pages measured for that rule. A sample alone cannot establish the percentage. Expand **Affected pages by indexability** to inspect a group or download its CSV. Unknown includes pages without a usable inventory observation. Site-wide targets and grouped repairs have separate counts.
 
 When several pages link to the same broken destination, select **Inspect referring pages** to see the sources ten at a time. For a broken internal link, **Export issue → All broken inlinks CSV** downloads the crawl’s source and destination pairs. When a repair covers multiple rules, follow each rule to check its evidence. A sampled destination count only includes the broken targets retained in the evidence.
 

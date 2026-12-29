@@ -6,7 +6,7 @@
   import Detail from './Detail.svelte';
   import RepairMatrix from './RepairMatrix.svelte';
   import { repairExposure } from '../../../workbench/search-insights.js';
-  import { statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, decodeHash, reportSection } from './rules.js';
+  import { pageShare, statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, decodeHash, reportSection } from './rules.js';
 
   // Each tab belongs to one immutable audit.
   let props = $props();
@@ -20,10 +20,10 @@
   const byRule = new Map(entries.map((entry) => [entry.id, entry]));
   const { fixesByRule } = context;
   const source = fixQueue ? fixes.map((fix, index) => ({
-    row: {}, ...byRule.get(fix.ruleId), id: fix.ruleId, status: fix.status, rank: index + 1,
+    row: {}, categoryId: fix.categoryId, ...byRule.get(fix.ruleId), id: fix.ruleId, status: fix.status, rank: index + 1,
     classification: defaultClass[fix.status] && (fix.classification ?? byRule.get(fix.ruleId)?.classification ?? defaultClass[fix.status]),
     name: t(repairName(fix)), categoryName: t(fix.categoryName),
-    haystack: (fix.affectedRuleIds ?? [fix.ruleId]).map(id => byRule.get(id)?.haystack).join(' '),
+    haystack: (fix.affectedRuleIds ?? [fix.ruleId]).map(id => byRule.get(id)?.haystack ?? searchable(fix.evidencePageUrl ?? '')).join(' '),
   })) : entries;
   const options = new Map(source.filter(entry => entry.categoryId).map(entry => [entry.categoryId, entry.categoryName]));
   const categories = [...options].sort((a,b) => a[1].localeCompare(b[1]));
@@ -306,7 +306,11 @@
             {#if distribution}<small class="report-issue-distribution">{distribution}</small>
             {:else}<span class="report-chip" data-tone={entry.status}>{t(statusLabels[entry.status]) ?? entry.status ?? '—'}</span>{/if}
           {/if}
-          {#if fixQueue && fix}<small class="report-issue-points">{affectedReach(fix)}</small>{/if}
+          {#if fixQueue && fix}{const share = $derived(pageShare(entry.row,fix))}
+            <small class="report-issue-points"><span>{affectedReach(fix)}</span>
+              {#if share}<br/>{t('Pages measured')} <bdi dir="ltr">{entry.row.pageReach.measured} · {share}</bdi>
+              {:else if byRule.has(entry.id) && fix.targetScope !== 'site' && !(fix.affectedRuleIds?.length > 1)}<br/>{t('Share of measured pages')} · {t('Unavailable')}{/if}
+            </small>{/if}
         </a></li>
       {/each}
     </ul>
@@ -321,8 +325,21 @@
       {#key selected}
         {const entry = $derived(showing.find(item=>item.id===selected))}
         {const fix = $derived(fixesByRule.get(selected))}
-        <Detail {context} {entry} {fixQueue} {evidence} fix={fixQueue || needsReview(fix) ? fix : null}
-          traffic={()=>sort && exposure && fix ? exposure.detail(fix,sort) : null}/>
+        {#if fix?.targetScope === 'inventory'}
+          <div class="report-issue-details">
+            <h3 tabindex="-1">{entry.name}</h3>
+            <div class="row report-issue-meta"><strong>{t('Needs verification')}</strong><span>{affectedReach(fix)}</span></div>
+            {#if fix.evidencePageUrl}<p>{t('Sample URL')} · <bdi dir="ltr">{fix.evidencePageUrl}</bdi></p>{/if}
+            <p>{t(fix.evidence)}</p>
+            <p>{t(fix.recommendation)}</p>
+            {#if context.architectureAvailable}
+              <a class="button" href="#crawl-explorer?indexability=robots-blocked">{t('View blocked URLs')}</a>
+            {/if}
+          </div>
+        {:else}
+          <Detail {context} {entry} {fixQueue} {evidence} fix={fixQueue || needsReview(fix) ? fix : null}
+            traffic={()=>sort && exposure && fix ? exposure.detail(fix,sort) : null}/>
+        {/if}
       {/key}
     {:else}
       <div class="empty-state"><h3>{t(fixQueue ? clearDisabled ? 'No prioritized fixes' : 'No matching fixes' : 'No findings match these filters')}</h3>

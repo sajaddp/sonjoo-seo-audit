@@ -3,7 +3,8 @@
   import { t, isolateLtr, translated } from '../../../workbench/locale.js';
   import { affectedReach, api, classificationLabels, counted, issueAction, repairName, safeAddress, sharedTarget, siteArchitectureHref, urlDetailHref } from '../../../workbench/core.js';
   import HistoryDisclosure from '../library/HistoryDisclosure.svelte';
-  import { defaultClass, findingHash, needsReview, severityBreakdown, statusLabels } from './rules.js';
+  import { defaultClass, findingHash, needsReview, pageShare, severityBreakdown, statusLabels } from './rules.js';
+  import Reach from './Reach.svelte';
   import Evidence from './Evidence.svelte';
   import { structuredEvidence, briefEvidence } from './evidence.js';
   import Exposure from '../integrations/Exposure.svelte';
@@ -22,6 +23,8 @@
   const cause = sharedTarget(fix);
   const referring = cause && fix.affectedRuleIds?.length === 1;
   const problem = ['warn','fail'].includes(entry.status);
+  const pageIssue = problem && !evidenceOnly && row.targetScope !== 'site' && (fix ?? context.fixesByRule.get(entry.id))?.targetScope !== 'site' && !(fixQueue && fix?.affectedRuleIds?.length > 1);
+  const share = pageIssue && pageShare(row, fixQueue ? fix : null);
   const validate = !context.result.extras?.fixValidation && (fixQueue ? fix : (problem && row.scoringRole === 'diagnostic') || context.fixesByRule.has(entry.id));
   const trafficData = $derived(traffic());
   const facts = structuredEvidence(row.details);
@@ -170,8 +173,17 @@ const briefCount = (count, label) => Number.isFinite(count)
       </div>
     {/if}
   </div>
-  {#if metadata.length}
-    <dl class="report-small-facts">{#each metadata as [label,value]}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}</dl>
+  {#if metadata.length || pageIssue}
+    <dl class="report-small-facts">{#each metadata as [label,value]}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}
+      {#if pageIssue}<div><dt>{t('Share of measured pages')}</dt><dd><bdi>{share || t('Unavailable')}</bdi></dd></div>{/if}
+    </dl>
+  {/if}
+  {#if pageIssue && row.pageReach?.measured < row.pageReach?.total}
+    <p class="muted">{t('This rule measured {measured} of {total} pages.', row.pageReach)}</p>
+  {/if}
+  {#if pageIssue && context.result.scoreReliability?.crawlScopeLimited}<p class="muted">{t('Coverage is limited to the recorded crawl.')}</p>{/if}
+  {#if pageIssue && context.architectureAvailable && share}
+    <Reach {context} {from} rule={entry.id}/>
   {/if}
   {#if !context.retained}<HistoryDisclosure {context} rule={entry.id}/>{/if}
   {#if destinations?.sampled}<p class="muted">{t('Only some link targets were recorded. The total number of broken destinations is unknown.')}</p>{/if}

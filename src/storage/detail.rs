@@ -22,6 +22,8 @@ pub(super) enum Projection {
 struct Rules {
     order: Vec<String>,
     groups: HashMap<String, Rule>,
+    // Intern each source once per category, not once per check.
+    sources: HashMap<String, usize>,
 }
 
 #[derive(Default)]
@@ -32,6 +34,8 @@ struct Rule {
     targets: Option<summary::TargetScope>,
     failed: usize,
     warned: usize,
+    by_source: Vec<u8>,
+    incomplete: bool,
     worst_rank: u8,
     worst: Value,
     samples: Vec<(u8, Value)>,
@@ -94,6 +98,33 @@ impl Rules {
             matches!(status.as_str(), Some("pass" | "warn" | "fail"))
         };
         summary::TargetScope::record(&mut rule.targets, row);
+        if row.get("samplePages").is_some() || row.get("affectedPages").is_some() {
+            rule.incomplete = true;
+        } else if let Some(url) = row["details"]["pageUrl"].as_str().filter(|s| !s.is_empty()) {
+            let index = match self.sources.get(url) {
+                Some(index) => *index,
+                None => {
+                    let index = self.sources.len();
+                    self.sources.insert(url.to_owned(), index);
+                    index
+                }
+            };
+            if rule.by_source.len() <= index {
+                rule.by_source.resize(index + 1, 0);
+            }
+            let state = if !measured
+                || matches!(
+                    row["scoringRole"].as_str(),
+                    Some("not-applicable" | "unmeasured" | "unknown-applicability")
+                ) {
+                1
+            } else {
+                1 + status_rank
+            };
+            rule.by_source[index] = rule.by_source[index].max(state);
+        } else {
+            rule.incomplete = true;
+        }
         rule.total += 1;
         rule.measured += usize::from(measured);
         rule.affected += usize::from(measured && status != "pass");
@@ -134,6 +165,18 @@ impl Rules {
             rule.samples.insert(position, (status_rank, sample));
         }
         true
+    }
+
+    fn finish_sources(&mut self) {
+        self.sources = HashMap::new();
+        for rule in self.groups.values_mut() {
+            if !rule.incomplete && rule.targets.is_none() {
+                let count = |min| rule.by_source.iter().filter(|&&state| state >= min).count();
+                rule.worst["pageReach"] =
+                    json!({"total":count(1),"measured":count(2),"affected":count(3)});
+            }
+            rule.by_source = Vec::new();
+        }
     }
 
     fn finish(mut self, projection: Projection) -> Vec<Value> {
@@ -185,6 +228,10 @@ impl Rules {
 }
 
 fn finish_category(category: &mut Value, rules: Rules, projection: Projection) {
+    let mut rules = rules;
+    if !rules.sources.is_empty() {
+        rules.finish_sources();
+    }
     category["results"] = Value::Array(rules.finish(projection));
     category.as_object_mut().unwrap().remove("advisoryCount");
 }
@@ -213,6 +260,22 @@ fn apply_recorded_impacts(raw: &mut Value) {
     }
 }
 
+fn mark_aggregated(raw: &mut Value) {
+    if raw["coverage"]["detail"] == "aggregated" {
+        for row in raw["categoryResults"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .flat_map(|category| category["results"].as_array_mut().into_iter().flatten())
+        {
+            if let Some(fields) = row.as_object_mut() {
+                fields.remove("pageReach");
+            }
+        }
+    }
+    raw["coverage"]["detail"] = json!("aggregated");
+}
+
 pub(super) fn aggregate(raw: &mut Value) {
     let categories = raw["categoryResults"].as_array_mut().unwrap();
     for category in categories {
@@ -223,7 +286,7 @@ pub(super) fn aggregate(raw: &mut Value) {
         finish_category(category, rules, Projection::Dashboard);
     }
     apply_recorded_impacts(raw);
-    raw["coverage"]["detail"] = json!("aggregated");
+    mark_aggregated(raw);
 }
 
 pub(super) struct DashboardIndex {
@@ -244,6 +307,9 @@ impl DashboardIndex {
     }
 
     pub(super) fn record(&mut self, index: usize, id: &str, row: &Value) -> bool {
+        if index > 0 && !self.groups[index - 1].sources.is_empty() {
+            self.groups[index - 1].finish_sources();
+        }
         if !self.groups[index].collect(id, row, Projection::Dashboard, Some(&mut self.retained)) {
             return false;
         }
@@ -353,7 +419,7 @@ pub(super) fn spooled(
         }
     }
     apply_recorded_impacts(&mut raw);
-    raw["coverage"]["detail"] = json!("aggregated");
+    mark_aggregated(&mut raw);
     Ok(raw)
 }
 
@@ -500,7 +566,7 @@ pub(super) fn read_with_fields<'a>(
     if projection == Projection::Dashboard {
         apply_recorded_impacts(&mut raw);
     }
-    raw["coverage"]["detail"] = json!("aggregated");
+    mark_aggregated(&mut raw);
     Ok(StoredDetail { raw, finding_count })
 }
 
@@ -620,7 +686,8 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
             } else if match self.part {
                 Part::CrawlIndex => matches!(key.as_str(), "scope" | "coverage"),
                 Part::Coverage => {
-                    self.scan.projection == Projection::Dashboard || key == "measured"
+                    self.scan.projection == Projection::Dashboard
+                        || matches!(key.as_str(), "measured" | "detail")
                 }
                 Part::CoveredPages => false,
                 Part::Report if self.scan.projection == Projection::Comparison => {
@@ -691,6 +758,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                     }
                     count += 1;
                 }
+                rules.finish_sources();
                 self.scan.rules.push(rules);
                 self.scan.counts.push(count);
                 Ok(Value::Array(Vec::new()))
@@ -812,6 +880,37 @@ mod tests {
             assert!(serde_json::from_slice::<Value>(&raw).is_err());
             assert!(read(raw.as_slice(), Projection::Comparison, None).is_err());
         }
+    }
+
+    #[test]
+    fn reach_uses_distinct_measured_sources_and_rejects_samples() {
+        let mut data = json!({"categoryResults":[{"results":[
+            {"ruleId":"a","status":"pass","details":{"pageUrl":"one"}},
+            {"ruleId":"a","status":"warn","details":{"pageUrl":"two"}},
+            {"ruleId":"a","status":"pass","details":{"pageUrl":"one"}},
+            {"ruleId":"a","status":"pass","scoringRole":"unmeasured","details":{"pageUrl":"three"}},
+            {"ruleId":"b","status":"fail","affectedPages":50,"details":{"pageUrl":"one"}},
+            {"ruleId":"c","status":"warn","samplePages":[{"pageUrl":"one"}]},
+            {"ruleId":"d","status":"fail","details":{}}
+        ]}]});
+        let mut sample = data.clone();
+        sample["coverage"]["detail"] = json!("aggregated");
+        let archive = serde_json::to_vec(&sample).unwrap();
+        for projection in [Projection::Comparison, Projection::Dashboard] {
+            let loaded = read(archive.as_slice(), projection, None).unwrap();
+            assert!(
+                loaded.raw["categoryResults"][0]["results"][0]
+                    .get("pageReach")
+                    .is_none()
+            );
+        }
+        aggregate(&mut data);
+        let rows = data["categoryResults"][0]["results"].as_array().unwrap();
+        assert_eq!(
+            rows[0]["pageReach"],
+            json!({"total":3,"measured":2,"affected":1})
+        );
+        assert!(rows[1..].iter().all(|row| row.get("pageReach").is_none()));
     }
 
     #[test]

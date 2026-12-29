@@ -293,6 +293,16 @@ export const indexabilityNames = {
 
 export const statusClasses = { '1xx': t('1xx Informational'), '2xx': t('2xx Success'), '3xx': t('3xx Redirect'), '4xx': t('4xx Client error'), '5xx': t('5xx Server error'), none: t('No page crawl status') };
 
+export function inventoryBreakdown(coverage, key, labels) {
+  const values = coverage?.[key];
+  if (!values || Object.entries(values).some(([id, count]) =>
+    !Object.hasOwn(labels, id) || !Number.isSafeInteger(count) || count < 0)) return null;
+  const buckets = Object.entries(labels).filter(([id]) => values[id] > 0);
+  if (!buckets.length) return null;
+  const total = buckets.reduce((sum, [id]) => sum + values[id], 0);
+  return { key, values, buckets, total };
+}
+
 export function chartPoints(history) {
   return latestModelHistory(history).filter(point => !historyScoreNote(point)
     && Number.isFinite(Date.parse(point.date)) && Number.isFinite(point.score));

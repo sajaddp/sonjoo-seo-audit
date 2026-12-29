@@ -59,7 +59,7 @@ assert.throws(()=>gap({...rank,date:'2026-02-31'}), /calendar date/);
 
 import { budgetBand } from '../ui/workbench/distributions.js';
 import { matchLanding, disavow } from '../ui/workbench/enrichment.js';
-import { difference, recorded, historyDifference } from '../ui/workbench/history-metrics.js';
+import { difference, recorded, historyDifference, metricSeries } from '../ui/workbench/history-metrics.js';
 import { redirectRules } from '../ui/workbench/redirects.js';
 import { performanceBand } from '../ui/workbench/performance.js';
 
@@ -81,6 +81,26 @@ for(const i of [0,1,2,3]){
 }
 assert.deepEqual(metrics['Rendered · Title']({domChanges:[null,null,{state:'Modified',duplicate:true}]}),['Modified','Multiple declarations']);
 assert.equal(metrics['Rendered · Title']({domChanges:'Failed'}),'Failed');
+const point = { date: '2026-01-01', state:'observed', checked:3, attempted:4, statusClass:{'2xx':3, none:2}, indexability:{indexable:2,noindex:1} };
+const regression = {...point, date:'2026-01-02', statusClass:{'2xx':1,'4xx':1,'5xx':1}, indexability:{noindex:3}};
+const trend = metricSeries([point,regression], 'http');
+assert.equal(trend[0].value,0);
+assert.equal(trend[0].total,3);
+assert.equal(trend[0].delta,null);
+assert.equal(trend[1].delta,2);
+assert.equal(metricSeries([point,regression], 'indexability')[1].delta,-2);
+assert.equal(metricSeries([point], 'checked')[0].total,4);
+for (const attempted of [0, null, 2, -1, 1.5]) {
+  const gap = metricSeries([point,{...point,attempted}], 'checked')[1];
+  assert.equal(gap.value,3);
+  assert.equal(gap.observed,false);
+  assert.equal(gap.delta,null);
+}
+for (const gap of [{...point,statusClass:{unknown:4}}, {...point,state:'limited'}, {...point,state:'incompatible'}, {...point,statusClass:null}, {...point,statusClass:{none:4}}]) {
+  const series = metricSeries([point,gap,regression], 'http');
+  assert.equal(series[1].observed,false);
+  assert.equal(series[2].delta,null);
+}
 const testReport=(pages,version=11)=>recorded({audit:{domain:'example.org'},result:{coverage:{measured:pages},run:{crawl:true,measureCwv:true,scoringVersion:version},
   categoryResults:[{categoryId:'links',results:[{ruleId:'test',status:'pass',measuredPages:pages}]}]}});
 assert.equal(testReport(4).rules.get('test').affected,0);

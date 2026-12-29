@@ -79,6 +79,8 @@ Use `urlRegex` for a Rust regular expression over the full URL (512 bytes maximu
 
 Use `view=social` to compare social tags for selected URLs. Optional `platform` values are `og` and `twitter`. Filter `problem` by `missing`, `duplicate`, `conflict`, `relative`, `invalid`, `fallback` or `unmeasured`. `export=csv` includes all matching rows. The combined and Open Graph views include an `Open Graph markup` column. The same assessment appears as `openGraph` in the URL detail overview. New captures retain up to eight Open Graph images. Clipped evidence is flagged.
 
+Use `?view=reach&ruleId=core-title-present` for the distinct source pages affected by a rule. The denominator (`coverage.measured`) includes pages with a measured pass, warning or failure in the selected inventory. The optional `reachGroup` filter (`all`, `indexable`, `non-indexable` or `unknown`) narrows the evidence and CSV without changing the denominator. Blocked or missing observations stay unknown. Site-wide targets and grouped fixes have a different scope. In the report, expand **Affected pages by indexability** to inspect a group or download its CSV.
+
 Set `view=anchors` for totals, `view=links` for occurrences or `view=findings` for exact page findings. Each response includes `columns`, `rows`, `total` and `coverage`. Use `limit` (1–100, default 25) and `offset` or `export=csv` for all matching rows. The link views accept `anchorSearch` (text or either URL), `quality` (`empty`, `generic`, `other`, `unassessed`) and `linkType` (`follow`, `nofollow`). For example, `?view=links&path=/shop/&quality=empty` lists empty anchors on matching source pages.
 
 Use `view=phrases` with `n=1` through `5` and `textSource=body`, `title`, `headings` or `anchors`. The default is two words from body text. Set `config.crawler.record_text` to true before crawling to save body, heading and JSON-LD samples. For [local embeddings](../../features/content-links-schema/#analyze-content-in-a-segment), use `view=semantic`, an optional selected `reference` URL and a cosine `threshold` between 0 and 1 (default 0.7). Both views support the inventory filters and `export=csv`.
@@ -90,6 +92,10 @@ Use `view=editorial` with `textSource=body` (default) or `headings` and optional
 For private terminology use `POST` on the same crawl route with `view=editorial` and a JSON body up to 64 KiB. For example, `{"host":"example.org","words":{"en":["Sonjoo"]},"rules":["Repeated word"],"terms":"brand"}` skips the repeated-word rule and accepts Sonjoo on English pages of that hostname. Use `ignored` for up to 100 occurrence keys formatted as `URL|part|start byte|rule`. Parts start at 1. Byte offsets refer to the original UTF-8 sample within that part, starting at zero and excluding the end byte. Coverage lists the languages and active rules.
 
 ### Compare saved evidence by URL
+
+Use `GET /api/audits/:id/crawl-metrics` for up to ten same-site saved audits ending at the chosen report, oldest first. Targeted validations are excluded. Only adjacent `observed` measurements support a delta. Missing data, changed settings and limited coverage leave gaps.
+
+The saved audit comparison includes `ruleChanges` for page-level rules. Each row has distinct affected counts (`previous`, `current`), measured counts, a change label, signed `delta` and relative `percent`. Missing measurements remain null. Zero baselines have no percentage. Scope changes or incomplete measurements suppress both deltas. Site-wide checks stay in the rule summary.
 
 Use `GET /api/audits/:id/compare?against=:baseline&view=findings` with optional `change` set to `new`, `persistent`, `resolved`, `unverified` or `unconfirmed`. The last two groups distinguish previous issues without a comparable recheck from current issues without a comparable baseline. Reports without individual indexed observations return `available: false`.
 

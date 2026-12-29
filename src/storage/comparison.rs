@@ -5,6 +5,70 @@ use rusqlite::params;
 use serde_json::{Value, json};
 
 impl Store {
+    // Native rows retain the crawl summary even when the evidence is compressed.
+    // Read just the counters, anchored at the selected report (never newer runs).
+    pub(crate) fn crawl_metrics(&self, id: &str) -> Result<Value> {
+        let db = self.connection()?;
+        let mut stmt = db.prepare(
+            "SELECT a.audit_id,a.started_at,a.start_url,a.engine_version,a.run_json,
+                json_extract(n.result,'$.coverage.measured','$.coverage.attempted',
+                    '$.extras.crawlIndex.coverage.statusClass','$.extras.crawlIndex.coverage.indexability',
+                    '$.completionState','$.scoreReliability.crawlScopeLimited','$.crawledPages','$.extras.crawlIndex.scope')
+             FROM audits anchor JOIN audits a ON a.domain=anchor.domain
+             LEFT JOIN native_audits n ON n.audit_id=a.audit_id
+             WHERE anchor.audit_id=?1 AND anchor.source IS NOT 'validation'
+                AND a.status='completed' AND a.source IS NOT 'validation'
+                AND (a.started_utc,a.id)<=(anchor.started_utc,anchor.id)
+             ORDER BY a.started_utc DESC,a.id DESC LIMIT 10")?;
+        let mut rows = stmt.query([id])?;
+        let mut results = Vec::new();
+        let mut reference = None;
+        while let Some(row) = rows.next()? {
+            let url: String = row.get(2)?;
+            let version: Option<String> = row.get(3)?;
+            let parse = |i| -> Result<Value> {
+                Ok(row
+                    .get::<_, Option<String>>(i)?
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()?
+                    .unwrap_or(Value::Null))
+            };
+            let run = parse(4)?;
+            let values = parse(5)?;
+            let (start, engine, settings, scope) = reference.get_or_insert_with(|| {
+                (url.clone(), version.clone(), run.clone(), values[7].clone())
+            });
+            let state = if values.is_null()
+                || !run["crawl"].is_boolean()
+                || !settings["crawl"].is_boolean()
+            {
+                "missing"
+            } else if url != *start
+                || version != *engine
+                || version.is_none()
+                || values[7] != *scope
+                || run["evidenceScope"] != settings["evidenceScope"]
+                || super::compare_run_profiles(settings, &run)
+                    .iter()
+                    .any(|d| d["material"] == true || super::scope_setting(d))
+            {
+                "incompatible"
+            } else if values[4] == "completed-with-gaps" || values[5] == true {
+                "limited"
+            } else {
+                "observed"
+            };
+            let single = run["crawl"] == false;
+            let checked = if single { &values[6] } else { &values[0] };
+            let attempted = if single { &values[6] } else { &values[1] };
+            results.push(json!({"auditId":row.get::<_,String>(0)?,"date":super::iso(row.get_ref(1)?.as_str()?),
+                "state":state,"checked":checked,"attempted":attempted,"statusClass":values[2],"indexability":values[3]}));
+        }
+        results.reverse();
+        Ok(Value::Array(results))
+    }
+
     pub(crate) fn compare_findings(
         &self,
         current: &str,
@@ -171,5 +235,205 @@ fn only_a_measured_pass_resolves_a_previous_url_issue() -> Result<()> {
         store.compare_findings("other-model", "old", "resolved", 0)?["total"],
         0
     );
+    Ok(())
+}
+// The same rule can fail twice and still affect far fewer pages. Compare
+// observations independently of score eligibility and never label a URL fixed.
+pub(super) fn rule_changes(
+    previous: &Value,
+    current: &Value,
+    compatible: bool,
+    population: u64,
+) -> Value {
+    let mut pairs = std::collections::BTreeMap::new();
+    for (side, report) in [previous, current].into_iter().enumerate() {
+        for rule in super::audit_categories(report)
+            .iter()
+            .flat_map(|category| category["results"].as_array().into_iter().flatten())
+        {
+            let Some(id) = rule["ruleId"].as_str() else {
+                continue;
+            };
+            if crate::reports::summary::site_targets(id, &Value::Null).is_none() {
+                pairs.entry(id).or_insert([None, None])[side] = Some(rule);
+            }
+        }
+    }
+    let mut changes = Vec::with_capacity(pairs.len());
+    for (id, pair) in pairs {
+        let [before, after] = pair.map(|rule| rule.map_or(&Value::Null, |row| &row["pageReach"]));
+        let counts = [before, after].map(|reach| {
+            reach["affected"]
+                .as_i64()
+                .filter(|_| reach["measured"].as_u64().unwrap_or(0) > 0)
+        });
+        let mut delta = None;
+        let mut percent = None;
+        let change = match counts {
+            [None, _] | [_, None] => "unmeasured",
+            _ if !compatible => "incompatible",
+            _ if [before, after]
+                .iter()
+                .any(|r| r["measured"] != population || r["total"] != population) =>
+            {
+                "incomplete"
+            }
+            [Some(old), Some(new)] => {
+                let difference = new - old;
+                delta = Some(difference);
+                if old > 0 {
+                    percent = Some(100.0 * difference as f64 / old as f64);
+                }
+                match difference.cmp(&0) {
+                    std::cmp::Ordering::Equal => "unchanged",
+                    std::cmp::Ordering::Less => "decreased",
+                    std::cmp::Ordering::Greater if old == 0 => "new",
+                    std::cmp::Ordering::Greater => "increased",
+                }
+            }
+        };
+        let name = pair
+            .into_iter()
+            .rev()
+            .flatten()
+            .find_map(|r| r["ruleName"].as_str())
+            .unwrap_or(id);
+        changes.push(json!({"ruleId":id,"ruleName":name,
+            "previousRecorded":pair[0].is_some(),"currentRecorded":pair[1].is_some(),
+            "previous":counts[0],"current":counts[1],"previousMeasured":before["measured"],
+            "currentMeasured":after["measured"],"change":change,"delta":delta,"percent":percent}));
+    }
+    Value::Array(changes)
+}
+
+#[test]
+fn rule_changes_reconcile_with_saved_url_evidence() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path().join("changes.db"))?;
+    let save = |id: &str, counts: &[usize], n: usize| {
+        let urls: Vec<_> = (0..n)
+            .map(|i| format!("https://example.test/{i}"))
+            .collect();
+        let mut rows = vec![];
+        for (rule, count) in counts.iter().enumerate() {
+            for (i, url) in urls.iter().enumerate() {
+                let status = if rule == 5 || (rule == 6 && i == 0) {
+                    "not-measured"
+                } else if i < *count {
+                    "fail"
+                } else {
+                    "pass"
+                };
+                rows.push(
+                    json!({"ruleId":format!("rule-{rule}"),"status":status,"score":0,"weight":10,
+                   "message":"fixture","details":{"pageUrl":url}}),
+                );
+            }
+        }
+        let report = json!({"url":"https://example.test/","timestamp":"2026-11-24T00:00:00.000Z",
+          "run":{"scoringVersion":11,"crawl":true,"maxPages":if id=="limited"{7}else{10},
+          "evidenceScope":(id=="offline").then_some("Offline snapshot")},"coverage":{"pages":urls,"measured":n},
+          "crawledPages":n,"categoryResults":[{"categoryId":"core","results":rows}]});
+        store.save_record(id, &report, "cli", None, None)
+    };
+    save("before", &[7, 3, 4, 0, 0, 0, 2], 7)?;
+    save("after", &[3, 6, 0, 4, 0, 0, 1], 7)?;
+    let result = store.compare_dashboard("after", Some("before"))?;
+    let rows = &result["ruleChanges"];
+    assert_eq!(
+        format!("{:.2}", rows[0]["percent"].as_f64().unwrap()),
+        "-57.14"
+    );
+    assert_eq!(rows[0]["delta"], -4);
+    assert_eq!(rows[1]["percent"], 100.0);
+    assert_eq!(rows[2]["percent"], -100.0);
+    for (i, change) in ["new", "unchanged", "unmeasured", "incomplete"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(rows[i + 3]["change"], *change);
+        assert!(rows[i + 3]["percent"].is_null());
+    }
+    assert!(rows[5]["current"].is_null());
+    let evidence = store.compare_findings("after", "before", "", 0)?;
+    for side in ["previous", "current"] {
+        let affected = evidence["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["ruleId"] == "rule-0" && r[side]["status"] == "fail")
+            .count();
+        assert_eq!(rows[0][side], affected);
+    }
+    save("limited", &[3], 7)?;
+    assert_eq!(
+        store.compare_dashboard("limited", Some("before"))?["ruleChanges"][0]["change"],
+        "incompatible"
+    );
+    save("offline", &[3], 7)?;
+    assert_eq!(
+        store.compare_dashboard("offline", Some("before"))?["ruleChanges"][0]["change"],
+        "incompatible"
+    );
+    save("smaller", &[3], 6)?;
+    let changed = store.compare_dashboard("smaller", Some("before"))?;
+    assert_eq!(changed["ruleChanges"][0]["change"], "incompatible");
+    assert!(changed["ruleChanges"][0]["delta"].is_null());
+    Ok(())
+}
+
+#[test]
+fn crawl_metrics_are_anchored_bounded_and_exclude_validation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path().join("metrics.db"))?;
+    for i in 1..=15 {
+        let mut report = json!({"url":if i==12 {"https://other.test/"}else{"https://example.test/"},
+            "timestamp":format!("2026-11-{i:02}T00:00:00.000Z"), "crawledPages":3,
+            "categoryResults":[], "coverage":{"measured":3,"attempted":3},
+            "run":{"crawl":true,"maxPages":if i==9 {20} else {10}},
+            "extras":{"crawlIndex":{"coverage":{"statusClass":{"2xx":3},"indexability":{"indexable":3}}}}});
+        if i == 5 {
+            report["coverage"]["measured"] = Value::Null;
+        }
+        if i == 6 {
+            report["run"]["evidenceScope"] = json!("Offline snapshot");
+        }
+        if i == 7 {
+            report["extras"]["crawlIndex"]["scope"] = json!({"mode":"list"});
+        }
+        if i == 10 {
+            report.as_object_mut().unwrap().remove("run");
+        }
+        if i == 8 {
+            report["completionState"] = json!("completed-with-gaps");
+        }
+        if i == 14 {
+            report["extras"]["crawlIndex"]["coverage"]["statusClass"] = json!({"2xx":2,"5xx":1});
+        }
+        store.save_record(
+            &format!("run-{i}"),
+            &report,
+            if i == 13 { "validation" } else { "cli" },
+            None,
+            None,
+        )?;
+        if i == 1 {
+            assert_eq!(store.crawl_metrics("run-1")?.as_array().unwrap().len(), 1);
+        }
+    }
+    let history = store.crawl_metrics("run-14")?;
+    let rows = history.as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    assert_eq!(rows[9]["auditId"], "run-14");
+    assert_eq!(rows[9]["statusClass"]["5xx"], 1);
+    assert_eq!(rows[8]["auditId"], "run-11");
+    assert_eq!(rows[7]["state"], "missing");
+    assert_eq!(rows[6]["state"], "incompatible");
+    assert_eq!(rows[5]["state"], "limited");
+    assert_eq!(rows[4]["state"], "incompatible");
+    assert_eq!(rows[3]["state"], "incompatible");
+    assert!(rows[2]["checked"].is_null());
+    assert_eq!(rows[1]["state"], "observed");
+    assert_eq!(store.crawl_metrics("run-13")?, json!([]));
     Ok(())
 }

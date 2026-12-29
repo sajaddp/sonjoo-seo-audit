@@ -29,7 +29,6 @@ match path {
     "/workbench/core.js" => (include_bytes!("core.js"), JS),
     "/workbench/disclose-version.js" => (include_bytes!("disclose-version.js"), JS),
     "/workbench/extraction-results.js" => (include_bytes!("extraction-results.js"), JS),
-    "/workbench/history-metrics.js" => (include_bytes!("history-metrics.js"), JS),
     "/workbench/home.js" => (include_bytes!("home.js"), JS),
     "/workbench/index-client.js" => (include_bytes!("index-client.js"), JS),
     "/workbench/index-client2.js" => (include_bytes!("index-client2.js"), JS),

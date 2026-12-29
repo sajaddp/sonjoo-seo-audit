@@ -55,3 +55,14 @@ export function reportSection(hash) {
   if (hash === 'audit-comparison' || hash === 'crawl-comparison') return [hash, ''];
   return [null, ''];
 }
+
+// Counts are per rule. Never divide a grouped repair or a destination count by a page count.
+export function pageShare(row, fix) {
+  if (row.targetScope === 'site' || fix?.targetScope === 'site' || fix?.affectedRuleIds?.length > 1) return null;
+  const { affected: affectedPages, measured: measuredPages } = row.pageReach ?? {};
+  if (!Number.isSafeInteger(affectedPages) || !Number.isSafeInteger(measuredPages)
+      || measuredPages <= 0 || affectedPages < 0 || affectedPages > measuredPages
+      || (fix && fix.affectedUrls !== affectedPages)) return null;
+  const percent = 100 * affectedPages / measuredPages;
+  return percent > 0 && percent < 0.01 ? '<0.01%' : percent < 100 && percent >= 99.995 ? '>99.99%' : Number(percent.toFixed(2)) + '%';
+}

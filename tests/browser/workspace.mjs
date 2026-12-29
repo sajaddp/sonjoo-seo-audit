@@ -454,6 +454,21 @@ try {
   assert.equal(new URL(await main.locator('#crawl-urls-csv').getAttribute('href'), base).searchParams.get('statusClass'), '4xx');
 
   const newer = await audit({ website: fixture('/inventory'), crawl: true, recordText: true, limit: 3 });
+  const errorHistory = main.locator('[data-widget=http] .metric-history');
+  await errorHistory.locator('summary').press('Enter');
+  assert.equal(await errorHistory.locator('svg').count(),0, 'Different crawl limits cannot form a trend');
+  const earlier = errorHistory.locator('li').filter({ has:page.locator(`a[href="${crawl}"]`) });
+  await earlier.getByText('Not comparable', {exact:false}).waitFor();
+  const link = earlier.locator('a[href$="statusClass=4xx"]');
+  assert.equal(await link.getAttribute('href'),crawl+'#crawl-explorer?statusClass=4xx');
+  assert.equal(await link.getAttribute('target'),'_blank');
+  const original = page.url();
+  const [evidenceTab] = await Promise.all([page.waitForEvent('popup'),link.press('Enter')]);
+  await evidenceTab.locator('#crawl-active-filters').getByText('4xx Client error').waitFor();
+  await evidenceTab.close();
+  assert.equal(page.url(),original);
+  assert(await errorHistory.evaluate(node => node.open));
+  await errorHistory.locator('summary').press('Enter');
   const compare = main.getByRole('combobox', { name: 'Baseline audit' });
   let archivePages = 0;
   const archive = async (route) => {
@@ -480,6 +495,24 @@ try {
   const categoryScores = main.getByRole('region', { name: 'Category score changes' });
   const differences = await categoryScores.locator('tbody td:last-child').allTextContents();
   assert(differences.length && differences.every((difference) => difference === '—'));
+  const byRule = main.locator('summary').filter({ hasText: 'Affected URLs by rule' });
+  await byRule.press('Enter');
+  const changes = main.getByRole('region', {name:'Affected URLs by rule'});
+  const findRule = main.getByRole('searchbox', {name:'Search rules',exact:true});
+  await findRule.fill('links-broken-internal');
+  await changes.getByText('Not comparable', {exact:true}).waitFor();
+  assert.equal(await changes.locator('tbody tr').count(),1);
+  for (const path of [crawl,newer]) assert.equal(await changes.locator(`a[href="${path}#finding-links-broken-internal"]`).count(),1);
+  await changes.getByRole('button',{name:'Sort by Current'}).press('Enter');
+  await changes.locator('th[aria-sort="descending"]').getByRole('button',{name:'Sort by Current'}).waitFor();
+  const savedChanges = page.waitForEvent('download');
+  await main.getByRole('button',{name:'Export comparison · JSON'}).click();
+  const exportRows = JSON.parse(await readFile(await (await savedChanges).path(),'utf8'));
+  assert.equal(exportRows.ruleChanges.length,1);
+  assert.equal(exportRows.ruleChanges[0].change,'incompatible');
+  assert.equal(exportRows.ruleChanges[0].percent,null);
+  await findRule.clear();
+  await byRule.press('Enter');
   await main.getByText('Findings by URL', { exact: true }).click();
   const pairs = main.getByRole('region', { name: 'Findings by URL' });
   await pairs.locator('tbody tr').first().waitFor();
@@ -620,12 +653,17 @@ try {
   await page.unroute(/\/api\/runs\/[a-z0-9-]+$/, delayedSnapshot);
 
   // A transient stream failure reconnects, and a second tab's quick audit still updates Overview.
-  let streams = 0;
-  const reconnected = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/events' && ++streams === 2,
-    { timeout: 12000 });
-  await page.route('**/api/events', (route) => route.abort('connectionreset'), { times: 1 });
-  await open('/', 'Audit overview');
-  await reconnected;
+  // Close Activity's stream before intercepting the first Overview connection.
+  await page.goto('about:blank');
+  const events = base + '/api/events';
+  await page.route(events, (route) => route.abort('connectionreset'), { times: 1 });
+  const [failedStream, reconnected] = await Promise.all([
+    page.waitForEvent('requestfailed', { predicate: request => request.url() === events, timeout: 12000 }),
+    page.waitForResponse(events, { timeout: 12000 }),
+    open('/', 'Audit overview'),
+  ]);
+  assert.notEqual(failedStream, reconnected.request());
+  assert.equal(reconnected.status(), 200);
   const otherTab = await context.newPage();
   await otherTab.goto(base + '/run');
   const latest = fixture('/rich');

@@ -16,7 +16,7 @@ The example needs the same Rust and platform build tools as [building the CLI fr
 name = "sonjoo-embed-example"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100.1"
+rust-version = "1.101.0"
 
 [dependencies]
 sonjoo = { path = "../sonjoo-seo-audit" }

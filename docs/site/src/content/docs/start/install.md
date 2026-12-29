@@ -9,7 +9,7 @@ Run `sonjoo --version` to check your build. Building from `main` may include fea
 
 ## Build and verify the CLI
 
-The executable includes the CLI, local dashboard, and [stdio MCP server](../../ai/mcp/). Install Git, [stable Rust with Cargo](https://rustup.rs/), and the platform C toolchain.
+The executable includes the CLI, local dashboard, and [stdio MCP server](../../ai/mcp/). Install Git, [Rustup](https://rustup.rs/), and the platform C toolchain. Rustup selects Rust 1.101.0 from `rust-toolchain.toml` when you run Cargo in the checkout.
 
 - **macOS on Apple silicon.** Run `xcode-select --install` if the Xcode command-line tools are missing.
 - **Ubuntu or Debian.** Install the `build-essential` package for the C compiler and linker.

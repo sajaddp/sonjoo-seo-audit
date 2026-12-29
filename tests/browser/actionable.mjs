@@ -263,6 +263,21 @@ try {
   await fixQueue.locator('.report-issue-list').getByText(sharedReach, { exact: true }).waitFor();
   await fixQueue.locator('.report-issue-details').getByText(sharedReach, { exact: true }).waitFor();
   await fixQueue.locator('.link-map .link-target').getByText('HTTP 410').waitFor();
+  assert.match(await fixQueue.locator(".report-issue-row[aria-current=true]").innerText(), /Pages measured 3 · 66.67%/);
+  const reach = fixQueue.locator('.reach');
+  await reach.locator('summary').press('Enter');
+  await reach.getByRole('button', { name: 'All affected pages · 2' }).waitFor();
+  await reach.getByRole('button', {name:'Indexable · 2',exact:true}).press('Enter');
+  const groupExport = reach.getByRole('link', {name:'Download CSV · Indexable'});
+  await groupExport.waitFor();
+  const csvReach = await page.request.get(await groupExport.evaluate(link=>link.href));
+  assert(csvReach.ok());
+  const content = await csvReach.text();
+  for (const path of ['/reference','/handbook']) assert(content.includes(origin+path));
+  assert(!content.includes(origin+'/removed'));
+  await capture('reach', reach);
+  await checkAccessibility('#fix-queue');
+  await reach.locator('summary').press('Enter');
   await disclosure(fixQueue, 'Inspect referring pages').click();
   const referring = fixQueue.getByRole('list', { name: 'Page evidence' });
   await referring.getByRole('listitem').nth(1).waitFor();
@@ -298,6 +313,12 @@ try {
   await persian.getByText('خلاصهٔ انگلیسی کپی شد.', { exact: true }).waitFor();
   assert.equal(await persian.evaluate(() => navigator.clipboard.readText()), instructions);
   assert.equal(await persian.locator('.report-brief pre[lang="en"][dir="ltr"]').textContent(), instructions);
+  await persian.setViewportSize({width:390,height:844});
+  await persian.emulateMedia({colorScheme:'dark'});
+  await persian.locator('#fix-queue .reach summary').click();
+  await persian.locator('#fix-queue .reach a[download]').waitFor();
+  assert(await persian.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  if (screenshots) await persian.screenshot({path:join(screenshots,'reach-rtl.png')});
   await persian.close();
   const evidencePath = base + '/api' + baseline.path + '/rules/' + linkRule + '/pages?**';
   let loaded = 0;
@@ -506,6 +527,20 @@ try {
   await brief.waitFor();
   assert.match(await brief.textContent(), /Site-wide evidence · One affected target/);
   assert.doesNotMatch(await brief.textContent(), /Affected URLs and evidence|referring page/);
+  // A representative sample is not a measured URL population.
+  await page.goto('about:blank');
+  await page.route(base + '/api' + baseline.path, async route => {
+    const payload = await (await route.fetch()).json();
+    const row = payload.result.categoryResults.flatMap(category => category.results).find(row => row.ruleId === linkRule);
+    delete row.pageReach;
+    row.measuredPages = row.affectedPages = 1;
+    return route.fulfill({ json: payload });
+  }, { times: 1 });
+  await page.goto(base + baseline.path + '#finding-' + linkRule);
+  const facts = main.locator('#report-findings .report-small-facts');
+  for (const label of ['Referring pages','Pages measured','Share of measured pages']) {
+    await facts.locator('div').filter({ hasText:label }).getByText('Unavailable',{ exact:true }).waitFor();
+  }
   assert.deepEqual(errors, [], 'No uncaught errors across the repair workflow');
   console.log('Repair queue: profile priorities, diagnostic scope, shared evidence, developer brief, validation, mobile and axe');
 } finally {

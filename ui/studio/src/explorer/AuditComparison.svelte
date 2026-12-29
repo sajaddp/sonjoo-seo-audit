@@ -6,6 +6,7 @@
   import DataTable from '../start/DataTable.svelte';
   import MeasurementDifferences from './MeasurementDifferences.svelte';
   import EvidenceDisclosure from './EvidenceDisclosure.svelte';
+  import RuleChanges from './RuleChanges.svelte';
   import ChangeGroups from './ChangeGroups.svelte';
   import ComparisonTable from './ComparisonTable.svelte';
 
@@ -79,6 +80,11 @@
       </dd>
     </div>
   </dl>
+  {#if data.ruleChanges?.length}
+    <EvidenceDisclosure label={t('Affected URLs by rule')} size={data.ruleChanges.length} detail={false}>
+      <RuleChanges {data} label={t('Affected URLs by rule')}/>
+    </EvidenceDisclosure>
+  {/if}
   <EvidenceDisclosure label={t('Findings by URL')} detail={false}>
     <ComparisonTable label={t('Findings by URL')} endpoint={context.base + '/compare'}
       query={{ against: previous.auditId, view: 'findings' }}

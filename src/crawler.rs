@@ -820,12 +820,14 @@ struct Discovery<'a, 'queue> {
     blocked_sample: &'a std::cell::OnceCell<String>,
 }
 impl Discovery<'_, '_> {
-    fn permitted(&self, url: &str) -> bool {
+    fn permitted(&self, url: &str) -> Result<bool> {
         if self.robots.is_some_and(|policy| !policy.is_allowed(url)) {
             self.blocked_sample.get_or_init(|| url.to_owned());
-            return false;
+            // The crawl agent can be blocked even when Googlebot is allowed.
+            self.index.set(MEASUREMENT, url, &json!("robots-blocked"))?;
+            return Ok(false);
         }
-        true
+        Ok(true)
     }
 
     fn enqueue(&mut self, normalized: String, depth: usize) -> Result<()> {
@@ -861,7 +863,7 @@ impl Discovery<'_, '_> {
         self.index.source_from(&normalized, kind, from)?;
         let skipped = if !self.filter.should_crawl(&normalized) {
             Some("filtered")
-        } else if !self.permitted(&normalized) {
+        } else if !self.permitted(&normalized)? {
             Some("robots-blocked")
         } else if nofollow && !self.queue.was_visited(&normalized)? {
             Some("nofollow")
@@ -916,7 +918,7 @@ impl Discovery<'_, '_> {
             if eligible_resource(&normalized, self.hostname) {
                 self.index
                     .source_from(&normalized, "canonical", Some(&from))?;
-                if self.filter.should_crawl(&normalized) && self.permitted(&normalized) {
+                if self.filter.should_crawl(&normalized) && self.permitted(&normalized)? {
                     self.enqueue(normalized, parent + usize::from(self.max_depth.is_some()))?;
                 }
             }
@@ -939,7 +941,7 @@ impl Discovery<'_, '_> {
             && (!self.use_html_base || crate::context::validate_url(&normalized).is_ok())
         {
             self.index.source_from(&normalized, "link", Some(from))?;
-            if !nofollow && self.filter.should_crawl(&normalized) && self.permitted(&normalized) {
+            if !nofollow && self.filter.should_crawl(&normalized) && self.permitted(&normalized)? {
                 self.enqueue(normalized, depth)?;
             }
         }

@@ -50,17 +50,20 @@ try {
   const security = await audit('security');
   const defective = await audit('defective');
   const score = ({ result }) => {
-    const value = result.overallScoreExact ?? result.overallScore;
+    const value = result.overallScoreExact;
     assert(Number.isFinite(value));
     return value;
   };
   assert(score(healthy) > score(metadata), 'Restoring the descriptions must improve the score');
   assert(score(healthy) > score(security), 'Restoring the verified headers must improve the score');
   assert(score(defective) <= Math.min(score(metadata), score(security)));
-  assert(score(healthy) - score(defective) >= 2, 'The combined defects must meaningfully affect health');
-  assert.equal(defective.result.scoreReliability.state, 'incomplete');
-  assert.equal(defective.result.scoreReliability.unknownApplicabilityPages, 2);
-  assert.equal(defective.result.scoreReliability.notApplicablePages, 1);
+  for (const { result } of [healthy, metadata, security, defective]) {
+    assert.equal(result.scoreReliability.state, 'incomplete');
+    assert.equal(result.scoreReliability.unknownApplicabilityPages, 2);
+    assert.equal(result.scoreReliability.notApplicablePages, 1);
+  }
+  const scoreGapPoints = score(healthy) - score(defective);
+  assert(scoreGapPoints >= 2, `Expected a gap of at least 2 points, got ${scoreGapPoints}`);
   const repairs = defective.result.reportSummary.repairQueue;
   for (const id of ['content-word-count', 'core-canonical-present', 'schema-present']) {
     assert(!repairs.some((item) => item.ruleId === id), `${id} must remain evidence without a universal repair`);
@@ -101,7 +104,7 @@ try {
   assert.equal(blockedEntry.result.scoreCap.caps[0].reason, 'The intended public entry page declares noindex.');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ healthy: score(healthy), metadata: score(metadata), security: score(security),
-    defective: score(defective), entryBlocked: score(blockedEntry) }));
+    defective: score(defective), scoreGapPoints, entryBlocked: score(blockedEntry) }));
 } finally {
   await browser.close();
 }
