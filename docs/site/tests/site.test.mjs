@@ -171,14 +171,19 @@ test('public pages name data tables and reserve image space before scripts run',
   }
 });
 
-test('pinned skills commands remain readable without the Cloudflare email decoder', () => {
-  const html = readBuilt(pageUrl('ai/agent-skills').pathname);
-  const start = html.indexOf('<!--email_off-->');
-  const end = html.indexOf('<!--/email_off-->');
-  assert.ok(start >= 0 && end > start);
-  const command = /skills@\d+\.\d+\.\d+/;
-  assert.match(html.slice(start, end), command);
-  assert.doesNotMatch(html.slice(0, start) + html.slice(end), command);
+test('pinned package commands remain readable without the Cloudflare email decoder', () => {
+  for (const [slug, command] of [
+    ['ai/agent-skills', /skills@\d+\.\d+\.\d+/],
+    ['cli/configuration', /playwright@\d+\.\d+\.\d+/],
+    ['contribute/development', /impeccable@\d+\.\d+\.\d+/],
+  ]) {
+    const html = readBuilt(pageUrl(slug).pathname);
+    const start = html.indexOf('<!--email_off-->');
+    const end = html.indexOf('<!--/email_off-->');
+    assert.ok(start >= 0 && end > start, slug);
+    assert.match(html.slice(start, end), command, slug);
+    assert.doesNotMatch(html.slice(0, start) + html.slice(end), command, slug);
+  }
 });
 
 test('the homepage publishes product metadata and uses only saved sample findings', () => {

@@ -10,7 +10,7 @@ import { homeSections, supportCopy, supportUrl } from '../lib/home';
 const { id } = Astro.locals.starlightRoute;
 // Cloudflare otherwise turns the pinned npm package in install commands into
 // an email-protection link, breaking the examples without JavaScript.
-const hasPackageCommands = id === 'ai/agent-skills' || id === 'cli/configuration';
+const hasPackageCommands = ['ai/agent-skills', 'cli/configuration', 'contribute/development'].includes(id);
 ---
 
 {!id ? (

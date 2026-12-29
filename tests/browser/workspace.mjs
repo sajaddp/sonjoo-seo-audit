@@ -668,12 +668,20 @@ try {
   // Close Activity's stream before intercepting the first Overview connection.
   await page.goto('about:blank');
   const events = base + '/api/events';
-  await page.route(events, (route) => route.abort('connectionreset'), { times: 1 });
+  // Keep interception enabled until Overview's lazy modules and the new stream have loaded.
+  let interrupted = false;
+  const interruptStream = route => {
+    if (interrupted) return route.continue();
+    interrupted = true;
+    return route.abort('connectionreset');
+  };
+  await page.route(events, interruptStream);
   const [failedStream, reconnected] = await Promise.all([
     page.waitForEvent('requestfailed', { predicate: request => request.url() === events, timeout: 12000 }),
     page.waitForResponse(events, { timeout: 12000 }),
     open('/', 'Audit overview'),
   ]);
+  await page.unroute(events, interruptStream);
   assert.notEqual(failedStream, reconnected.request());
   assert.equal(reconnected.status(), 200);
   const otherTab = await context.newPage();
