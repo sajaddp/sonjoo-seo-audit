@@ -391,9 +391,9 @@ function describe(context, entry, fix, fixQueue) {
     [t('URLs checked'), reach.checkedUrls ?? t('Unknown')],
   ] : [
     [sharedTarget(reach) || destinations ? t('Referring pages') : fixQueue ? t('Observed affected URLs') : t('Affected pages'),
-      fixQueue ? reach.affectedUrls : row.affectedPages ?? reach.affectedUrls],
+      fixQueue ? reach.affectedUrls : row.pageReach?.affected ?? row.affectedPages ?? reach.affectedUrls],
     [destinations?.sampled ? t('Broken destinations in sample') : t('Broken destinations'), destinations?.observed],
-    [t('Pages measured'), row.measuredPages],
+    [t('Pages measured'), row.pageReach?.measured ?? row.measuredPages],
   ];
   const metadata = (evidenceOnly ? [[t('Pages with observations'), row.measuredPages]] : scoreMetadata)
     .filter(([, value]) => value != null && value !== '');

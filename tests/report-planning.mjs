@@ -44,3 +44,13 @@ assert.equal(distribution.groups.get('Content comparison · path').get('/news/ �
 assert.equal(distribution.groups.get('Content comparison · template').get('Unclassified · Exact duplicate'), 2);
 assert.deepEqual([...distribution.groups.get('Content comparison')], [['Exact duplicate',2],['Near candidate',1],['Unmeasured',1]]);
 assert(!citations({}, [{ id:'time', row:{ details:{ responseTimeMs:1250 } } }], [], overrides).has('time response'));
+
+import { pageShare } from '../ui/studio/src/report/rules.js';
+const reach = { pageReach: { affected: 50, measured: 60 } };
+assert.equal(pageShare(reach), '83.33%');
+assert.equal(pageShare({ pageReach: { affected: 50, measured: 50000 } }), '0.1%');
+assert.equal(pageShare({ pageReach: { affected: 50, measured: 0 } }), null);
+assert.equal(pageShare({ samplePages: [{}] }), null);
+assert.equal(pageShare(reach, {targetScope: 'site'}), null);
+assert.equal(pageShare(reach, {affectedUrls: 1}), null);
+assert.equal(pageShare(reach, {affectedUrls: 50, affectedRuleIds: ['a','b']}), null);

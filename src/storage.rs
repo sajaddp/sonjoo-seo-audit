@@ -647,6 +647,35 @@ impl Store {
             self.indexed_pages(id, &filter, offset, visit)
         })
     }
+    // Only read compact keys for the requested rule, never the full evidence blobs.
+    pub(crate) fn visit_reach(
+        &self,
+        id: &str,
+        rule: &str,
+        visit: &mut dyn FnMut(&str, bool) -> Result<()>,
+    ) -> Result<bool> {
+        let mut db = self.connection()?;
+        let tx = db.transaction()?;
+        let Some(key) = tx
+            .query_row(
+                "SELECT id FROM audits WHERE audit_id=?1 AND extras_json ->> '$._rulePageRows'=1",
+                [id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+        else {
+            return Ok(false);
+        };
+        let mut stmt=tx.prepare("SELECT page_url,status!='pass' FROM audit_results
+            WHERE audit_id=?1 AND rule_id=?2 AND status IN ('pass','fail','warn')
+            AND (scoring_role IN (0,1,2) OR (scoring_role IS NULL AND (weight IS NOT 0 OR advisory=1)))")?;
+        let mut rows = stmt.query(params![key, rule])?;
+        while let Some(row) = rows.next()? {
+            visit(row.get_ref(0)?.as_str()?, row.get(1)?)?;
+        }
+        Ok(true)
+    }
+
     pub(crate) fn visit_rule_pages(
         &self,
         id: &str,
@@ -2587,6 +2616,7 @@ fn insert_audit_rows(
             // Only use indexed rows when their storage normalization preserves the raw API fields.
             exact_rule_pages &= same_page
                 && r.get("samplePages").is_none()
+                && r.get("affectedPages").is_none()
                 && r["ruleId"].is_string()
                 && r["status"].is_string()
                 && (r.get("scoringRole").is_none() || role.is_some())

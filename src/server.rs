@@ -1990,6 +1990,7 @@ fn crawl_inventory(
                 | "links"
                 | "redirects"
                 | "findings"
+                | "reach"
                 | "phrases"
                 | "semantic"
                 | "social"
@@ -2075,9 +2076,50 @@ fn crawl_inventory(
                 Err(e) => return error(e),
             }
         }
-        let data = match Insights::build(source, &selection, &filters, |visit| {
-            report.visit_findings(store, visit)
-        }) {
+        let projection = if view == "reach" {
+            let Some(rule) = field(query, "ruleId").filter(|s| !s.is_empty()) else {
+                return option_error("Select a rule.");
+            };
+            if reports::summary::site_targets(rule, &Value::Null).is_some() {
+                return option_error("Site targets do not describe source pages.");
+            }
+            let group = field(query, "reachGroup").unwrap_or("all");
+            if !matches!(group, "all" | "indexable" | "non-indexable" | "unknown") {
+                return option_error("Choose a supported indexability group.");
+            }
+            Insights::reach(&source, &selection, group, filters.cancelled, |visit| {
+                if let RetainedReport::Saved(id) = report
+                    && store.visit_reach(id, rule, visit)?
+                {
+                    return Ok(true);
+                }
+                let mut exact = true;
+                let complete = report.visit_findings(store, &mut |row| {
+                    anyhow::ensure!(!(filters.cancelled)(), "Analysis cancelled.");
+                    if row["ruleId"] == rule {
+                        if row.get("samplePages").is_some() || row.get("affectedPages").is_some() {
+                            exact = false;
+                        } else if !matches!(
+                            row["scoringRole"].as_str(),
+                            Some("unmeasured" | "unknown-applicability" | "not-applicable")
+                        ) && matches!(reports::status(row), "fail" | "warn" | "pass")
+                        {
+                            visit(
+                                row["details"]["pageUrl"].as_str().unwrap_or_default(),
+                                reports::status(row) != "pass",
+                            )?;
+                        }
+                    }
+                    Ok(())
+                })?;
+                Ok(complete && exact)
+            })
+        } else {
+            Insights::build(source, &selection, &filters, |visit| {
+                report.visit_findings(store, visit)
+            })
+        };
+        let data = match projection {
             Ok(data) => data,
             Err(e) => {
                 return if cancelled.is_some() {

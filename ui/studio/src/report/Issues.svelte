@@ -6,7 +6,7 @@
   import Detail from './Detail.svelte';
   import RepairMatrix from './RepairMatrix.svelte';
   import { repairExposure } from '../../../workbench/search-insights.js';
-  import { statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, decodeHash, reportSection } from './rules.js';
+  import { pageShare, statusLabels, findingHash, fixHash, priorityTitle, needsReview, defaultClass, severityBreakdown, searchable, decodeHash, reportSection } from './rules.js';
 
   // Each tab belongs to one immutable audit.
   let props = $props();
@@ -306,7 +306,11 @@
             {#if distribution}<small class="report-issue-distribution">{distribution}</small>
             {:else}<span class="report-chip" data-tone={entry.status}>{t(statusLabels[entry.status]) ?? entry.status ?? '—'}</span>{/if}
           {/if}
-          {#if fixQueue && fix}<small class="report-issue-points">{affectedReach(fix)}</small>{/if}
+          {#if fixQueue && fix}{const share = $derived(pageShare(entry.row,fix))}
+            <small class="report-issue-points"><span>{affectedReach(fix)}</span>
+              {#if share}<br/>{t('Pages measured')} <bdi dir="ltr">{entry.row.pageReach.measured} · {share}</bdi>
+              {:else if fix.targetScope !== 'site' && !(fix.affectedRuleIds?.length > 1)}<br/>{t('Share of measured pages')} · {t('Unavailable')}{/if}
+            </small>{/if}
         </a></li>
       {/each}
     </ul>

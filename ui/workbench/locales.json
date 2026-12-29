@@ -9,6 +9,12 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "Not in the URL inventory": {"fa": "در فهرست آدرس‌ها نیست", "ar": "غير موجود في قائمة العناوين", "zh-CN": "不在网址清单中", "ru": "Нет в списке URL", "tr": "URL listesinde yok"},
+    "This rule measured {measured} of {total} pages.": {"fa": "این قانون {measured} صفحه از {total} صفحه را سنجید.", "ar": "قاست هذه القاعدة {measured} من أصل {total} صفحة.", "zh-CN": "此规则测量了 {total} 个页面中的 {measured} 个。", "ru": "Правило проверило страниц: {measured} из {total}.", "tr": "Bu kural {total} sayfanın {measured} tanesini ölçtü."},
+    "Page-level evidence is unavailable for this report.": {"fa": "شواهد صفحه‌ای این گزارش در دسترس نیست.", "ar": "أدلة الصفحات غير متاحة لهذا التقرير.", "zh-CN": "此报告无页面级证据。", "ru": "Данные по страницам недоступны для этого отчёта.", "tr": "Bu rapor için sayfa kanıtı yok."},
+    "All affected pages": {"fa": "همهٔ صفحات درگیر", "ar": "كل الصفحات المتأثرة", "zh-CN": "所有受影响的页面", "ru": "Все затронутые страницы", "tr": "Etkilenen tüm sayfalar"},
+    "Affected pages by indexability": {"fa": "صفحات درگیر بر اساس ایندکس‌پذیری", "ar": "الصفحات المتأثرة حسب قابلية الفهرسة", "zh-CN": "受影响页面的可索引性", "ru": "Индексируемость затронутых страниц", "tr": "Etkilenen sayfaların dizine eklenebilirliği"},
+    "Share of measured pages": {"fa": "سهم از صفحات سنجیده‌شده", "ar": "نسبة الصفحات المقاسة", "zh-CN": "占已测页面的比例", "ru": "Доля проверенных страниц", "tr": "Ölçülen sayfalardaki oran"},
     "Delete log project {project}?": {"fa": "پروژهٔ لاگ {project} حذف شود؟", "ar": "هل تريد حذف مشروع السجلات {project}؟", "zh-CN": "删除日志项目 {project} 吗？", "ru": "Удалить проект журналов {project}?", "tr": "{project} günlük projesi silinsin mi?"},
     "This removes the imported events and project settings. Source logs and exported backups remain on disk.": {"fa": "رویدادهای واردشده و تنظیمات پروژه حذف می‌شوند. فایل‌های لاگ اصلی و نسخه‌های پشتیبان روی دیسک می‌مانند.", "ar": "سيتم حذف الأحداث المستوردة وإعدادات المشروع. تبقى السجلات الأصلية والنسخ الاحتياطية المصدّرة على القرص.", "zh-CN": "这将移除导入的事件和项目设置。原始日志和已导出的备份会保留在磁盘上。", "ru": "Импортированные события и настройки проекта будут удалены. Исходные журналы и экспортированные резервные копии останутся на диске.", "tr": "İçe aktarılan olaylar ve proje ayarları silinir. Kaynak günlükler ve dışa aktarılan yedekler diskte kalır."},
     "Canonical Loop": {"fa": "حلقهٔ کنونیکال", "ar": "حلقة الروابط الأساسية", "zh-CN": "规范链接循环", "ru": "Цикл канонических ссылок", "tr": "Kanonik bağlantı döngüsü"},

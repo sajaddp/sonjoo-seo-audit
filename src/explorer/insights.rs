@@ -4,7 +4,7 @@ mod editorial;
 mod link_ideas;
 mod semantic;
 pub(crate) mod social;
-use super::{InventoryQuery, Source, choice, safe_cell, text};
+use super::{InventoryQuery, Source, choice, recorded_status, safe_cell, text};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -103,6 +103,74 @@ pub(crate) struct Insights {
 }
 
 impl Insights {
+    pub(crate) fn reach(
+        source: &Source<'_>,
+        selection: &InventoryQuery<'_>,
+        group: &str,
+        cancelled: &dyn Fn() -> bool,
+        scan: impl FnOnce(&mut dyn FnMut(&str, bool) -> Result<()>) -> Result<bool>,
+    ) -> Result<Self> {
+        let db = crate::resource::scratch()?;
+        db.execute_batch(
+            "CREATE TABLE pages(url TEXT PRIMARY KEY, affected INTEGER, bucket TEXT) WITHOUT ROWID",
+        )?;
+        {
+            let mut add = db.prepare(
+                "INSERT INTO pages(url,affected) VALUES(?1,?2)
+                ON CONFLICT(url) DO UPDATE SET affected=max(affected,excluded.affected)",
+            )?;
+            let exact = scan(&mut |url, affected| {
+                ensure!(!cancelled(), "Analysis cancelled.");
+                ensure!(!url.is_empty(), "Missing page URL.");
+                add.execute(params![url, affected])?;
+                Ok(())
+            })?;
+            ensure!(exact, "Page-level evidence is unavailable for this report.");
+            let mut record = db.prepare("UPDATE pages SET bucket=?2 WHERE url=?1")?;
+            source.visit("rows", |row| {
+                ensure!(!cancelled(), "Analysis cancelled.");
+                if selection.matches(row) {
+                    let bucket = match text(row, "indexability") {
+                        "indexable" => "indexable",
+                        "noindex" | "canonical-elsewhere" | "redirect" | "non-html" => {
+                            "non-indexable"
+                        }
+                        "http-status"
+                            if recorded_status(&row["status"]).is_some_and(|s| s >= 300) =>
+                        {
+                            "non-indexable"
+                        }
+                        _ => "unknown",
+                    };
+                    record.execute([text(row, "url"), bucket])?;
+                }
+                Ok(())
+            })?;
+        }
+        if selection.has_filters() {
+            db.execute("DELETE FROM pages WHERE bucket IS NULL", [])?;
+        }
+        let measured: usize = db.query_row("SELECT COUNT(*) FROM pages", [], |r| r.get(0))?;
+        db.execute("DELETE FROM pages WHERE NOT affected", [])?;
+        let coverage=db.query_row("SELECT COUNT(*),COUNT(*) FILTER(WHERE bucket='indexable'),
+            COUNT(*) FILTER(WHERE bucket='non-indexable'),COUNT(*) FILTER(WHERE bucket='unknown' OR bucket IS NULL) FROM pages",
+            [],|r|Ok(json!({"measured":measured,"all":r.get::<_,usize>(0)?,
+            "indexable":r.get::<_,usize>(1)?,"non-indexable":r.get::<_,usize>(2)?,"unknown":r.get::<_,usize>(3)?})))?;
+        if group != "all" {
+            db.execute(
+                "DELETE FROM pages WHERE coalesce(bucket,'unknown')!=?1",
+                [group],
+            )?;
+        }
+        Ok(Self {
+            db,
+            budget: source.budget(),
+            columns: &["Source URL", "Indexability", "In inventory"],
+            sql: "SELECT json_array(url,coalesce(bucket,'unknown'),bucket IS NOT NULL) FROM pages ORDER BY url",
+            coverage,
+        })
+    }
+
     pub fn build(
         source: Source<'_>,
         selection: &InventoryQuery<'_>,
@@ -360,6 +428,54 @@ impl Insights {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reach_counts_distinct_sources_and_exports_one_group() -> Result<()> {
+        let data = json!({"rows":[{"url":"https://s.test/a","indexability":"indexable"},
+            {"url":"https://s.test/b","indexability":"noindex"},
+            {"url":"https://s.test/c","indexability":"not-fetched"}]});
+        let source = Source::borrowed(&data).unwrap();
+        let select = |filter, group| {
+            let query = InventoryQuery::parse(|k| if k == "indexability" { filter } else { None })?;
+            Insights::reach(&source, &query, group, &|| false, |visit| {
+                for url in ["a", "b", "a", "c", "d", "e"] {
+                    visit(&format!("https://s.test/{url}"), url != "d")?;
+                }
+                Ok(true)
+            })
+        };
+        let report = select(None, "non-indexable")?;
+        let page = report.page(0, 10)?;
+        assert_eq!(
+            page["coverage"],
+            json!({"measured":5,"all":4,"indexable":1,"non-indexable":1,"unknown":2})
+        );
+        assert_eq!(
+            page["rows"],
+            json!([["https://s.test/b", "non-indexable", 1]])
+        );
+        let mut csv = Vec::new();
+        report.csv(&mut csv)?;
+        assert_eq!(
+            String::from_utf8(csv)?.lines().last(),
+            Some("https://s.test/b,non-indexable,1")
+        );
+        assert_eq!(
+            select(Some("noindex"), "all")?.page(0, 1)?["coverage"]["measured"],
+            1
+        );
+        assert!(
+            Insights::reach(
+                &source,
+                &InventoryQuery::parse(|_| None)?,
+                "all",
+                &|| false,
+                |_| Ok(false)
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
     fn fixture() -> Value {
         json!({"rows":[{"url":"https://s.test/a","status":200,"customExtraction":[{"name":"Color","values":["Red","Blue"]}]},
             {"url":"https://s.test/b","status":404}],
