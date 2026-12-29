@@ -103,6 +103,8 @@ Use `GET /api/audits/:id/crawl?against=:baseline&view=content` for [matched cont
 
 ## Explore site architecture
 
+Add `overview=1` to include up to 40 ordered clusters covering the entire filtered selection. Use `cluster=0` through `cluster=39` with the same filters to page through one cluster. A null section combines the remaining paths. Cluster totals stay fixed while `matches` counts the selected cluster.
+
 Use `GET /api/audits/:id/crawl?view=architecture` for a saved crawl or `GET /api/runs/:runId/crawl?view=architecture` for a retained one. The response provides scope and coverage, structural counts, folder and depth groups, and a bounded set of URL nodes and recorded directed edges.
 
 Prefix inventory filters with `segment.` to combine a selection such as `segment.path=/shop/` with the graph filters. Use `q`, `group`, `depth`, `linkDistance`, `statusClass`, `indexability` and `issue` to narrow the inventory. `depth` filters scheduling depth. `linkDistance` filters the recorded shortest internal-link path from the entry. The `issue` values include `broken`, `orphan`, `unmeasured`, `deep`, `deep-links` and `weak`. `deep` selects scheduling depths of four or greater, and `deep-links` applies that threshold to observed link distance. `weak` uses the audit’s recorded lowest indexable link scores. Use `limit` and `offset` to page through matches. The default node limit is 36 and the maximum is 80. Pass `focus` with an exact inventory URL to get its recorded neighborhood, which can include URLs outside the current filters. Edge counts and coverage are reported separately from the visible nodes.

@@ -307,7 +307,9 @@ Choose **Start here** to trace followed links from a different URL in this windo
 
 Choose **Sunburst** to explore the current window of up to 36 filtered URLs. Each URL contributes the same angle. Select a folder in the chart or its list, then choose **Browse matching URLs**. Use the breadcrumb or **Reset** to move back. **Export SVG** and **Export HTML** preserve the displayed scope. The standalone HTML file supports offline zoom and keyboard inspection. Expand the list to see the URLs and links in that scope. Choose **Fit map** to restore the full width after zooming. Check for sensitive addresses and filter values before sharing.
 
-Large audits show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
+**Site overview** groups all matching URLs by the first path segment across hosts. Select a bar to zoom into its URLs and select it again to return. After the first 39 groups in path order, **Other paths** collects any remaining groups when there are more than 40. Distances use recorded shortest paths. Missing links can reflect crawl limits.
+
+Detailed maps show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
 
 ## Keep private captures
 

@@ -16,6 +16,9 @@
   const segments = $derived(site ? savedSegments('sonjoo.inventory.segments.' + new URL(site).origin)
     .filter(entry => !entry.profile || entry.profile === context.result.run?.siteProfile?.id) : []);
   const defaults = { statusClass: '', indexability: '', issue: '', group: '', depth: '', schedulingDepth: '', segment: '' };
+  import Clusters from './Clusters.svelte';
+  let cluster = $state(null);
+  let loadedSearch = $state('');
   let graph;
   let root = $state(), radial = $state(), inspector = $state(), heading = $state();
   let fullscreen = $state(t('Full screen'));
@@ -83,14 +86,22 @@
     if (value === mode) return;
     clearTimeout(searchTimer);
     const wasLens = mode === 'network';
+    cluster = null;
     mode = value;
     focusedUrl = value === 'network' ? selectedUrl : undefined;
-    if (wasLens || focusedUrl) offset = 0;
+    if (wasLens || focusedUrl || value === 'overview' || data?.clusters) offset = 0;
+    load();
+  }
+
+  function drill(index) {
+    cluster = index === cluster ? null : index;
+    offset = 0;
     load();
   }
 
   function refreshView() {
     clearTimeout(searchTimer);
+    cluster = null;
     if (mode === 'network') mode = 'hierarchy';
     focusedUrl = undefined;
     offset = 0;
@@ -116,6 +127,7 @@
 
   function explore(url) {
     clearTimeout(searchTimer);
+    cluster = null;
     mode = 'network';
     focusedUrl = selectedUrl = url;
     offset = 0;
@@ -135,7 +147,7 @@
 
   function rememberView() {
     if (host.hidden) return;
-    history.replaceState({ architecture: { mode, start, selectedUrl, focusedUrl, offset, search,
+    history.replaceState({ architecture: { mode, cluster, start, selectedUrl, focusedUrl, offset, search,
       values: fields, observedDistances, expanded, segment: segments[fields.segment]?.query } }, '');
   }
 
@@ -177,6 +189,10 @@
       else if (key === 'issue' && value === 'deep' && distance) params.set(key, 'deep-links');
       else params.set(key, value);
     }
+    if (mode === 'overview') {
+      params.set('overview', '1');
+      if (cluster != null) params.set('cluster', cluster);
+    }
     if (focusedUrl) params.set('focus', focusedUrl);
     if (offset) params.set('offset', offset);
     controller?.abort();
@@ -192,6 +208,7 @@
         await load({ focusResults, focusGraph });
         return;
       }
+      loadedSearch = params.get('q') ?? '';
       data = next;
       showMap();
       rememberView();
@@ -218,8 +235,9 @@
       const values = { ...defaults, issue: Object.hasOwn(issueNames, issue) ? issue : '' };
       offset = 0;
       mode = focusedUrl ? 'network' : 'hierarchy';
+      cluster = null;
       const saved = history.state?.architecture;
-      if (saved && ['hierarchy', 'network', 'crawl', 'radial', 'directory', 'sunburst', 'force'].includes(saved.mode)) {
+      if (saved && ['overview', 'hierarchy', 'network', 'crawl', 'radial', 'directory', 'sunburst', 'force'].includes(saved.mode)) {
         mode = saved.mode;
         search = saved.search;
         selectedUrl = saved.selectedUrl;
@@ -228,6 +246,8 @@
         observedDistances = saved.observedDistances;
         offset = saved.offset;
         expanded = saved.expanded;
+        if (segments[saved.values.segment]?.query === saved.segment) cluster = saved.cluster ?? null;
+        else offset = 0;
         for (const key of Object.keys(defaults)) {
           const value = saved.values[key];
           if (value && (key !== 'segment' || segments[value]?.query === saved.segment)) values[key] = value;
@@ -254,6 +274,9 @@
     <Filters {data} {mode} {distance} {depthLabel} {segments} {fields} {search} {expanded} {hasNodes}
       {changeMode} {find} {setFilter} clear={() => { fields = defaults; refreshView(); }}
       toggle={() => { expanded = !expanded; rememberView(); }}/>
+    {#if mode === 'overview' && data?.clusters && !error}
+      <Clusters {data} {cluster} {drill} loading={loading || search.trim() !== loadedSearch} visible={nodes.size}/>
+    {/if}
     <div class="architecture-readout">
       <p class="architecture-status" role="status">{progress}</p>
       <button type="button" hidden={!hasNodes || !!error} onclick={() => heading.focus()}>{t('Jump to URL table')}</button>

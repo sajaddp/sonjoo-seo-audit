@@ -9,7 +9,7 @@
     force: boolean;
   } = $props();
   const views = $derived([
-    ['hierarchy', t(recorded ? 'Recorded crawl depth' : 'Link distance')],
+    ['overview', t('Site overview')], ['hierarchy', t(recorded ? 'Recorded crawl depth' : 'Link distance')],
     ['network', t('Link network')], ['crawl', t('Crawl tree')], ['radial', t('Radial crawl')],
     ['directory', t('Directory tree')], ['sunburst', t('Sunburst')], ['force', t('Force diagram')]
   ]);

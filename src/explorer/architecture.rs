@@ -33,6 +33,8 @@ pub(crate) struct Query<'a> {
     depth: Option<Option<u64>>,
     link_distance: Option<Option<u64>>,
     pub(crate) focus: Option<&'a str>,
+    overview: bool,
+    cluster: Option<usize>,
     limit: usize,
     offset: usize,
 }
@@ -70,6 +72,10 @@ impl<'a> Query<'a> {
         let limit = parse_bound(get("limit"), "Limit", DEFAULT_NODES, 1, MAX_NODES)?;
         let offset = parse_bound(get("offset"), "Offset", 0, 0, 1_000_000)?;
         Ok(Self {
+            overview: get("overview") == Some("1"),
+            cluster: get("cluster")
+                .map(|v| parse_bound(Some(v), "Cluster", 0, 0, MAX_GROUPS - 1))
+                .transpose()?,
             inventory,
             segment: InventoryQuery::parse(|key| param(&format!("segment.{key}")))?,
             issue,
@@ -565,6 +571,16 @@ fn node(row: &rusqlite::Row<'_>) -> Result<Node> {
     n.broken_outlinks = row.get("outbound")?;
     Ok(n)
 }
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct Cluster {
+    section: Option<String>,
+    count: usize,
+    no_path: usize,
+    unknown: usize,
+    max_distance: Option<u64>,
+}
+
 fn depth_key(depth: Option<u64>) -> Option<String> {
     depth.map(|n| format!("{n:020}"))
 }
@@ -890,13 +906,55 @@ impl Architecture {
         }
         let total: usize = db.query_row("SELECT count(*) FROM nodes", [], |r| r.get(0))?;
         let mut matches = 0;
-        if query.issue.is_none()
+        let unfiltered = query.issue.is_none()
             && query.group.is_none()
             && query.depth.is_none()
             && query.link_distance.is_none()
             && !query.inventory.has_filters()
-            && !query.segment.has_filters()
-        {
+            && !query.segment.has_filters();
+        let mut clusters: Vec<Cluster> = Vec::new();
+        if query.overview {
+            // The section index keeps equal paths together. All overflow belongs to
+            // the last selectable bucket.
+            let mut statement = db.prepare("SELECT *,json_extract(data,'$.reachability') AS reach FROM nodes ORDER BY section, url")?;
+            let mut rows = statement.query([])?;
+            while let Some(row) = rows.next()? {
+                if !unfiltered && !query.matches(&node(row)?) {
+                    continue;
+                }
+                let section = row.get_ref("section")?.as_str()?;
+                if clusters.len() < MAX_GROUPS
+                    && clusters.last().and_then(|c| c.section.as_deref()) != Some(section)
+                {
+                    clusters.push(Cluster {
+                        section: Some(section.to_owned()),
+                        ..Cluster::default()
+                    });
+                }
+                let index = clusters.len() - 1;
+                let cluster = &mut clusters[index];
+                if cluster.section.as_deref() != Some(section) {
+                    cluster.section = None;
+                }
+                cluster.count += 1;
+                if let Some(distance) = row.get::<_, Option<String>>("distance")? {
+                    cluster.max_distance = cluster.max_distance.max(Some(distance.parse()?));
+                } else if matches!(
+                    row.get_ref("reach")?.as_str().ok(),
+                    Some("unreachable-linked" | "orphan-candidate")
+                ) {
+                    cluster.no_path += 1;
+                } else {
+                    cluster.unknown += 1;
+                }
+                if query.cluster.is_none_or(|selected| selected == index) {
+                    if focus.is_none() && matches >= query.offset {
+                        include(row.get_ref("url")?.as_str()?);
+                    }
+                    matches += 1;
+                }
+            }
+        } else if unfiltered {
             matches = total;
             if focus.is_none() {
                 let mut stmt = db.prepare(
@@ -1012,6 +1070,15 @@ impl Architecture {
             let (distances, count) = layer_counts(&db, "distance")?;
             view["linkDistances"] = json!(distances);
             view["linkDistanceCount"] = json!(count);
+        }
+        if query.overview {
+            for section in clusters.iter_mut().filter_map(|c| c.section.as_mut()) {
+                if section.len() > 200 {
+                    section.truncate(section.floor_char_boundary(200));
+                    section.push('…');
+                }
+            }
+            view["clusters"] = json!(clusters);
         }
         Ok(Some(view))
     }
@@ -1184,6 +1251,20 @@ mod tests {
     }
 
     #[test]
+    fn clusters_keep_disconnected_and_unknown_paths_separate() {
+        let graph = Architecture::from_value(&json!({"extras":{"crawlIndex":{"rows":[
+            {"url":"https://example.test/a/a","linkDistance":3},
+            {"url":"https://example.test/a/b","linkDistance":null,"reachability":"unreachable-linked"},
+            {"url":"https://example.test/a/c"}
+        ]}}})).unwrap().unwrap();
+        let data = response(&graph, &[("overview", "1")]).unwrap();
+        assert_eq!(
+            data["clusters"],
+            json!([{"section":"/a","count":3,"maxDistance":3,"noPath":1,"unknown":1}])
+        );
+    }
+
+    #[test]
     fn observed_distance_filters_do_not_change_recorded_scheduling_depth() {
         let result = json!({
             "extras":{"crawlIndex":{"scope":{"entry":ENTRY,"mode":"linked"},"rows":[
@@ -1287,6 +1368,28 @@ mod tests {
         assert_eq!(view["nodes"].as_array().unwrap().len(), MAX_NODES);
         assert!(view["edges"].as_array().unwrap().len() <= MAX_EDGES);
         assert_eq!(view["groupCount"], 10_000);
+        let all = response(&graph, &[("overview", "1")]).unwrap();
+        let groups = all["clusters"].as_array().unwrap();
+        assert_eq!(groups.len(), MAX_GROUPS);
+        assert_eq!(
+            groups
+                .iter()
+                .map(|r| r["count"].as_u64().unwrap())
+                .sum::<u64>(),
+            10_000
+        );
+        assert!(groups.last().unwrap()["section"].is_null());
+        let tail = response(&graph, &[("overview", "1"), ("cluster", "39")]).unwrap();
+        assert_eq!(tail["matches"], 10_000 - (MAX_GROUPS - 1));
+        assert_eq!(tail["clusters"], all["clusters"]);
+        assert_eq!(urls(&tail).len(), DEFAULT_NODES);
+        let filtered = response(
+            &graph,
+            &[("overview", "1"), ("q", "/section-9999/"), ("cluster", "0")],
+        )
+        .unwrap();
+        assert_eq!(filtered["clusters"][0]["count"], 1);
+        assert_eq!(urls(&filtered), [address(9_999)]);
         assert_eq!(view["groups"].as_array().unwrap().len(), MAX_GROUPS);
         let page = response(
             &graph,
