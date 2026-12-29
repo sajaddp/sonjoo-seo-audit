@@ -11,7 +11,7 @@
   const views = $derived([
     ['overview', t('Site overview')], ['hierarchy', t(recorded ? 'Recorded crawl depth' : 'Link distance')],
     ['network', t('Link network')], ['crawl', t('Crawl tree')], ['radial', t('Radial crawl')],
-    ['directory', t('Directory tree')], ['sunburst', t('Sunburst')], ['force', t('Force diagram')]
+    ['directory', t('Directory tree')], ['directory-map', t('Directory map')], ['sunburst', t('Sunburst')], ['force', t('Force diagram')]
   ]);
 </script>
 

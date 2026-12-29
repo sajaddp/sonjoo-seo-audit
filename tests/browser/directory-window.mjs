@@ -39,3 +39,17 @@ assert.equal(explored.get('c').depth,8);
 assert.match(explored.get('b').pathSource,/unknown/);
 assert.equal(architectureLayout('crawl',[...recorded.values()],links).edges[0].sourceUrl,'b');
 assert.equal(pages[2].firstDiscovery.parent,'b');
+
+const windowNodes = [...nodes.slice(0,4),
+  { url: 'https://example.test/news/a?q=1' }, { url: 'https://example.test/news/a?q=2' },
+  { url: 'https://other.example.test/news/a' }];
+const cross = [{ sourceUrl: windowNodes[3].url, targetUrl: windowNodes[2].url, followed: 1 }];
+const map = architectureLayout('directory-map', windowNodes, cross);
+assert.deepEqual(map.edges, architectureLayout('directory', windowNodes, cross).edges);
+assert.deepEqual(map, architectureLayout('directory-map', windowNodes, []));
+assert.equal(map.branches.get('folder:https://example.test/news/').urls.length, 4);
+assert.equal(map.branches.get('folder:https://other.example.test/news/').urls.length, 1);
+assert.equal(map.edges.find(edge => edge.targetUrl === windowNodes[3].url).sourceUrl, 'folder:https://example.test/a/b/c/d/e/f/');
+assert.equal(map.points.size, map.branches.size + windowNodes.length);
+assert.equal(new Set([...map.points.values()].map(point => JSON.stringify(point))).size, map.points.size);
+assert.deepEqual(map.edges.filter(edge => !edge.targetUrl.startsWith('folder:')).map(edge => edge.targetUrl), windowNodes.map(n => n.url));

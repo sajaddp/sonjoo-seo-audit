@@ -178,7 +178,7 @@
   white-space: nowrap;
 }
 
-button.architecture-map-node:not(.icon-button) {
+button:is(.architecture-map-node, .architecture-folder):not(.icon-button) {
   position: absolute;
   display: grid;
   grid-template-rows: minmax(0, auto) minmax(0, auto);
@@ -192,6 +192,8 @@ button.architecture-map-node:not(.icon-button) {
   border-color: var(--control);
   text-align: start;
 }
+
+button.architecture-folder:not(.icon-button) { border-style: dashed; background: var(--subtle); }
 
 button.architecture-map-node[aria-pressed='true']:not(.icon-button) {
   border-color: var(--accent);

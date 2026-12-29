@@ -25,6 +25,11 @@ function depthLabel(depth, observed) {
 
 const architectureDepth = (node) => Object.hasOwn(node, 'linkDistance') ? node.linkDistance : node.depth;
 
+export function mapLabel(node, short = false) {
+  const url = node.displayUrl || node.url;
+  return (node.variant ? '#' + node.variant + ' · ' : '') + (short ? pathLabel(url) : url);
+}
+
 function pathLabel(url) {
   try {
     const address = new URL(url);
@@ -162,25 +167,32 @@ function svgNode(name, attributes, text) {
   return node;
 }
 
-function treeLayout(layout, nodes, directory) {
+export function directoryHierarchy(nodes) {
   const parent = new Map();
-  const labels = new Map();
-  const byUrl = new Map(nodes.map((n) => [n.url, n]));
-  if (directory) {
-    for (const { url } of nodes) {
-      const address = new URL(url);
-      const parts = folders(address);
-      let folder = address.origin + '/';
-      labels.set(folder, address.host);
-      for (const part of parts) {
-        const child = folder + part + '/';
-        labels.set(child, part + '/');
-        parent.set('folder:' + child, { sourceUrl: 'folder:' + folder, targetUrl: 'folder:' + child });
-        folder = child;
+  const branches = new Map();
+  for (const { url } of nodes) {
+    const address = new URL(url);
+    let id = 'folder:' + address.origin + '/';
+    if (!branches.has(id)) branches.set(id, { label: address.host, urls: [] });
+    branches.get(id).urls.push(url);
+    for (const part of folders(address)) {
+      const child = id + part + '/';
+      if (!branches.has(child)) {
+        branches.set(child, { label: part + '/', urls: [] });
+        parent.set(child, { sourceUrl: id, targetUrl: child });
       }
-      parent.set(url, { sourceUrl: 'folder:' + folder, targetUrl: url });
+      branches.get(child).urls.push(url);
+      id = child;
     }
-  } else {
+    parent.set(url, { sourceUrl: id, targetUrl: url });
+  }
+  return { parent, branches };
+}
+
+function treeLayout(layout, nodes, directory) {
+  const { parent, branches } = directoryHierarchy(directory ? nodes : []);
+  const byUrl = new Map(nodes.map((n) => [n.url, n]));
+  if (!directory) {
     for (const { url, pathParent } of nodes) {
       if (byUrl.has(pathParent)) parent.set(url, { sourceUrl: pathParent, targetUrl: url });
     }
@@ -199,9 +211,9 @@ function treeLayout(layout, nodes, directory) {
     const x = margin + level * column;
     const y = header + (start + row - 1) * spacing / 2;
     layout.points.set(id, { x, y });
-    if (!byUrl.has(id)) layout.lanes.push({ x, y: y + 18, width, label: labels.get(id.slice(7)) });
+    if (!byUrl.has(id)) layout.lanes.push({ x, y: y + 18, width, label: branches.get(id).label });
   }
-  for (const key of labels.keys()) if (!parent.has('folder:' + key)) place('folder:' + key, 0);
+  for (const key of branches.keys()) if (!parent.has(key)) place(key, 0);
   for (const { url } of nodes) if (!parent.has(url)) place(url, 0);
   layout.edges = [...parent.values()];
 }
@@ -243,7 +255,12 @@ function forceLayout(layout, nodes, edges) {
 export function architectureLayout(mode, nodes, edges, focusUrl) {
   const layout = { points: new Map(), lanes: [] };
   if (mode === 'force') forceLayout(layout, nodes, edges);
-  else if (mode === 'crawl' || mode === 'directory') treeLayout(layout, nodes, mode === 'directory');
+  else if (mode === 'directory-map') {
+    const { parent, branches } = directoryHierarchy(nodes);
+    layout.branches = branches;
+    layout.edges = [...parent.values()];
+    forceLayout(layout, [...branches.keys()].map(url => ({ url })).concat(nodes), layout.edges);
+  } else if (mode === 'crawl' || mode === 'directory') treeLayout(layout, nodes, mode === 'directory');
   else if (mode === 'network' && nodes.some((node) => node.url === focusUrl)) {
     const incoming = new Set();
     const outgoing = new Set();
@@ -330,8 +347,12 @@ function drawEdge(context, source, target, type, color, selected, reciprocated) 
 
 // Use the same positions and curves as the canvas. Only generated SVG nodes
 // and text go into downloads, never the surrounding report or its credentials.
-function vectorMap({ mode, color, nodes, edges, focusUrl, selectedUrl, radial, caption }, names) {
-  const layout = architectureLayout(mode, nodes, edges, focusUrl);
+function containment(edge, names) {
+  return 'Virtual folder ' + names.get(edge.sourceUrl) + ' contains '
+    + (edge.targetUrl.startsWith('folder:') ? 'virtual folder ' : 'URL ') + names.get(edge.targetUrl);
+}
+
+function vectorMap({ mode, color, nodes, edges, selectedUrl, radial, caption }, names, layout) {
   const circle = radial?.querySelector('svg');
   const keysForMap = legend(color, !!circle);
   const w = Math.max(840, circle ? (keysForMap.length ? 1100 : 840) : layout.width + 80, keysForMap.length * 226);
@@ -341,7 +362,7 @@ function vectorMap({ mode, color, nodes, edges, focusUrl, selectedUrl, radial, c
     'font-family': 'Vazirmatn, system-ui, sans-serif', 'font-size': 14, fill: '#172c36' });
   svg.append(svgNode('title', {}, caption), svgNode('rect', { width: '100%', height: '100%', fill: '#fff' }));
   const label = (x, y, text, size = 14) => svgNode('text', { x, y, 'font-size': size }, text);
-  svg.append(label(20, 30, 'Site architecture · ' + mode, 20),
+  svg.append(label(20, 30, layout.branches ? 'Directory map · Virtual folders · Containment only' : 'Site architecture · ' + mode, 20),
     label(20, 55, caption.slice(0, Math.floor(w / 9))),
     label(20, 77, ('Selected URL · ' + (names.get(selectedUrl) ?? '—')).slice(0, Math.floor(w / 9))));
   if (keysForMap.length) {
@@ -382,8 +403,17 @@ function vectorMap({ mode, color, nodes, edges, focusUrl, selectedUrl, radial, c
     const path = svgNode('path', { d: `M${start.x} ${start.y} C${from.x} ${from.y} ${to.x} ${to.y} ${end.x} ${end.y}`,
       stroke: edge.broken ? '#b53037' : '#557585', 'stroke-width': 2, 'stroke-dasharray': edge.followed === 0 ? '4 4' : 'none',
       fill: 'none', 'marker-end': 'url(#arrow)' });
-    path.append(svgNode('title', {}, names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '')));
+    path.append(svgNode('title', {}, layout.branches ? containment(edge, names) : names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '')));
     group.append(path);
+  }
+  for (const [id, branch] of layout.branches ?? []) {
+    const { x, y } = layout.points.get(id);
+    const item = svgNode('g', { transform: `translate(${x} ${y})` });
+    const text = 'Virtual folder · ' + branch.urls.length + (branch.urls.length === 1 ? ' URL' : ' URLs');
+    item.append(svgNode('title', {}, names.get(id) + ' · ' + text),
+      svgNode('rect', { width, height, rx: 8, fill: '#fff', stroke: '#557585', 'stroke-dasharray': '5 3' }),
+      label(9, 25, branch.label.slice(0, 20)), label(9, 49, text, 12));
+    group.append(item);
   }
   for (const lane of layout.lanes) group.append(label(lane.x, lane.y + 16, lane.label.slice(0, 27)));
   for (const node of nodes) {
@@ -394,7 +424,7 @@ function vectorMap({ mode, color, nodes, edges, focusUrl, selectedUrl, radial, c
     const text = mark?.[0] ?? nodeEvidence(node).text;
     item.append(svgNode('title', {}, names.get(node.url) + ' · ' + text),
       svgNode('rect', { width, height, rx: 8, fill: active ? '#d9f3f0' : '#f5f8fa', stroke: active ? '#136e75' : '#94a3b8' }),
-      label(9, 25, pathLabel(names.get(node.url)).slice(0, 22)), label(9, 49, text.slice(0, 26), 12));
+      label(9, 25, mapLabel(node, true).slice(0, 22)), label(9, 49, text.slice(0, 26), 12));
     if (mark) item.append(svgNode('rect', {x: 0, y: 7, width: 5, height: height - 14, fill: mark[1]}));
     group.append(item);
   }
@@ -402,8 +432,9 @@ function vectorMap({ mode, color, nodes, edges, focusUrl, selectedUrl, radial, c
 }
 
 export async function exportMap(options, format) {
-  const names = new Map(options.nodes.map(n => [n.url, n.displayUrl || n.url]));
-  const svg = vectorMap(options, names);
+  const names = new Map(options.nodes.map(n => [n.url, mapLabel(n)]));
+  const layout = architectureLayout(options.mode, options.nodes, options.edges, options.focusUrl);
+  const svg = vectorMap(options, names, layout);
   // Keep the map usable with system fonts if the dashboard has been stopped.
   const font = await fetch('/workbench/export-font.css').then(r => r.ok ? r.text() : '').catch(() => '');
   if (font) svg.append(svgNode('style', {}, font));
@@ -411,14 +442,14 @@ export async function exportMap(options, format) {
   // Include only the bounded, filtered branch. Build text nodes before
   // serialization so addresses and titles cannot become active HTML.
   const scope = new Set(options.nodes.map(node => node.url));
-  const links = options.edges.filter(edge => scope.has(edge.sourceUrl) && scope.has(edge.targetUrl));
+  const links = layout.branches ? layout.edges : options.edges.filter(edge => scope.has(edge.sourceUrl) && scope.has(edge.targetUrl));
   const inventory = el('details', {},
-    el('summary', {}, `${scope.size} URLs and ${links.length} links in this view`),
+    el('summary', {}, layout.branches ? `${scope.size} URLs in ${layout.branches.size} virtual folders` : `${scope.size} URLs and ${links.length} links in this view`),
     el('h2', {}, t('URLs')),
     el('ul', {}, options.nodes.map(node => el('li', {}, names.get(node.url) + ' · ' + (band(options.color, node)?.[0] ?? nodeEvidence(node).text)))),
-    el('h2', {}, 'Links within this view'),
+    el('h2', {}, layout.branches ? 'Folder containment' : 'Links within this view'),
     links.length ? el('ul', {}, links.map(edge => el('li', {},
-      names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))
+      layout.branches ? containment(edge, names) : names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))
       : el('p', {}, 'No links were recorded between these URLs.'));
   const html = `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>Site architecture</title>
@@ -468,4 +499,4 @@ export async function exportMap(options, format) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-export { architectureDepth, clamp, depthLabel, drawEdge, height, nodeEvidence, pathLabel, scoreNumber, width };
+export { architectureDepth, clamp, depthLabel, drawEdge, height, nodeEvidence, scoreNumber, width };

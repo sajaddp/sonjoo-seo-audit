@@ -210,11 +210,33 @@ try {
   assert((await scope.innerText()).includes(displayed + ' URLs in scope.'));
   await scope.getByRole('button', { name:'Reset', exact:true }).click();
   assert.equal(await results.locator('tbody tr').count(), overview.nodes.length);
-  for (const view of ['Crawl tree', 'Directory tree', 'Force diagram', 'Link distance']) {
+  for (const view of ['Crawl tree', 'Directory tree', 'Directory map', 'Force diagram', 'Link distance']) {
     await Promise.all([page.waitForResponse((response) => response.url().includes('view=architecture')),
       main.getByRole('button', { name: view, exact: true }).click()]);
     await graphNode(entry).waitFor();
     await page.waitForFunction(() => !document.querySelector('.architecture-workspace[aria-busy]'));
+    if (view === 'Directory map') {
+      const selector = main.getByRole('combobox', { name: 'Virtual folder' });
+      const expected = overview.nodes.filter(node => node.url.includes('/architecture-guides/'));
+      await selector.selectOption('folder:' + origin + '/architecture-guides/');
+      assert.equal(await nodes.count(), expected.length);
+      await main.getByRole('status').filter({ hasText: 'URLs on map: ' + expected.length + ' · Window' }).waitFor();
+      assert.equal(await results.locator('tbody tr').count(), expected.length);
+      await graphNode(topic).press('Enter');
+      await inspector.getByText(topic, { exact: true }).first().waitFor();
+      await accessibility();
+      for (const format of ['SVG', 'HTML']) {
+        const download = page.waitForEvent('download');
+        await main.getByRole('button', { name: 'Export ' + format, exact: true }).click();
+        const file = await download;
+        const text = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
+        assert(text.includes('contains virtual folder') && text.includes('contains URL ' + topic));
+        assert(!text.includes('architecture-shop') && !text.includes('Links within this view'));
+        if (format === 'HTML') assert(text.includes('Folder containment'));
+      }
+      await main.getByRole('button', { name: 'Reset', exact: true }).press('Enter');
+      assert.equal(await nodes.count(), overview.nodes.length);
+    }
     if (view === 'Crawl tree') {
       const requests = [];
       const record = request => requests.push(request.url());
@@ -357,6 +379,17 @@ try {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   await graph.scrollIntoViewIfNeeded();
   await capture('mobile-candidates');
+
+  const variants = await start({ urlList: [guide + '?q=private-a', guide + '?q=private-b'].join('\n'), categories: ['core'], save: false });
+  await page.goto(base + '/runs/' + variants.runId + '#site-architecture');
+  await main.getByRole('button', { name: 'Directory map', exact: true }).click();
+  await graph.getByText('architecture-guides/', { exact: true }).click();
+  assert.deepEqual(await results.locator('tbody button').allTextContents(), ['#1 · ' + guide, '#2 · ' + guide]);
+  const download = page.waitForEvent('download');
+  await main.getByRole('button', { name: 'Export HTML', exact: true }).click();
+  const content = await (await import('node:fs/promises')).readFile(await (await download).path(), 'utf8');
+  assert(content.includes('contains URL #1 · ' + guide) && content.includes('contains URL #2 · ' + guide));
+  assert(!content.includes('private-'));
 
   const bounded = await start({ url: entry, crawl: true, maxPages: 12, maxDepth: 0, categories: ['links'], save: true });
   const boundedPath = `/audits/${bounded.auditId}`;

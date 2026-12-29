@@ -9,6 +9,10 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "URLs on map: {count} · Window {range} of {total} matches": {"fa": "نشانی‌های روی نقشه: {count} · بازهٔ {range} از {total} نتیجه", "ar": "العناوين على الخريطة: {count} · النطاق {range} من {total} نتيجة", "zh-CN": "地图上的网址：{count} · 当前范围 {range}，共 {total} 个匹配项", "ru": "URL на карте: {count} · Диапазон {range} из {total} совпадений", "tr": "Haritadaki URL sayısı: {count} · {total} eşleşmeden {range} aralığı"},
+    "Contains": {"fa": "شامل", "ar": "يحتوي على", "zh-CN": "包含", "ru": "Содержит", "tr": "İçerir"},
+    "Virtual folder": {"fa": "پوشهٔ مجازی", "ar": "مجلد افتراضي", "zh-CN": "虚拟文件夹", "ru": "Виртуальная папка", "tr": "Sanal klasör"},
+    "Directory map": {"fa": "نقشهٔ پوشه‌ها", "ar": "خريطة المجلدات", "zh-CN": "目录地图", "ru": "Карта каталогов", "tr": "Dizin haritası"},
     "Distinct referring pages · all link types": {"fa": "صفحات ارجاع‌دهندهٔ یکتا · همهٔ انواع لینک", "ar": "صفحات الإحالة الفريدة · جميع أنواع الروابط", "zh-CN": "不同来源页面 · 所有链接类型", "ru": "Ссылающиеся страницы · все типы ссылок", "tr": "Benzersiz yönlendiren sayfalar · tüm bağlantılar"},
     "Followed incoming occurrences": {"fa": "تعداد لینک‌های ورودی فالو", "ar": "مرات ظهور الروابط الواردة المتبعة", "zh-CN": "可跟踪的入站链接次数", "ru": "Входящие ссылки без nofollow", "tr": "Takip edilen gelen bağlantı sayısı"},
     "All inventory URLs, including missing measurements.": {"fa": "همهٔ نشانی‌ها، حتی موارد بدون اندازه‌گیری.", "ar": "كل العناوين بما فيها التي تفتقد القياسات.", "zh-CN": "清单中的所有网址，包括缺少测量数据的网址。", "ru": "Все URL из списка, включая адреса без измерений.", "tr": "Ölçümü eksik olanlar dahil tüm URL’ler."},

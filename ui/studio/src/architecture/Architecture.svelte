@@ -1,8 +1,8 @@
 <script>
   import { tick, onMount } from 'svelte';
   import { api, safeAddress, savedSegments } from '../../../workbench/core.js';
-  import { discoveryWindow, exportMap } from '../../../workbench/architecture-graph.js';
-  import { t } from '../../../workbench/locale.js';
+  import { directoryHierarchy, discoveryWindow, exportMap } from '../../../workbench/architecture-graph.js';
+  import { isolateLtr, t } from '../../../workbench/locale.js';
   import { address, indexabilityNames, issueNames, pageSize, quantity, scopeHash, scopeNotes, status, statusMessage } from './model.js';
   import DataTable from '../integrations/DataTable.svelte';
   import Filters from './Filters.svelte';
@@ -33,6 +33,8 @@
   let selectedUrl = $state();
   let focusedUrl = $state();
   let start = $state();
+  let folder = $state('');
+  const branches = $derived(mode === 'directory-map' ? directoryHierarchy([...nodes.values()]).branches : null);
   let branchUrls = $state.raw(null);
   let offset = $state(0);
   let renderedHash = $state();
@@ -51,7 +53,9 @@
     ? t('Exploratory tree · visible followed links from {url}', { url: address(nodes.get(start)) })
     : t('Recorded first discovery · separate roots include URLs without a visible parent')));
   const progress = $derived(loading ? t('Loading architecture view…') : error ? ''
-    : data ? statusMessage(data, nodes.size, lens, offset) : 'Loading site architecture…');
+    : branches && hasNodes ? t('URLs on map: {count} · Window {range} of {total} matches', {
+      count: quantity(rows.length), range: isolateLtr(quantity(offset + 1) + '–' + quantity(offset + nodes.size)), total: quantity(data.matches),
+    }) : data ? statusMessage(data, nodes.size, lens, offset) : 'Loading site architecture…');
 
   onMount(() => {
     function exit(event) {
@@ -78,10 +82,11 @@
   }
 
   function download(format) {
-    const caption = [pathTitle, progress, branchUrls && radial.querySelector('h3').textContent,
-      branchUrls && branchUrls.length + ' URLs in branch'].filter(Boolean).join(' · ');
+    const caption = [pathTitle, progress, branches && 'Up to six levels', folder && folder.slice(7),
+      circular && branchUrls && radial.querySelector('h3').textContent,
+      circular && branchUrls && branchUrls.length + ' URLs in branch'].filter(Boolean).join(' · ');
     exportMap({ mode, color, nodes: rows, edges: data.edges, focusUrl: focusedUrl, selectedUrl,
-      radial: branchUrls ? radial : null, caption }, format);
+      radial: circular && branchUrls ? radial : null, caption }, format);
   }
 
   function changeMode(value) {
@@ -149,7 +154,7 @@
 
   function rememberView() {
     if (host.hidden) return;
-    history.replaceState({ architecture: { mode, color, cluster, start, selectedUrl, focusedUrl, offset, search,
+    history.replaceState({ architecture: { mode, color, cluster, folder, start, selectedUrl, focusedUrl, offset, search,
       values: fields, observedDistances, expanded, segment: segments[fields.segment]?.query } }, '');
   }
 
@@ -157,10 +162,28 @@
     if (!data.nodes.some(node => node.url === start)) start = undefined;
     if (!data.coverage.graphAvailable && ['network', 'force'].includes(mode)) mode = 'hierarchy';
     nodes = discoveryWindow(data.nodes, data.edges, crawl ? start : undefined);
+    // Use the window position to tell redacted variants apart, even after drilling down.
+    if (mode === 'directory-map') {
+      for (const [index, node] of data.nodes.entries()) {
+        if (node.queryRedacted) nodes.get(node.url).variant = offset + index + 1;
+      }
+    }
     selectedUrl = [selectedUrl, focusedUrl, data.scope.entry].find(url => nodes.has(url)) ?? nodes.keys().next().value;
-    branchUrls = null;
-    if (!circular) graph.update({ mode, nodes: [...nodes.values()], edges: data.edges, focusUrl: focusedUrl, selectedUrl });
-    else if (nodes.size) branchUrls = [...nodes.keys()];
+    if (circular) branchUrls = nodes.size ? [...nodes.keys()] : null;
+    else showFolder(folder);
+  }
+
+  function showFolder(id) {
+    folder = branches?.has(id) ? id : '';
+    branchUrls = branches?.get(folder)?.urls ?? null;
+    if (branchUrls && !branchUrls.includes(selectedUrl)) selectedUrl = branchUrls[0];
+    graph.update({ mode, nodes: rows, edges: data.edges, focusUrl: focusedUrl, selectedUrl });
+  }
+
+  function openFolder(id) {
+    if (loading || search.trim() !== loadedSearch) return;
+    showFolder(id);
+    rememberView();
   }
 
   function selectBranch(urls, browse) {
@@ -177,7 +200,8 @@
     inspector.focus();
   }
 
-  async function load({ focusResults = false, focusGraph = false } = {}) {
+  async function load({ focusResults = false, focusGraph = false, restoreFolder = '' } = {}) {
+    folder = restoreFolder;
     const params = new URLSearchParams({ view: 'architecture', limit: String(pageSize) });
     if (search.trim()) params.set('q', search.trim());
     for (const [key, value] of Object.entries(fields)) {
@@ -240,7 +264,7 @@
       mode = focusedUrl ? 'network' : 'hierarchy';
       cluster = null;
       const saved = history.state?.architecture;
-      if (saved && ['overview', 'hierarchy', 'network', 'crawl', 'radial', 'directory', 'sunburst', 'force'].includes(saved.mode)) {
+      if (saved && ['overview', 'hierarchy', 'network', 'crawl', 'radial', 'directory', 'directory-map', 'sunburst', 'force'].includes(saved.mode)) {
         mode = saved.mode;
         color = Object.hasOwn(colorModes, saved.color) ? saved.color : 'status';
         search = saved.search;
@@ -259,7 +283,7 @@
       }
       fields = values;
       renderedHash = hash;
-      load();
+      load({ restoreFolder: mode === 'directory-map' ? saved.folder : '' });
     } else if (error) load();
     else rememberView();
     return false;
@@ -292,6 +316,19 @@
       {/each}
       {#if circular && color !== 'status'}<span>{t('Mixed branches contain several color bands.')}</span>{/if}
     </div>
+    {#if branches?.size && !error}
+      <div class="architecture-color row">
+        <label>{t('Virtual folder')}
+          <select dir="ltr" value={folder} disabled={loading || search.trim() !== loadedSearch} onchange={event => openFolder(event.currentTarget.value)}>
+            <option value="">{t('All folders')}</option>
+            {#each [...branches.keys()].sort() as id}
+              <option value={id}>{id.slice(7)} · {quantity(branches.get(id).urls.length)}</option>
+            {/each}
+          </select>
+        </label>
+        <button type="button" disabled={!folder || loading || search.trim() !== loadedSearch} onclick={() => openFolder('')}>{t('Reset')}</button>
+      </div>
+    {/if}
     <div class="architecture-readout">
       <p class="architecture-status" role="status">{progress}</p>
       <button type="button" hidden={!hasNodes || !!error} onclick={() => heading.focus()}>{t('Jump to URL table')}</button>
@@ -312,7 +349,7 @@
   {/if}
   <div class="architecture-workspace" hidden={!hasNodes || !!error} aria-busy={loading || undefined}>
     <div class="architecture-diagram-panel">
-      <Graph bind:this={graph} {color} {circular} onSelect={selectUrl}/>
+      <Graph bind:this={graph} {color} {circular} {openFolder} onSelect={selectUrl}/>
       <section bind:this={radial} class="architecture-radial panel" aria-label={t(mode === 'radial' ? 'Radial crawl' : 'Sunburst')} hidden={!circular}>
         {#if circular && nodes.size}
           {#key nodes}<Sunburst {color} nodes={[...nodes.values()]} matches={data.matches} {selectBranch} {crawl}/>{/key}
