@@ -169,8 +169,8 @@ social-og-image-size	social	-
 social-twitter-card	social	-
 social-og-url	social	-
 social-og-url-canonical	social	-
-social-share-buttons	social	-
-social-profiles	social	-
+social-share-buttons	social	A
+social-profiles	social	A
 social-og-image-reachable	social	A
 social-meta-multiple	social	A
 social-twitter-attribute	social	A
@@ -184,10 +184,10 @@ content-meta-in-body	content	-
 content-mime-type	content	-
 content-duplicate-description	content	-
 content-heading-hierarchy	content	-
-content-heading-length	content	-
+content-heading-length	content	A
 content-heading-unique	content	-
 content-text-html-ratio	content	-
-content-title-same-as-h1	content	-
+content-title-same-as-h1	content	A
 content-title-same-as-description	content	-
 content-title-pixel-width	content	-
 content-description-pixel-width	content	-
@@ -302,7 +302,7 @@ crawl-sitemap-date-drift	crawl	-
 crawl-pdf-size	crawl	-
 crawl-indexable-not-in-sitemap	crawl	A
 url-slug-keywords	url	-
-url-stop-words	url	-
+url-stop-words	url	A
 url-uppercase	url	-
 url-underscores	url	-
 url-double-slash	url	-

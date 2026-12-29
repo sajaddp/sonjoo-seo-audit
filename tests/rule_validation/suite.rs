@@ -91,6 +91,33 @@ pub fn input_for<'a>(case: &'a Case, category: &'a Category) -> Result<&'a Input
     }
 }
 
+// Keep synthetic secrets and long size-boundary samples out of the source text.
+fn expand_repeats(value: &mut String) -> Result<()> {
+    const LIMIT: usize = 64 * 1024;
+    let mut rest = value.as_str();
+    let mut output = String::new();
+    while let Some((prefix, tail)) = rest.split_once("{{repeat:") {
+        let (spec, suffix) = tail.split_once("}}").context("unfinished fixture repeat")?;
+        let (count, text) = spec.split_once(':').context("missing repeat text")?;
+        let count = count.parse::<usize>()?;
+        output.push_str(prefix);
+        ensure!(
+            count > 0
+                && !text.is_empty()
+                && text.len().saturating_mul(count) <= LIMIT.saturating_sub(output.len()),
+            "invalid or oversized fixture repeat"
+        );
+        output.push_str(&text.repeat(count));
+        rest = suffix;
+    }
+    if !output.is_empty() {
+        ensure!(output.len() + rest.len() <= LIMIT, "oversized fixture text");
+        output.push_str(rest);
+        *value = output;
+    }
+    Ok(())
+}
+
 fn load() -> Result<Suite> {
     let registry = sonjoo::engine::registry();
     let mut registered = BTreeMap::new();
@@ -118,8 +145,24 @@ fn load() -> Result<Suite> {
         let file = fs::read(&path)?;
         serde_json::from_slice::<UniqueJson>(&file)
             .with_context(|| format!("invalid JSON structure in {}", path.display()))?;
-        let category: Category = serde_json::from_slice(&file)
+        let mut category: Category = serde_json::from_slice(&file)
             .with_context(|| format!("invalid fixture document {}", path.display()))?;
+        for input in category.fixtures.values_mut().chain(
+            category
+                .cases
+                .iter_mut()
+                .filter_map(|case| case.input.as_mut()),
+        ) {
+            for value in input
+                .html
+                .iter_mut()
+                .chain(&mut input.url)
+                .chain(input.append_html.iter_mut().map(|append| &mut append.text))
+            {
+                expand_repeats(value)
+                    .with_context(|| format!("invalid repeat in {}", path.display()))?;
+            }
+        }
         let name = path.file_stem().and_then(|name| name.to_str());
         ensure!(
             category.version == VERSION,
@@ -730,6 +773,22 @@ fn validate_input(input: &Input, mode: Mode, assets: &mut HashSet<String>) -> Re
 #[cfg(test)]
 mod schema_tests {
     use super::*;
+
+    #[test]
+    fn fixture_repeats_are_literal_and_bounded() {
+        let mut text = "a{{repeat:2:ص}}b{{repeat:3:01}}!".to_owned();
+        expand_repeats(&mut text).unwrap();
+        assert_eq!(text, "aصصb010101!");
+        for invalid in [
+            "{{repeat:2:x",
+            "{{repeat:0:x}}",
+            "{{repeat:1:}}",
+            "{{repeat:32769:ص}}",
+            "{{repeat:65536:a}}{{repeat:1:b}}",
+        ] {
+            assert!(expand_repeats(&mut invalid.to_owned()).is_err());
+        }
+    }
 
     #[test]
     fn rejects_duplicate_keys_inside_dynamic_evidence() {

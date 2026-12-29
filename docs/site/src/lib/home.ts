@@ -13,7 +13,6 @@ export const version = release.tag;
 const assetUrl = (name: string) => `${repo}/releases/download/${version}/${name}`;
 const targets = [
   ['macOS', 'Apple silicon', 'aarch64-apple-darwin', 'dmg'],
-  ['macOS', 'Intel', 'x86_64-apple-darwin', 'dmg'],
   ['Windows', 'x64', 'x86_64-pc-windows-msvc', 'msi'],
   ['Windows', 'ARM64', 'aarch64-pc-windows-msvc', 'msi'],
   ['Linux', 'x64', 'x86_64-unknown-linux-gnu', 'deb'],
@@ -77,7 +76,7 @@ export function homeMarkdown() {
   return {
     introduction: [
       intro,
-      `[MIT licensed](${licenseUrl}). ${accountInfo}. Runs on macOS, Windows, and Linux.`,
+      `[MIT licensed](${licenseUrl}). ${accountInfo}. Runs on macOS with Apple silicon, Windows, and Linux.`,
       `## ${download.title}`,
       `**Latest stable release ${version}** · ${releaseDate} · [Release notes](${releasesUrl}) · [Installation instructions](${pageUrl('start/install')}#desktop-installers-and-portable-cli-packages) · [SHA256SUMS](${checksums})`,
       [...installers, ...archives].map(({ os, cpu, format, url }) =>
@@ -85,7 +84,7 @@ export function homeMarkdown() {
       ...(mcpb ? [`[Download the MCP bundle](${mcpb})`] : []),
       `## ${report.title}`,
       `In the pre-generated crawl of a synthetic test site, \`${sampleRule}\` failed on \`${samplePage}\` because \`${target.href}\` returned HTTP ${target.statusCode}.`,
-      `Sonjoo measured ${measured} of ${attempted} attempted URLs. The run selected ${selectedRules} of ${catalogSize} rules in the sample catalog and did not request browser measurements. Its possible score spans ${lowerBound}–${upperBound}.`,
+      `Sonjoo measured ${measured} of ${attempted} attempted URLs. The run selected ${selectedRules} of ${catalogSize} rules in the sample catalog and did not request browser measurements. The report shows **Insufficient evidence** because the range of ${lowerBound}–${upperBound} is too wide to rate the site.`,
       `[Interactive report](${pageUrl().href}#${report.id}) · [Sample exports and reproduction instructions](${reportGuide}#inspect-a-sample-crawl-report)`,
       `## ${homeSections.comparison.title}`,
       tableMarkdown(columns, highlights),

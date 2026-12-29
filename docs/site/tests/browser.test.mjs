@@ -243,7 +243,8 @@ test('long code samples stay within the mobile page even with report evidence op
   const page = await browser.newPage({ viewport: { width: 320, height: 700 }, isMobile: true });
   try {
     for (const route of ['', 'ai/mcp/', 'cli/configuration/', 'api/evidence-and-exports/',
-      'contribute/crawl-benchmark/', 'features/log-import/', 'features/log-activity/']) {
+      'contribute/crawl-benchmark/', 'contribute/inventory-benchmark/',
+      'features/log-import/', 'features/log-activity/']) {
       await page.goto(docs(route));
       const width = await page.evaluate(async () => {
         await document.fonts.ready;

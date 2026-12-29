@@ -1,0 +1,1 @@
+import{t}from"./locale.js";var e={matched:`Matched`,missing:`No match`,invalid:`Invalid expression`,failed:`Execution failed`,unavailable:`Source unavailable`};function n(n){return Object.hasOwn(e,n)?e[n]:t(`Unavailable`)}export{n as t};

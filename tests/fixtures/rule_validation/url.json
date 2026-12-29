@@ -52,10 +52,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "be0731e19dfa30ff713d544138520e4af1d57bf1e9cb8ace275ca6ef2c39abad",
-        "reviewer": "Integration review",
-        "date": "2026-11-26",
-        "note": "Independently counted serialized URL length at 74/75/76 and 199/200/201. The cutoffs are Sonjoo readability policy, separate from Google’s URL guidance.",
+        "content_digest": "e4f13cb0dc122d723da46e394f25a733aed40d3b1491d179f60e90ded4bfce13",
+        "reviewer": "Independent Codex fixture reviewer",
+        "date": "2026-12-28",
+        "note": "All three expanded URL inputs match HEAD byte for byte. I counted the serialized UTF-16 lengths of all seven absolute URLs and checked the context outcomes on both sides of 75 and 200 units.",
         "case_ids": [
           "url-length.length-199",
           "url-length.length-200",
@@ -838,6 +838,7 @@
       "page_types": "English pages with ASCII slugs and Persian pages with Persian slugs.",
       "prerequisites": "A parsed HTTP(S) URL and matching document language. A Persian slug needs at least two words.",
       "kinds": [
+        "advisory",
         "heuristic"
       ],
       "sources": [
@@ -877,14 +878,11 @@
         }
       },
       "policy": "Use a finite list for English ASCII slugs or at least two words in a Persian slug on a Persian page. Decode the path once and compare normalized Persian words. Warn above 40% without changing URL identity.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
       "review": {
-        "content_digest": "5e8f8c228df295c40757aea11e8876599777f66778839c3544c65a0005c762a7",
-        "reviewer": "contract_review",
-        "date": "2026-12-20",
-        "note": "Decoded both Persian paths and checked original yeh and kaf variants, two of three stop words (67%), one-word abstention and the English 40% boundary.",
+        "content_digest": "0ac19cb43bd4c449c3ddf20309b15bba20a1c7683fa4bfadd115dbddec6c6cf0",
+        "reviewer": "Independent Codex reviewer (contracts_final)",
+        "date": "2026-12-29",
+        "note": "Checked the inclusive 40% threshold, protected how-to wording and Persian normalization preserving the raw URL. A one-word Persian slug is unmeasured, distinct from a measured advisory result.",
         "case_ids": [
           "url-stop-words.above",
           "url-stop-words.below",
@@ -990,7 +988,7 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://example.test/{{repeat:178:a}}",
         "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
       },
       "expected": {
@@ -1011,7 +1009,7 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://example.test/{{repeat:179:a}}",
         "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
       },
       "expected": {
@@ -1032,7 +1030,7 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://example.test/{{repeat:180:a}}",
         "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
       },
       "expected": {
@@ -1881,7 +1879,7 @@
           "/details/stopWordRatio": 0,
           "/details/stopWordCount": 0
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1901,7 +1899,7 @@
           "/details/stopWordRatio": 20,
           "/details/stopWordCount": 1
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1921,7 +1919,7 @@
           "/details/stopWordRatio": 40,
           "/details/stopWordCount": 2
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1941,7 +1939,7 @@
           "/details/stopWordRatio": 60,
           "/details/stopWordCount": 3
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1961,7 +1959,7 @@
           "/details/stopWordRatio": 0,
           "/details/stopWordCount": 0
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -2338,7 +2336,7 @@
       },
       "expected": {
         "status": "warn",
-        "advisory": false,
+        "advisory": true,
         "evidence": {
           "/details/url": "https://example.test/fa/%D8%A8%D8%B1%D8%A7%D9%8A-%D9%8A%D9%83-%DA%A9%D8%AA%D8%A7%D8%A8",
           "/details/stopWordRatio": 67,
@@ -2362,7 +2360,7 @@
       },
       "expected": {
         "status": "not-measured",
-        "advisory": false,
+        "advisory": true,
         "evidence": {
           "/details/url": "https://example.test/fa/%DA%A9%D8%AA%D8%A7%D8%A8"
         },

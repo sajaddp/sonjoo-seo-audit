@@ -19,7 +19,6 @@ import time
 
 PACKAGES = {
     "aarch64-apple-darwin": (".tar.gz", "sonjoo", "Darwin", {"arm64", "aarch64"}),
-    "x86_64-apple-darwin": (".tar.gz", "sonjoo", "Darwin", {"x86_64"}),
     "x86_64-unknown-linux-gnu": (".tar.gz", "sonjoo", "Linux", {"x86_64", "amd64"}),
     "aarch64-unknown-linux-gnu": (".tar.gz", "sonjoo", "Linux", {"aarch64", "arm64"}),
 }

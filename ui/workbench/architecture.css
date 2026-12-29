@@ -17,14 +17,12 @@
 .architecture-explorer:fullscreen { background: var(--bg); padding: 16px; overflow: auto; align-content: start; }
 .architecture-instruments {
   min-width: 0;
-  padding: 0 13px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  padding-block: 0 10px;
   background: var(--surface);
   container-type: inline-size;
 }
 .architecture-overview, .architecture-toolbar, .architecture-readout,
-.architecture-findings, .architecture-depth, .architecture-mode {
+.architecture-findings, .architecture-depth {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -50,8 +48,8 @@
 .architecture-findings [data-finding='orphan'] strong { color: var(--warning); }
 .architecture-depth { gap: 3px; }
 .architecture-depth > div { display: flex; min-width: 0; gap: 3px; overflow-x: auto; }
-.architecture-depth > span { margin-right: 6px; font-size: .78rem; font-weight: 650; }
-.architecture-depth small { display: block; font-size: .74rem; color: var(--muted); font-weight: 480; }
+.architecture-depth > span { margin-inline-end: 6px; font-size: .78rem; font-weight: 650; }
+.architecture-depth small { display: block; font-size: .75rem; color: var(--muted); font-weight: 480; }
 .architecture-depth button {
   display: grid;
   position: relative;
@@ -68,20 +66,16 @@
 .architecture-depth button:focus-visible { outline-offset: -2px; }
 .architecture-depth .bucket-track { width: 20px; height: 22px; background: transparent; align-items: end; }
 .architecture-depth .bucket-line { width: 100%; }
-.architecture-instruments button[aria-pressed='true'], .architecture-toolbar > button[aria-expanded=true] {
+.architecture-overview button[aria-pressed='true'], .architecture-toolbar > button[aria-expanded=true] {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-strong);
 }
 .architecture-toolbar { gap: 8px; padding-block-start: 10px; }
 .architecture-search { flex: 1 1 10rem; }
-.architecture-search input { width: 100%; }
+.architecture-search input[type=search] { width: 100%; background: var(--subtle); border: 1px solid transparent; border-radius: 999px; padding-inline: 16px; }
 .architecture-toolbar > button span:empty { display: none; }
 .architecture-toolbar > button[aria-expanded=true] svg { transform: rotate(180deg); }
-.architecture-mode { gap: 3px; padding: 3px; border-radius: 6px; background: var(--subtle); }
-.architecture-mode button[aria-pressed=false]:not(.icon-button) { border-color: transparent; background: transparent; }
-.architecture-mode button[aria-pressed=false]:enabled:hover { background: var(--surface); color: var(--accent-strong); }
-.architecture-mode button { padding-inline: 9px; font-size: .81rem; }
 .architecture-filter-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
@@ -93,18 +87,18 @@
 .architecture-readout button { padding: 0; min-height: 28px; border: 0; color: var(--accent); font-size: .81rem; }
 .architecture-readout button:hover { text-decoration: underline; }
 .architecture-readout .architecture-status { color: var(--ink); font-weight: 630; }
-@container (width < 820px) {
-  .architecture-mode { width: 100%; }
-  .architecture-mode button { flex: auto; }
-}
 @container (width < 535px) {
-  .architecture-findings { gap: 2px; width: 100%; }
-  .architecture-findings button { flex: auto; padding-inline: 4px; justify-content: space-between; }
+  .architecture-findings { display: grid; align-items: stretch; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .architecture-findings button { flex-direction: column; justify-content: space-between; gap: 4px; padding-inline: 4px; border-radius: 9px; }
   .architecture-depth { width: 100%; }
   .architecture-depth button { flex: 1 0 auto; }
   .architecture-depth > span { width: 100%; }
   .architecture-depth small { display: inline; margin-inline-start: 6px; }
   .architecture-instruments .architecture-note { font-size: .78rem; }
+}
+@container (width < 20rem) {
+  .architecture-findings { grid-template-columns: minmax(0, 1fr); }
+  .architecture-findings button { flex-direction: row; }
 }
 .architecture-filter-fields select { width: 100%; font-size: .9rem; }
 .architecture-filter-fields > button { justify-self: start; }
@@ -118,7 +112,7 @@
   grid-template-columns: minmax(0, 1fr) clamp(275px, 30%, 380px);
   align-items: start;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--board-corners);
   background: var(--surface);
   overflow: clip;
 }
@@ -213,9 +207,9 @@ button.architecture-map-node[aria-pressed='true']:not(.icon-button) {
   white-space: nowrap;
 }
 
-.architecture-node-evidence { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--muted); font-size: .72rem; white-space: nowrap; }
+.architecture-node-evidence { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--muted); font-size: .75rem; white-space: nowrap; }
 .architecture-node-evidence > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
-.architecture-node-strength { flex: 0 0 auto; margin-inline-start: auto; font-size: .68rem; font-variant-numeric: tabular-nums; }
+.architecture-node-strength { flex: 0 0 auto; margin-inline-start: auto; font-size: .75rem; font-variant-numeric: tabular-nums; }
 .architecture-map-node[data-tone='danger'] .architecture-node-evidence > span { color: var(--danger); }
 .architecture-map-node[data-tone='warning'] .architecture-node-evidence > span { color: var(--warning); }
 .architecture-map-node[data-tone='ok'] .architecture-node-evidence > span { color: var(--ok); }
@@ -259,12 +253,12 @@ button.architecture-map-node[aria-pressed='true']:not(.icon-button) {
 .architecture-relationship h4 { margin: 0; font-size: .91rem; }
 .architecture-relationship p { margin-block-start: 3px; font-size: .78rem; }
 .architecture-relationship ul { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; list-style: none; }
-.architecture-relationship li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; font-size: .73rem; }
+.architecture-relationship li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; font-size: .75rem; }
 
 .architecture-relationship button:not(.icon-button), button.architecture-result-url:not(.icon-button) {
   max-width: 100%;
   min-height: 32px;
-  padding: 4px 6px;
+  padding: 4px 9px;
   border-color: transparent;
   color: var(--accent);
   font: 600 .8rem/1.32 var(--display);
@@ -276,7 +270,7 @@ button.architecture-map-node[aria-pressed='true']:not(.icon-button) {
 button.architecture-result-url[aria-pressed='true']:not(.icon-button) { background: var(--accent-soft); color: var(--accent-strong); }
 .architecture-results { min-width: 0; }
 .architecture-results h3 { margin-block-end: 9px; }
-.architecture-results .table-scroll { margin-block-start: 7px; border: 1px solid var(--line); border-radius: 7px; }
+.architecture-results .table-scroll { margin-block-start: 7px; }
 .architecture-results th { min-width: 92px; }
 .architecture-results th:first-child { width: 47%; min-width: 170px; }
 .architecture-results td { padding: 5px 10px; font-size: .82rem; }

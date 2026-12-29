@@ -1,5 +1,7 @@
 import { api } from './core.js';
 
+export const RETENTION_MS = 15 * 60 * 1000;
+
 const listeners = new Set();
 let state = null;
 let source;
@@ -80,6 +82,10 @@ export function subscribeRun(listener) {
   listeners.add(listener);
   listener(state);
   connect();
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) disconnect();
+  };
 }
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) disconnect(); else connect(); });

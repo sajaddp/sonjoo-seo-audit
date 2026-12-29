@@ -394,6 +394,17 @@ try {
   await page.getByRole('button', { name: 'Expand navigation' }).waitFor();
   assert.equal(await page.locator('.sidebar').evaluate(node => node.offsetWidth), 56);
   await page.goto(base + report);
+  const bookmark = page.getByRole('button', { name: 'Bookmark report', exact: true });
+  await bookmark.click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Remove bookmark', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Saved', exact: true }).click();
+  const savedReports = page.getByRole('dialog', { name: 'Saved' });
+  assert.equal(await savedReports.getByRole('link').getAttribute('href'), report);
+  await savedReports.getByRole('button', { name: /Remove bookmark/ }).click();
+  await savedReports.getByText('Bookmark a saved report to find it here.').waitFor();
+  await page.keyboard.press('Escape');
+  await bookmark.waitFor();
   const summaryLink = page.locator('.report-nav a[href="#report"]');
   await summaryLink.waitFor();
   await summaryLink.focus();
@@ -406,6 +417,19 @@ try {
   await page.goForward();
   await page.locator('#fix-queue').waitFor();
   assert.equal(await page.locator('#sidebar').evaluate(node => node.offsetWidth), 56);
+  const savedButton = page.getByRole('button', { name: 'Saved', exact: true });
+  await savedButton.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await savedReports.waitFor({ state: 'hidden' });
+  await page.locator('.menu-button').click();
+  await savedButton.click();
+  await page.keyboard.press('Escape');
+  await savedReports.waitFor({ state: 'hidden' });
+  assert(await savedButton.evaluate(node => document.activeElement === node));
+  await page.keyboard.press('Control+k');
+  await page.waitForFunction(() => document.activeElement?.matches('#crawl-search, #project-picker input'));
+  assert.equal(await page.locator('.workarea').evaluate(node => node.inert), false);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(base);
   await nav.getByRole('link', { name: 'Sites' }).focus();
   await page.getByRole('button', { name: 'Expand navigation' }).click();
@@ -537,12 +561,19 @@ try {
     assert.equal(await horizontalSign('.health-current .button svg'), forward, code + ' report arrow');
     assert.equal(await horizontalSign('.path-separator svg'), forward, code + ' breadcrumb');
     assert.equal(await horizontalSign('[aria-controls="project-picker"] svg'), 1, code + ' dropdown');
+    await anotherTab.goto(base + report + '#fix-validation');
+    const fallback = catalog.messages['The {name} view requires {reason}. Summary opened instead.'][code]
+      .replace('{name}', catalog.messages.Validation[code])
+      .replace('{reason}', catalog.messages['a fix validation report'][code]);
+    assert((await anotherTab.locator('.report-snapshot-note').innerText()).includes(fallback), code);
     await anotherTab.goto(base + '/settings');
   }
   await anotherTab.setViewportSize({ width: 390, height: 844 });
   await anotherTab.locator('.appearance summary').click();
   const themeBounds = await anotherTab.locator('.appearance fieldset').boundingBox();
   assert(themeBounds.x >= 0 && themeBounds.x + themeBounds.width <= 390, 'RTL theme choices fit on screen');
+  await anotherTab.goto(base + '/license');
+  await anotherTab.locator('html[dir=rtl] article[lang=en][dir=ltr] h1').waitFor();
   await anotherTab.goto(base + '/run');
   await anotherTab.locator('#audit-address').fill('');
   await anotherTab.locator('#run-audit').click();
@@ -591,7 +622,7 @@ try {
     assert.equal(await confirmations.count(), 1);
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await wallet.textContent());
   }
-  for (const width of [1440, 320]) {
+  for (const width of [1440, 930, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });
@@ -600,10 +631,15 @@ try {
         const qr = node.querySelector('img');
         const rect = node.getBoundingClientRect();
         return { width: rect.width, x: rect.x, y: rect.y, fits: node.scrollWidth <= node.clientWidth,
+          qrTop: qr.getBoundingClientRect().top, copyTop: node.querySelector('button').getBoundingClientRect().top,
           loaded: qr.naturalWidth > 0 && qr.width === qr.height && qr.width >= 144 };
       }));
       for (const card of bounds) {
         assert(card.loaded && card.fits && Math.abs(card.width - bounds[0].width) < 1);
+        if (width > 760) {
+          assert.equal(card.qrTop, bounds[0].qrTop);
+          assert.equal(card.copyTop, bounds[0].copyTop);
+        }
         assert.equal(width === 320 ? card.x : card.y, width === 320 ? bounds[0].x : bounds[0].y);
       }
     }

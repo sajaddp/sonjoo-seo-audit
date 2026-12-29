@@ -47,7 +47,7 @@ JPEG is a 1200 × 630 capture of the homepage hero and its saved finding.
 - Add public pages to the sidebar in `site.config.mjs`. The sidebar is
   also the inventory for the sitemap, Markdown downloads, `llms.txt` and
   `docs_map.md`. Keep stable slugs and use descriptive heading links.
-- Edit the development, rule validation, crawl benchmark, audit methodology and scoring guides
+- Edit the development, rule validation, crawl and page inventory benchmarks, audit methodology and scoring guides
   in [the repository docs directory](../). The content preparation step
   imports these sources and updates their links for Pages.
 - Edit capability pages in `src/content/docs/features/`. The rule reference

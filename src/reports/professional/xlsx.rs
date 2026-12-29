@@ -129,10 +129,10 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
             "Configured maximum",
         )?;
     }
-    let bounded = super::super::conservative_bounds(header).is_some();
+    let bounded = super::super::minimum_score(header).is_some();
     table.metric(
         if bounded {
-            "Conservative lower bound"
+            "Minimum audit score"
         } else {
             "Overall score"
         },

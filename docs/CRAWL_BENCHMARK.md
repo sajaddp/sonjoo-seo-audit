@@ -64,6 +64,9 @@ Keep the JSON and diagnostics for failed, blocked, or inconclusive runs
 as well. The manual **Crawl Benchmark Lab** workflow uses the same profile
 selection and uploads the output even when execution fails.
 
+For dashboard performance after a crawl, see the [search, filter and sort
+benchmark on 50,000 saved URLs](INVENTORY_BENCHMARK.md).
+
 ## Audit verification
 
 The [verification driver](../tests/fixtures/crawl_benchmark/verify_audit.py)
@@ -81,19 +84,20 @@ cargo build --locked --release --bin sonjoo
 work=$(mktemp -d)
 python3 -m venv "$work/venv"
 python="$work/venv/bin/python"
-"$python" -m pip install ijson==3.4.0.post0
+"$python" -m pip install ijson==3.6.0
 verify=tests/fixtures/crawl_benchmark/verify_audit.py
 binary=target/release/sonjoo
-"$python" "$verify" --binary "$binary" --pages 1000 --work "$work/audit-1000"
-"$python" "$verify" --binary "$binary" --pages 10000 --work "$work/audit-10000"
-"$python" "$verify" --binary "$binary" --pages 10001 --work "$work/audit-10001"
+for pages in 1 100 1000; do
+  "$python" "$verify" --binary "$binary" --pages "$pages" --work "$work/audit-$pages"
+done
 SONJOO_CHROMIUM=/usr/bin/chromium "$python" "$verify" --binary "$binary" --pages 5 \
   --mode render --work "$work/render-5"
 SONJOO_CHROMIUM=/usr/bin/chromium "$python" "$verify" --binary "$binary" --pages 5 \
   --mode render --worker-budget-bytes 536870912 --work "$work/render-reduced-budget"
 ```
 
-Use explicit HTTP-only configuration for the static runs. The rendered case
+The one-page HTTP audit checks that the entry title passes. Larger fixtures
+also check the missing title on `/category/00001`. The rendered case
 checks JavaScript captures, persistence and report equality. Each
 `receipt.json` records the command, elapsed and CPU times, RSS, logical
 workspace disk usage, throughput and verification outcome. Unnamed temporary
@@ -129,23 +133,8 @@ million candidates include the exact comparison
 count in the finding. The verification receipt summarizes these counts once
 per crawl rather than summing the same count across all pages. The 50,000-page
 HTTP audit requires a measured result on every page and more than five million
-completed comparisons for verification. The original 1.8.0 run did not meet
-this additional requirement.
-
-On Linux, commit `46e0432937811b32080eac4875ae1136db1bf5d1` ran the
-50,000-page HTTP audit above with Automatic memory, no rendering, a 20,480 MiB
-workspace guard and a 3,600 s timeout. The saved SQLite results contained
-50,000 measured pages, zero unmeasured pages and `complete: true` throughout.
-The rule evaluated **63,346,320** distinct candidate pairs across the crawl,
-above the previous five-million limit.
-
-| CLI wall time | Peak process RSS | Peak workspace | HTTP requests |
-| ---: | ---: | ---: | ---: |
-| 1,414.55 s | 90.0 MiB | 17,066.7 MiB | 200,013 |
-
-This is a coverage check on a shared runner with concurrent build and test
-work. The timing includes saving and exporting the audit, excludes independent
-verification and should not be used to infer a speedup over the 1.8.0 run.
+completed comparisons for verification. The [Linux benchmark results](METHODOLOGY.md#http-benchmark-on-linux)
+include the measured count for the current run.
 
 ### Forced-stop recovery check
 

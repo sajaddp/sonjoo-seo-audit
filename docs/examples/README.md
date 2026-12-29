@@ -1,6 +1,6 @@
 # Sonjoo sample crawl report
 
-These four exports come from one saved audit. Sonjoo 1.8.0 checked four URLs on a local test site using Core and Links. Three pages contributed to the provisional score. Rule applicability was uncertain on the fourth, so the report has no final score. The loopback-link findings identify the fixture address. Timestamps and timings record the sample run.
+These four exports come from one saved audit. Sonjoo 1.9.0 checked four local URLs using only Core and Links. Three pages contributed to the measured subset. With only two categories selected, Sonjoo shows **Insufficient evidence** for the overall score. The loopback-link findings identify the fixture address. Timestamps and timings record the sample run.
 
 | Export | Use it to |
 | --- | --- |
@@ -40,7 +40,7 @@ sonjoo audit http://127.0.0.1:18765/crawl --crawl --max-pages 4 --max-duration 3
 
 Compare the four-page coverage and the `links-broken-internal` evidence. The live JSON and the saved report come from the same run. Use the saved report for all four downloads.
 
-## Reproduce the dashboard screenshot
+## Inspect the broken link in Audit Studio
 
 1. Run `sonjoo serve` in the same shell and open **Reports**.
 2. Open the saved crawl and select **Architecture → Link distance**. Follow the arrows from `/crawl` through `/broken` to `/gone`.

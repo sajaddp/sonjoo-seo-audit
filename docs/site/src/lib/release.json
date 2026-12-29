@@ -1,19 +1,19 @@
 {
   "assets": [
     "SHA256SUMS",
-    "sonjoo-v1.7.2-aarch64-apple-darwin.dmg",
-    "sonjoo-v1.7.2-aarch64-apple-darwin.tar.gz",
-    "sonjoo-v1.7.2-aarch64-pc-windows-msvc.msi",
-    "sonjoo-v1.7.2-aarch64-unknown-linux-gnu.deb",
-    "sonjoo-v1.7.2-aarch64-unknown-linux-gnu.tar.gz",
-    "sonjoo-v1.7.2-x86_64-apple-darwin.dmg",
-    "sonjoo-v1.7.2-x86_64-apple-darwin.tar.gz",
-    "sonjoo-v1.7.2-x86_64-pc-windows-msvc.msi",
-    "sonjoo-v1.7.2-x86_64-unknown-linux-gnu.deb",
-    "sonjoo-v1.7.2-x86_64-unknown-linux-gnu.tar.gz",
-    "sonjoo-v1.7.2.mcpb",
-    "sonjoo-v1.7.2.mcpb.sha256"
+    "sonjoo-v1.8.0-aarch64-apple-darwin.dmg",
+    "sonjoo-v1.8.0-aarch64-apple-darwin.tar.gz",
+    "sonjoo-v1.8.0-aarch64-pc-windows-msvc.msi",
+    "sonjoo-v1.8.0-aarch64-unknown-linux-gnu.deb",
+    "sonjoo-v1.8.0-aarch64-unknown-linux-gnu.tar.gz",
+    "sonjoo-v1.8.0-x86_64-apple-darwin.dmg",
+    "sonjoo-v1.8.0-x86_64-apple-darwin.tar.gz",
+    "sonjoo-v1.8.0-x86_64-pc-windows-msvc.msi",
+    "sonjoo-v1.8.0-x86_64-unknown-linux-gnu.deb",
+    "sonjoo-v1.8.0-x86_64-unknown-linux-gnu.tar.gz",
+    "sonjoo-v1.8.0.mcpb",
+    "sonjoo-v1.8.0.mcpb.sha256"
   ],
-  "publishedAt": "2026-12-26T07:10:36Z",
-  "tag": "v1.7.2"
+  "publishedAt": "2026-12-27T19:55:55Z",
+  "tag": "v1.8.0"
 }

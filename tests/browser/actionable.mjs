@@ -172,6 +172,36 @@ try {
   await page.evaluate(() => localStorage.removeItem('sonjoo.summary.layout'));
   await page.setViewportSize({ width: 1360, height: 980 });
   const queue = baseline.result.reportSummary.repairQueue;
+  await page.getByRole('link', { name: 'Ask Sonjoo', exact: true }).press('Enter');
+  const prompt = report.locator('#ask-sonjoo');
+  await report.locator('#ask-sonjoo:focus').waitFor();
+  const answer = report.locator('.ask-response');
+  const sent = [];
+  const onRequest = request => {
+    if (request.method() !== 'GET' || request.url().includes('private-test-prompt')) sent.push(request.url());
+  };
+  page.on('request', onRequest);
+  await report.getByRole('button', { name: 'What should I fix first?' }).press('Enter');
+  await answer.locator('a').first().waitFor();
+  assert.equal(await answer.locator('a').first().getAttribute('href'), '#fix-' + queue[0].ruleId);
+  if (queue.length > 3) {
+    await answer.locator('a[href="#fix-queue"]').getByText('First 3 of ' + queue.length).waitFor();
+  }
+  await prompt.fill('private-test-prompt');
+  await prompt.press('Enter');
+  await answer.getByText('No matching results.', { exact: false }).waitFor();
+  await prompt.fill(linkRule);
+  await prompt.press('Enter');
+  const evidenceLink = answer.locator('a[href="#finding-' + linkRule + '"]');
+  await evidenceLink.waitFor();
+  page.off('request', onRequest);
+  assert.deepEqual(sent, [], 'Local report queries must stay in the dashboard');
+  await evidenceLink.press('Enter');
+  await main.locator('h3#finding-' + linkRule).waitFor();
+  await page.goBack();
+  await report.locator('#ask-sonjoo:focus').waitFor();
+  await answer.getByRole('button', { name: 'Clear' }).press('Enter');
+  assert.equal(await answer.locator('a').count(), 0);
   const diagnostic = queue.find(({ ruleId }) => ruleId === diagnosticRule);
   const brokenLink = queue.find(({ ruleId }) => ruleId === linkRule);
   assert.equal(diagnostic.scoringRole, 'diagnostic');
@@ -400,6 +430,8 @@ try {
   assert.deepEqual(await fixQueue.locator('.report-issue-row').evaluateAll(rows => rows.map(row => row.hash)),
     ordered.map(item => '#fix-' + item.ruleId));
   assert.equal(ordered.length, 2, 'The same server policy is one repair');
+  assert.equal((await page.locator('.report-nav a[href="#fix-queue"]').textContent()).trim(), 'Issues');
+  assert.equal(await report.getByRole('link', { name: 'Prioritized fixes', exact: true }).innerText(), 'Prioritized fixes (2)');
   const headers = ['security-x-content-type-options', 'security-x-frame-options'];
   assert.deepEqual(ordered[1].affectedRuleIds, headers);
   await search.fill('X-Frame-Options');

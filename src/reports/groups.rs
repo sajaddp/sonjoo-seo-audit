@@ -171,7 +171,7 @@ impl Groups {
             let rule = crate::engine::parse_preserved_row::<Value>(raw)?;
             update.execute((
                 finding_priority(&rule, scoring_impacts(result)),
-                !is_current_focus_observation(result, category),
+                assessed_outcome(&rule) && !is_current_focus_observation(result, category),
                 row.get::<_, i64>(0)?,
             ))?;
         }

@@ -65,7 +65,7 @@ fn row_rank(row: &Value) -> u8 {
 }
 
 fn brief_candidate(row: &Value) -> bool {
-    matches!(s(row, "status"), "fail" | "warn") && row["advisory"] != true
+    matches!(s(row, "status"), "fail" | "warn") && super::assessed_outcome(row)
 }
 
 #[derive(Default)]
@@ -82,7 +82,7 @@ impl Overview {
         }
         let best = &mut self.best_category[category];
         *best = Some(best.map_or(rank, |best| best.min(rank)));
-        if row["advisory"] != true || row["status"] == "not-measured" {
+        if super::assessed_outcome(row) || row["status"] == "not-measured" {
             let id = s(row, "ruleId");
             if let Some(best) = self.best_rule.get_mut(id) {
                 *best = (*best).min(rank);

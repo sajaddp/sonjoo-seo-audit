@@ -1,17 +1,13 @@
 # Sonjoo SEO Audit Report
 
 **URL:** [http://127\.0\.0\.1:18765/crawl](http://127\.0\.0\.1:18765/crawl)
-**Date:** 12/27/2026, 6:16:20 PM
+**Date:** 12/29/2026, 5:38:26 AM
 **Scoring model:** 11
 **Pages Audited:** 4
 
 ## Overall Score
 
-Insufficient evidence for a final score. The lower bound is the lowest score consistent with the evidence. A provisional estimate covers only measured checks. See rule coverage for missing measurements. Pages of unknown applicability: 1.
-
-**Conservative lower bound:** 0.00 / 100
-
-**Provisional audit score:** 85/100 (measured-subset estimate)
+**Audit score:** Insufficient evidence
 
 ## Category Breakdown
 
@@ -37,6 +33,7 @@ Insufficient evidence for a final score. The lower bound is the lowest score con
 - Insufficient evidence\. The available evidence cannot support an overall headline score\.
 - Possible range: 0\.00–100\.00 / 100\.
 - Available measurements cannot establish a useful positive lower bound\.
+- Measured checks only: 85/100 \(provisional\)\.
 - Measured pages: 3
 - Pages with unknown applicability: 1
 - Measured category weight: 30
@@ -86,7 +83,7 @@ Insufficient evidence for a final score. The lower bound is the lowest score con
 
 ## :x: Failures
 
-Found 6 failing checks, most important first:
+Found 5 failing checks, most important first:
 
 ### links\-localhost
 
@@ -118,17 +115,6 @@ Found 6 failing checks, most important first:
 - **Status:** :x: Failed
 - **Message:** No &lt;meta name="description"&gt; tag found in the document
 - **Scoring role:** Scored
-- **Page:** http://127\.0\.0\.1:18765/broken
-- **Details:**
-  - found: `false`
-  - pageUrl: `http://127\.0\.0\.1:18765/broken`
-
-### core\-favicon\-present
-
-- **Category:** Core
-- **Status:** :x: Failed
-- **Message:** No favicon link tag found in the document
-- **Scoring role:** Outside scoring scope
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - found: `false`

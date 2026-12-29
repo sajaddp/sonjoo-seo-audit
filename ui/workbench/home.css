@@ -1,8 +1,12 @@
-/* A scoped activity ledger. The most recent audit owns the actions beside it. */
+.route-content.studio-overview {
+  max-width: calc(50rem + 2 * var(--gutter));
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
 .overview-counts, .lib-summary {
   display: flex;
   flex-wrap: wrap;
-  margin: 0 0 18px;
+  margin: 28px 0 18px;
   padding-block: 10px;
   gap: 8px 26px;
   font-variant-numeric: tabular-nums;
@@ -14,38 +18,17 @@
 .overview-counts a, .overview-sites a, .overview-reports a { text-decoration: none; }
 .overview-counts a { color: inherit; }
 .overview-counts a:hover, .overview-sites a:hover, .overview-reports a:hover { color: var(--accent); text-decoration: underline; }
-.overview-investigation, .project-analysis { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); background: var(--surface); border: 1px solid var(--line); border-radius: var(--board-corners); }
-.health-panel, .overview-suggestions { min-width: 0; padding: 18px 20px; }
-.overview-suggestions { border-inline-start: 1px solid var(--line); }
 .health-current, .health-identity, .overview-subhead, :is(.overview-sites, .overview-reports) header {
   display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 15px;
 }
-.health-identity { flex-wrap: nowrap; gap: 10px; }
-.health-identity .site-mark { width: 36px; height: 36px; font-size: 1rem; }
-.health-identity h2 { font-size: 1.1875rem; }
-.health-identity a { text-decoration: none; color: var(--ink); }
+.health-current { margin-block-end: 16px; }
+.health-current .button { border-radius: 999px; font-size: .83rem; }
+.health-identity { justify-content: start; gap: 6px 12px; color: var(--muted); font-size: .875rem; }
+.health-identity h2 { font-size: inherit; font-weight: 550; }
+.health-identity a { text-decoration: none; color: inherit; }
 .health-identity a:hover { text-decoration: underline; }
-.health-meta, .health-links { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
-.health-meta { margin-block-start: 10px; }
 .health-links { margin-block-start: 16px; }
-.health-current .muted, .health-meta, .inline-action { font-size: .8125rem; }
-.audit-outcomes { margin-block-start: 18px; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
-.audit-outcomes h3 { font-size: .875rem; }
-.outcome-track { height: 7px; display: flex; gap: 0; margin-block: 13px 10px; }
-.outcome-track span { background: currentColor; }
-.audit-outcomes .fail { color: var(--danger); }
-.audit-outcomes .warn { color: var(--warning); }
-.audit-outcomes .pass { color: var(--ok); }
-.outcome-legend { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-.outcome-legend dt { font-weight: 600; font-size: .8rem; }
-.outcome-legend dd { font-weight: 700; font-size: 1.1875rem; margin: 0; }
-.overview-priorities { display: grid; align-content: start; gap: 14px; }
-.overview-priorities .stack { gap: 9px; }
-.overview-priorities .stack p { max-width: 64ch; }
-.overview-priorities .row { gap: 14px; }
-.more-fixes { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 6px; }
-.more-fixes h3 { font-size: .8125rem; color: var(--muted); }
-.more-fixes a { justify-content: space-between; }
+.inline-action { font-size: .85rem; }
 .overview-feedback { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .health-plot:not(:empty), .overview-sites, .overview-reports { margin-block-start: 22px; }
 .health-plot .overview-subhead h3 { margin-inline-end: auto; }
@@ -54,20 +37,24 @@
 :is(.overview-sites, .overview-reports) :is(th,td) { vertical-align: middle; }
 :is(.overview-sites, .overview-reports) td:first-child { width: 40%; }
 :is(.overview-sites, .overview-reports) td:first-child a { display: flex; align-items: center; gap: 10px; color: var(--ink); }
-.overview-origin { display: block; font-size: .78125rem; }
+.overview-origin { display: block; font-size: var(--meta-size); }
 .overview-pages, .overview-mobile-action, .overview-unit { display: none; }
 .uncertain { color: var(--warning); }
 .overview-operations { display: flex; flex-wrap: wrap; gap: 6px 20px; }
 .overview-operations section { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; margin-block-end: 16px; }
 .overview-operations h2 { font-size: .875rem; }
 .overview-operational { display: contents; }
-.overview-operations.has-live-run { padding-inline-start: 12px; border-inline-start: 3px solid var(--accent); margin-bottom: 12px; }
+.overview-operations.has-live-run { padding: 8px 14px; border-radius: 14px; background: var(--subtle); margin-block-end: 16px; }
 .overview-operations.has-live-run section { margin: 0; padding-block: 6px; }
 
 .support-intro { max-width: 76ch; color: var(--muted); margin-block-end: 20px; }
 .support-intro p + p { margin-block-start: 6px; }
 .donation-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--surface); border-block: 1px solid var(--line); }
 .wallet { border: none; border-radius: 0; padding: 18px 20px; grid-template-columns: minmax(0, 1fr); }
+@media (width > 760px) {
+  .wallet { grid-row: span 6; grid-template-rows: subgrid; }
+  .wallet div:has(> button) { display: grid; grid-template-rows: 1fr auto; }
+}
 .wallet + .wallet { border-inline-start: 1px solid var(--line); }
 .wallet h2 { margin-block-end: 4px; }
 .wallet img { justify-self: center; margin-block: 6px; }
@@ -80,14 +67,14 @@
 .wallet details p + p { margin-block-start: 8px; }
 .wallet details code { display: block; font-size: .8125rem; }
 @media (max-width: 1060px) {
-  .health-panel, .overview-suggestions, .wallet { padding: 14px; }
+  .wallet { padding: 14px; }
 }
 @media (max-width: 920px) {
   .overview-mobile-action { display: block; }
 }
 @media (max-width: 760px) {
-  .overview-investigation, .project-analysis, .donation-methods { grid-template-columns: minmax(0, 1fr); }
-  .overview-suggestions, .wallet + .wallet { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .donation-methods { grid-template-columns: minmax(0, 1fr); }
+  .wallet + .wallet { border-inline-start: 0; border-top: 1px solid var(--line); }
   .overview-pages { display: block; margin-top: 4px; }
   :is(.overview-sites, .overview-reports) .site-mark { display: none; }
   .overview-sites .overview-unit { display: inline; }
@@ -99,5 +86,3 @@
   .overview-counts svg { display: none; }
   .overview-counts dt, .lib-summary dt { font-size: .8125rem; }
 }
-.overview-investigation:has(.overview-suggestions:empty) { grid-template-columns: minmax(0, 1fr); }
-.overview-suggestions:empty { display: none; }

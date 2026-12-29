@@ -1171,6 +1171,11 @@ mod tests {
             let html = write_html(&report, &Branding::default());
             assert!(html.contains(&format!("Possible range: 60.21–{expected} / 100.")));
         }
+        report.header["scoreReliability"]["lowerBound"] = json!(0);
+        let html = write_html(&report, &Branding::default());
+        assert!(html.contains("Insufficient evidence"));
+        assert!(!html.contains(">0.00 / 100<"));
+        assert!(html.contains("Measured checks only: 70/100"));
     }
 
     #[test]

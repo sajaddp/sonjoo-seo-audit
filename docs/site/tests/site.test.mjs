@@ -225,7 +225,8 @@ test('homepage links directly to the published installers, archives, MCP bundle 
   const { tag, assets, publishedAt } = JSON.parse(readFileSync(new URL('../src/lib/release.json', import.meta.url), 'utf8'));
   const doc = page('');
   const prefix = `${repo}/releases/download/${tag}/`;
-  const files = assets.filter((name) => /\.(dmg|msi|deb|tar\.gz|mcpb)$/.test(name) || name === 'SHA256SUMS');
+  // Older releases still list Intel Mac assets in the GitHub response.
+  const files = assets.filter((name) => !name.includes('x86_64-apple-darwin')).filter((name) => /\.(dmg|msi|deb|tar\.gz|mcpb)$/.test(name) || name === 'SHA256SUMS');
   const links = [...doc.querySelectorAll('.product-intro a[href*="/releases/download/"]')].map((node) => node.getAttribute('href'));
   assert.deepEqual(links.sort(), files.map((name) => prefix + name).sort());
   const markdown = readBuilt(markdownPath(''));
@@ -234,6 +235,7 @@ test('homepage links directly to the published installers, archives, MCP bundle 
   assert.ok(doc.querySelector('.download-panel').textContent.includes('Latest stable release ' + tag));
   assert.equal(doc.querySelector('.download-heading a').getAttribute('href'), notes);
   assert.ok(markdown.includes(notes) && markdown.includes(doc.querySelector('.download-panel time').textContent));
+  assert.doesNotMatch(markdown, /x86_64-apple-darwin/);
   for (const url of links) assert.ok(markdown.includes(url), url);
   assert.equal(structuredData(doc).softwareVersion, tag.slice(1));
 });
@@ -256,11 +258,19 @@ test('the external grade stays tied to the tested release without archived perfo
   assert.ok(evaluation.querySelector('a[href^="https://crawlcheck.io/"][href$="/sonjoo.json"]'));
   const validation = page('guides/methodology')
     .querySelector('.sl-heading-wrapper:has(> #evidence-by-release) ~ table');
-  assert.match(validation.textContent, /1\.8\.0 pre-release.*Project benchmark.*50,000 pages.*resource use and throughput only/s);
+  assert.match(validation.textContent, /1\.9\.0 pre-release.*Project benchmark.*50,000 pages.*resource use and throughput only/s);
   assert.match(validation.textContent, /v1\.5\.0.*Independent CrawlCheck/s);
   assert.ok(validation.querySelector('a[href$="#http-benchmark-on-linux"]'));
   assert.ok(validation.querySelector('a[href$="/docs/crawl-benchmark.csv"]'));
   assert.ok(validation.querySelector('a[href*="/commit/"]'));
+});
+
+test('the crawl benchmark links to the inventory measurements and raw timings', () => {
+  const slug = 'contribute/inventory-benchmark';
+  assert.ok(page('contribute/crawl-benchmark').querySelector(`a[href="${pageUrl(slug).pathname}"]`));
+  const csv = `${repo}/blob/main/docs/inventory-benchmark.csv`;
+  assert.ok(page(slug).querySelector(`a[href="${csv}"]`));
+  assert.ok(readBuilt(markdownPath(slug)).includes(csv));
 });
 
 test('the sitemap and output contain exactly the intended indexable HTML pages', () => {

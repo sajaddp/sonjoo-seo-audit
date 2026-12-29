@@ -6,7 +6,7 @@ try {
   saved = globalThis.localStorage?.getItem('sonjoo-language');
 } catch { /* Use the default language when browser storage is disabled. */ }
 
-export const language = Object.hasOwn(languages, saved) ? saved : catalog.default;
+export const language = saved && Object.hasOwn(languages, saved) ? saved : catalog.default;
 export const translated = language !== catalog.default;
 const root = globalThis.document?.documentElement;
 if (root) {

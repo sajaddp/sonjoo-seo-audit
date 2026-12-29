@@ -7,7 +7,7 @@ Open **Issues** to see the [prioritized repair queue](../../features/dashboard-r
 
 ## Inspect a sample crawl report
 
-These four exports come from one saved audit. Sonjoo 1.8.0 checked four URLs on a local test site using Core and Links. Three pages contributed to the provisional score. Rule applicability was uncertain on the fourth, so the report has no final score. Open the [interactive sample report](../../#what-a-finding-looks-like) and find `links-broken-internal` to see which page links to a missing destination.
+These four exports come from one saved audit. Sonjoo 1.9.0 checked four local URLs using only Core and Links. Three pages contributed to the measured subset. With only two categories selected, Sonjoo shows **Insufficient evidence** for the overall score. Open the [interactive sample report](../../#what-a-finding-looks-like) and find `links-broken-internal` to see which page links to a missing destination.
 
 Use JSON to verify exact response codes. The AI-readable text can truncate the evidence.
 
@@ -51,6 +51,10 @@ Measured outcomes contribute to the score. Diagnostic findings can still warrant
 ## Understand score reliability
 
 A measured score describes technical audit health within the recorded scope. When measurements are incomplete but support a useful minimum, the dashboard shows that minimum rounded down to two decimal places. For example, a lower bound of 69.859 appears as **69.85 / 100**. Expand **Score details** to see the estimated range and open the relevant checks. **Score coverage** shows how much evidence contributed to scoring. If the evidence cannot support a headline score, the dashboard shows **Insufficient evidence**.
+
+A broken link to a missing page still appears in **Issues**. A 404 or 410 on a linked URL alone no longer forces the minimum score to zero. If the missing URL is the audit entry or appears in the sitemap, check the reported access blocker.
+
+Optional observations such as missing share buttons appear in **All checks** as advisories. They carry no points and do not count as warnings.
 
 A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Open **Issues → All checks** to see results beyond the repair queue. Check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
 

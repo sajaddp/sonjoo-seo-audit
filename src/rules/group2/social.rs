@@ -325,17 +325,14 @@ fn share_buttons(ctx: &Context) -> Value {
     } else if n == 1 {
         warn(
             "social-share-buttons",
-            format!(
-                "Only found share button for {}. Consider adding more platforms (Facebook, Twitter/X, LinkedIn)",
-                platforms[0]
-            ),
+            format!("Share button found for {}", platforms[0]),
             json!({"hasShareButtons":true,"platformCount":1,"platforms":platforms,"limitedPlatforms":true}),
         )
     } else {
         warn(
             "social-share-buttons",
-            "No social sharing buttons detected. Add share buttons to encourage social engagement",
-            json!({"hasShareButtons":false,"platformCount":0,"suggestion":"Add share buttons for Facebook, Twitter/X, and LinkedIn"}),
+            "No social sharing buttons detected",
+            json!({"hasShareButtons":false,"platformCount":0}),
         )
     }
 }
@@ -438,17 +435,17 @@ fn profiles(ctx: &Context) -> Value {
         warn(
             "social-profiles",
             format!(
-                "Only {n} social profile{} found ({}). Consider adding more for brand presence",
+                "{n} social profile{} found ({})",
                 if n == 1 { "" } else { "s" },
                 platforms.join(", ")
             ),
-            json!({"hasProfiles":true,"profileCount":n,"profiles":found,"suggestion":"Add links to major platforms like Facebook, Twitter/X, Instagram, or LinkedIn"}),
+            json!({"hasProfiles":true,"profileCount":n,"profiles":found}),
         )
     } else {
         warn(
             "social-profiles",
-            "No social media profile links found. Add links to your social profiles in header/footer",
-            json!({"hasProfiles":false,"profileCount":0,"suggestion":"Add social profile links in header/footer and include sameAs in Organization schema"}),
+            "No social media profile links found",
+            json!({"hasProfiles":false,"profileCount":0}),
         )
     }
 }

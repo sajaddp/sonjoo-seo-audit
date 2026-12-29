@@ -39,6 +39,26 @@ struct Rule {
 
 impl Rules {
     fn record(&mut self, id: &str, row: &Value, projection: Projection) {
+        self.collect(id, row, projection, None);
+    }
+
+    fn collect(
+        &mut self,
+        id: &str,
+        row: &Value,
+        projection: Projection,
+        mut retained: Option<&mut crate::resource::OwnedDocument>,
+    ) -> bool {
+        // The dashboard projection is optional. Fall back to the full archive if
+        // a peer message is abbreviated or its representatives cannot be retained.
+        if retained.is_some() && crate::peers::evidence::message(&row["details"]).is_some() {
+            return false;
+        }
+        let mut reserve = || {
+            retained
+                .as_mut()
+                .is_none_or(|lease| serde_json::to_writer(lease, row).is_ok())
+        };
         let rule = match self.groups.get_mut(id) {
             Some(rule) => rule,
             None => {
@@ -56,6 +76,9 @@ impl Rules {
                 && row["scoringRole"] == "measured"
                 && rule.worst["scoringRole"] != "measured")
         {
+            if !reserve() {
+                return false;
+            }
             rule.worst = match projection {
                 Projection::Dashboard => row.clone(),
                 Projection::Comparison => {
@@ -77,13 +100,16 @@ impl Rules {
         rule.failed += usize::from(measured && status == "fail");
         rule.warned += usize::from(measured && status == "warn");
         if projection == Projection::Comparison {
-            return;
+            return true;
         }
         // Insert after equal severities to preserve the original stable sort.
         let position = rule
             .samples
             .partition_point(|(rank, _)| *rank >= status_rank);
         if position < 5 {
+            if !reserve() {
+                return false;
+            }
             let details = &row["details"];
             let mut sample = json!({
                 "pageUrl":details["pageUrl"],"status":status,"message":row["message"],
@@ -107,6 +133,7 @@ impl Rules {
             }
             rule.samples.insert(position, (status_rank, sample));
         }
+        true
     }
 
     fn finish(mut self, projection: Projection) -> Vec<Value> {
@@ -199,7 +226,37 @@ pub(super) fn aggregate(raw: &mut Value) {
     raw["coverage"]["detail"] = json!("aggregated");
 }
 
-pub(super) fn spooled(report: &engine::SpooledAudit, deferred: &mut Deferred) -> Result<Value> {
+pub(super) struct DashboardIndex {
+    groups: Vec<Rules>,
+    summary: summary::ReportSummary,
+    retained: crate::resource::OwnedDocument,
+}
+
+impl DashboardIndex {
+    pub(super) fn new(report: &engine::SpooledAudit) -> Self {
+        Self {
+            groups: (0..report.header["categoryResults"].as_array().unwrap().len())
+                .map(|_| Rules::default())
+                .collect(),
+            summary: Default::default(),
+            retained: crate::resource::OwnedDocument::new(report.budget.clone()),
+        }
+    }
+
+    pub(super) fn record(&mut self, index: usize, id: &str, row: &Value) -> bool {
+        if !self.groups[index].collect(id, row, Projection::Dashboard, Some(&mut self.retained)) {
+            return false;
+        }
+        self.summary.record_optional_url(index, row, None);
+        true
+    }
+}
+
+pub(super) fn spooled(
+    report: &engine::SpooledAudit,
+    deferred: &mut Deferred,
+    mut indexed: Option<&mut DashboardIndex>,
+) -> Result<Value> {
     let fields = report.header.as_object().expect("spooled audit header");
     let mut raw = Value::Object(
         fields
@@ -261,21 +318,28 @@ pub(super) fn spooled(report: &engine::SpooledAudit, deferred: &mut Deferred) ->
     } else if let Some(value) = raw["extras"].get_mut("linkScores") {
         *value = deferred.capture(|out| Ok(serde_json::to_writer(out, value)?))?;
     }
-    if !raw["reportSummary"].is_object() {
-        raw["reportSummary"] = report.report_summary.clone();
+    if !raw["reportSummary"]["fixQueue"].is_array() {
+        raw["reportSummary"] = if let Some(cache) = &mut indexed {
+            std::mem::take(&mut cache.summary).try_finish(&raw, |index| report.row_count(index))?
+        } else {
+            report.report_summary.clone()
+        };
     }
     let categories = raw["categoryResults"]
         .as_array_mut()
         .expect("spooled audit categories");
     for (index, category) in categories.iter_mut().enumerate() {
-        let mut rules = Rules::default();
-        let mut rows = report.rows(index)?;
-        while let Some(bytes) = rows.compact_row()? {
-            // Recent run details use the same JSON decoding as saved reports.
-            let row: Value = serde_json::from_slice(bytes)?;
-            let id = row["ruleId"].as_str().expect("spooled rule ID");
-            rules.record(id, &row, Projection::Dashboard);
-        }
+        let rules = if let Some(cache) = &mut indexed {
+            std::mem::take(&mut cache.groups[index])
+        } else {
+            let mut rules = Rules::default();
+            let mut rows = report.rows(index)?;
+            while let Some(row) = rows.next_compact()? {
+                let id = row["ruleId"].as_str().expect("spooled rule ID");
+                rules.record(id, &row, Projection::Dashboard);
+            }
+            rules
+        };
         finish_category(category, rules, Projection::Dashboard);
         for row in category["results"].as_array_mut().unwrap() {
             let lists = report
@@ -423,7 +487,7 @@ pub(super) fn read_with_fields<'a>(
         if !raw["ruleCoverage"].is_object() {
             raw["ruleCoverage"] = scan.coverage.finish();
         }
-        if !raw["reportSummary"].is_object() {
+        if !raw["reportSummary"]["fixQueue"].is_array() {
             raw["reportSummary"] = scan.summary.try_finish(&raw, |index| scan.counts[index])?;
         }
     }

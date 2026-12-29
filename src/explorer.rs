@@ -1297,6 +1297,46 @@ fn page_indexability(
     }
 }
 
+// The dashboard and its immutable inventory keys are published in one transaction.
+pub(crate) const INVENTORY_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "/inventory-1");
+
+fn inventory_columns() -> impl Iterator<Item = &'static str> {
+    columns(true).chain(["customExtraction"])
+}
+
+pub(crate) fn inventory_insert(db: &rusqlite::Connection) -> Result<rusqlite::Statement<'_>> {
+    let names = inventory_columns().collect::<Vec<_>>();
+    let placeholders = vec!["?"; names.len() + 6].join(",");
+    Ok(db.prepare(&format!(
+        "INSERT INTO native_inventory(audit_id,{},path,titleState,descriptionState,h1State,foldedUrl)
+         VALUES({placeholders})", names.join(",")
+    ))?)
+}
+
+pub(crate) fn index_inventory_row(
+    insert: &mut rusqlite::Statement<'_>,
+    id: &str,
+    row: &Value,
+) -> Result<()> {
+    use rusqlite::types::Value as Sql;
+    let url = text(row, "url");
+    let keys = inventory_columns().map(|field| {
+        sort_key(row, field)
+            .map(SortKey::sqlite)
+            .unwrap_or(Sql::Null)
+    });
+    let path = url::Url::parse(url).ok().map(|u| u.path().to_owned());
+    let states = ["title", "metaDescription", "h1"]
+        .map(|field| Sql::Text(text_state(row[field].as_str()).into()));
+    let values = std::iter::once(Sql::Text(id.into()))
+        .chain(keys)
+        .chain([Sql::from(path)])
+        .chain(states)
+        .chain([Sql::Text(url.to_lowercase())]);
+    insert.execute(rusqlite::params_from_iter(values))?;
+    Ok(())
+}
+
 pub(crate) struct InventoryQuery<'a> {
     content: Option<history::ContentQuery<'a>>,
     search: Option<String>,
@@ -1364,9 +1404,7 @@ impl<'a> InventoryQuery<'a> {
             _ => bail!("Supply an extraction name and exact value (up to 256 and 512 bytes)."),
         };
         let sort = get("sort");
-        if sort.is_some_and(|field| {
-            field != "customExtraction" && !columns(true).any(|column| column == field)
-        }) {
+        if sort.is_some_and(|field| !inventory_columns().any(|column| column == field)) {
             bail!("Choose a supported inventory sort column.");
         }
         let order = choice(
@@ -1480,6 +1518,179 @@ impl<'a> InventoryQuery<'a> {
                 .iter()
                 .any(|field| text(row, field).to_lowercase().contains(wanted))
             })
+    }
+
+    // Predicates refer only to stored keys. Rules needing the original JSON use matches().
+    fn indexed_filters(&self) -> Option<(String, Vec<rusqlite::types::Value>)> {
+        if self.content.is_some()
+            || self.url_regex.is_some()
+            || self.extraction.is_some()
+            || self.source.is_some()
+            || self.status_class.is_some()
+        {
+            return None;
+        }
+        let mut sql = String::new();
+        let mut args = Vec::new();
+        let mut add = |predicate: &str, value| {
+            sql.push_str(" AND ");
+            sql.push_str(predicate);
+            args.push(value);
+        };
+        // Bind once after the audit ID. Each key was lowercased in Rust, including
+        // Unicode. Keep fields separate and treat SQL wildcard characters literally.
+        if let Some(search) = &self.search {
+            add(
+                "(instr(foldedUrl, ?2) OR instr(title, ?2) OR instr(metaDescription, ?2)
+                  OR instr(h1, ?2) OR instr(canonical, ?2) OR instr(finalUrl, ?2))",
+                rusqlite::types::Value::Text(search.clone()),
+            );
+        }
+        for (predicate, value) in [
+            ("instr(path, ?)", self.path),
+            ("instr(canonical, ?)", self.canonical.as_deref()),
+            ("instr(contentType, ?)", self.content_type.as_deref()),
+            ("canonicalState = ?", self.canonical_state),
+            ("indexability = ?", self.indexability),
+            ("titleState = ?", self.text_states[0].1),
+            ("descriptionState = ?", self.text_states[1].1),
+            ("h1State = ?", self.text_states[2].1),
+        ] {
+            if let Some(value) = value {
+                add(predicate, SortKey::Text(value.to_owned()).sqlite());
+            }
+        }
+        if let Some(state) = self.measurement {
+            let (predicate, value) = if state == "unmeasured" {
+                ("measurement <> ?", "measured")
+            } else {
+                ("measurement = ?", state)
+            };
+            add(predicate, SortKey::Text(value.to_owned()).sqlite());
+        }
+        if let Some(status) = self.status {
+            let code = status.parse::<u16>().ok()?;
+            if !(100..600).contains(&code) || code.to_string() != status {
+                return None;
+            }
+            add("status = ?", SortKey::Number(code.into()).sqlite());
+        }
+        if self.orphans {
+            add("orphanCandidate = ?", SortKey::Bool(true).sqlite());
+        }
+        if let Some(max) = self.max_depth {
+            add("depth <= ?", SortKey::Number(max as f64).sqlite());
+        }
+        if let Some(min) = self.min_inlinks {
+            add("inlinkCount >= ?", SortKey::Number(min as f64).sqlite());
+        }
+        Some((sql, args))
+    }
+
+    /// Order narrow keys first, then read the full evidence for the requested window only.
+    pub(crate) fn window(
+        &self,
+        source: &Source<'_>,
+        offset: usize,
+        limit: usize,
+        retained: &mut crate::resource::OwnedDocument,
+        project: impl Fn(&Value) -> Value,
+    ) -> Result<Option<Value>> {
+        use rusqlite::OptionalExtension;
+        let stats = match &source.rows {
+            SourceRows::Indexed { db, id, counts } => db
+                .query_row(
+                    "SELECT inventory FROM native_dashboard
+                     WHERE audit_id=?1 AND version=?2 AND inventory IS NOT NULL",
+                    rusqlite::params![id, INVENTORY_VERSION],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .map(|stats| (db, id, counts.0, stats)),
+            _ => None,
+        };
+        if let Some((db, id, count, stats)) = stats
+            && let Some((filter, args)) = self.indexed_filters()
+        {
+            use rusqlite::{params_from_iter, types::Value as Sql};
+            let mut result: Value = serde_json::from_str(&stats)?;
+            let mut params = vec![Sql::Text(id.clone())];
+            params.extend(args);
+            let n = db.query_row(
+                "SELECT count(*) FROM native_crawl_rows WHERE audit_id=?1",
+                [id],
+                |r| r.get::<_, usize>(0),
+            )?;
+            anyhow::ensure!(n == count, "Incomplete saved crawl index section rows");
+            // Only a static column name may enter SQL. URL breaks ties in either direction.
+            let field = inventory_columns()
+                .find(|&key| Some(key) == self.sort)
+                .unwrap_or("url");
+            let direction = if self.descending && self.sort.is_some() {
+                "DESC"
+            } else {
+                "ASC"
+            };
+            let mut total = count;
+            let sql = if field == "url" && filter.is_empty() {
+                format!(
+                    "SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url {direction} LIMIT ?2 OFFSET ?3"
+                )
+            } else {
+                let indexed = db.query_row(
+                    "SELECT count(*) FROM native_inventory WHERE audit_id=?1",
+                    [id],
+                    |r| r.get::<_, usize>(0),
+                )?;
+                anyhow::ensure!(indexed == count, "Incomplete inventory keys");
+                if !filter.is_empty() {
+                    let (matches, measured) = db.query_row(
+                        &format!(
+                            "SELECT count(*), count(*) FILTER (WHERE measurement='measured')
+                                  FROM native_inventory WHERE audit_id=?1{filter}"
+                        ),
+                        params_from_iter(&params),
+                        |r| Ok((r.get::<_, usize>(0)?, r.get::<_, usize>(1)?)),
+                    )?;
+                    total = matches;
+                    result["measured"] = json!(measured);
+                }
+                format!(
+                    "SELECT (SELECT data FROM native_crawl_rows WHERE audit_id=?1 AND url=page.url)
+                         FROM (SELECT url,{field} AS k FROM native_inventory WHERE audit_id=?1{filter}
+                               ORDER BY k {direction} NULLS LAST,url LIMIT ? OFFSET ?) AS page
+                         ORDER BY k {direction} NULLS LAST,url"
+                )
+            };
+            let mut query = db.prepare(&sql)?;
+            params.push(Sql::Integer(limit.try_into()?));
+            params.push(Sql::Integer(offset.try_into()?));
+            let mut cursor = query.query(params_from_iter(&params))?;
+            let mut lease = source.budget().acquire("inventory reader", 0)?;
+            let mut selected = Vec::new();
+            while let Some(row) = cursor.next()? {
+                let raw = row.get_ref(0)?.as_str()?;
+                lease.cover_json(raw.as_bytes())?;
+                let item = project(&serde_json::from_str(raw)?);
+                serde_json::to_writer(&mut *retained, &item)?;
+                selected.push(item);
+            }
+            anyhow::ensure!(
+                selected.len() == limit.min(total.saturating_sub(offset)),
+                "Incomplete inventory window"
+            );
+            for key in ["scope", "coverage", "invalidRows"] {
+                result[key] = source.header[key].clone();
+            }
+            result["total"] = json!(total);
+            result["population"] = json!(n);
+            result["rows"] = Value::Array(selected);
+            return Ok(Some(result));
+        }
+        self.listing(offset, limit, retained, project, |visit| {
+            source.visit("rows", visit)?;
+            Ok(Some(source.header.clone()))
+        })
     }
 
     /// Scan a saved or staged inventory in its recorded order. Only an explicit

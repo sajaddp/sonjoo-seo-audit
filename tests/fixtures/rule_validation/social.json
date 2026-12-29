@@ -394,6 +394,7 @@
       "page_types": "Any HTML document",
       "prerequisites": "A document collected for audit",
       "kinds": [
+        "advisory",
         "heuristic"
       ],
       "sources": [
@@ -439,14 +440,11 @@
         }
       },
       "policy": "Two distinct known share destinations, or a known widget, satisfies the optional Sonjoo discoverability heuristic.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
       "review": {
-        "content_digest": "17bde0ba621d0b6f47e59bae88b43a3832d683b3d40e8afe8a50b78c685d55c1",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Verified X Publish’s Web Intent sample and the explicit Sonjoo threshold. One provider with two distinct intents stays below the threshold, two providers satisfy it, a known widget qualifies, and a lookalike substring in another host’s query is insufficient.",
+        "content_digest": "abc7c3ad2fa0116b0ca704198bafae5041c01689071ea3cdb519bbe16458d452",
+        "reviewer": "Independent Codex reviewer (contracts_final)",
+        "date": "2026-12-29",
+        "note": "Checked distinct share targets, duplicate X/Twitter intents, query-only matches and widget detection. The two-target threshold is advisory and the raw pass/warn evidence remains observable.",
         "case_ids": [
           "social-share-buttons.no-share-controls",
           "social-share-buttons.one-platform-two-intents",
@@ -465,6 +463,7 @@
       "page_types": "Any HTML document",
       "prerequisites": "A document collected for audit",
       "kinds": [
+        "advisory",
         "heuristic"
       ],
       "sources": [
@@ -504,14 +503,11 @@
         }
       },
       "policy": "Sonjoo treats three unique recognized networks as adequate social-profile discoverability. This is not a requirement to maintain three accounts.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
       "review": {
-        "content_digest": "fa03efb4555db44cab3f7e166100e4d08c599a42b83694ff624db9edb1279f81",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Reviewed the Schema.org sameAs identity-link contract and Sonjoo’s three-platform threshold. Individual account links and the structured Organization case qualify; Boolean controls suppress platform homepages and repeated links from the distinct count.",
+        "content_digest": "58a65fcc36a13fdb48c7ea2fc20147150523f4358e4c6d4c112867dd3873dd28",
+        "reviewer": "Independent Codex reviewer (contracts_final)",
+        "date": "2026-12-29",
+        "note": "Checked the two/three/four-network boundary, duplicate profiles, platform homepages and Organization sameAs. Distinct recognized platforms drive the advisory result.",
         "case_ids": [
           "social-profiles.distinct-platforms",
           "social-profiles.generic-homepage",
@@ -1493,7 +1489,7 @@
             "LinkedIn"
           ]
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1512,7 +1508,7 @@
           "/details/hasShareButtons": false,
           "/details/platformCount": 0
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1530,7 +1526,7 @@
         "evidence": {
           "/details/platformCount": 1
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1548,7 +1544,7 @@
         "evidence": {
           "/details/platformCount": 2
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1566,7 +1562,7 @@
         "evidence": {
           "/details/platformCount": 3
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1584,7 +1580,7 @@
         "evidence": {
           "/details/hasShareContainer": true
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1602,7 +1598,7 @@
         "evidence": {
           "/details/profileCount": 3
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1621,7 +1617,7 @@
           "/details/hasProfiles": false,
           "/details/profileCount": 0
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1639,7 +1635,7 @@
         "evidence": {
           "/details/profileCount": 2
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1657,7 +1653,7 @@
         "evidence": {
           "/details/profileCount": 3
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -1675,7 +1671,7 @@
         "evidence": {
           "/details/profileCount": 4
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -3570,7 +3566,7 @@
             "Twitter/X"
           ]
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -3589,7 +3585,7 @@
           "/details/hasShareButtons": false,
           "/details/platformCount": 0
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {
@@ -3610,7 +3606,7 @@
           "/details/profiles/1/url": "https://github.com/sonjoo-lab",
           "/details/profiles/2/url": "https://www.linkedin.com/company/sonjoo-lab"
         },
-        "advisory": false
+        "advisory": true
       }
     },
     {

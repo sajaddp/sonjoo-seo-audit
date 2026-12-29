@@ -15,13 +15,13 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from package_release import ROOT, release_version
-from smoke_release import clean_environment, mcp_tools, request, sha256_file, smoke_audit
+from smoke_release import clean_environment, mcp_tools, request, smoke_audit
 
 
 APP = "Sonjoo.app"
 LAUNCHER = Path("Contents/MacOS/Sonjoo")
 CLI = Path("Contents/Helpers/sonjoo")
-ARCH = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
+ARCH = {"aarch64-apple-darwin": "arm64"}
 MINIMUM_MACOS = "11.0"
 SIZES = (16, 32, 128, 256, 512)
 PACKAGING = ROOT / "scripts/packaging/macos"
@@ -164,16 +164,15 @@ def build(target, version, binary, archive, output):
     print(destination)
 
 
-def launch_installed_app(app, version, work, *, check_cli=True):
+def launch_installed_app(app, version, work):
     env, data = clean_environment(work)
     cli = app / CLI
     installed_version = run(cli, "--version", env=env, capture_output=True, timeout=15)
     if installed_version.strip() != f"sonjoo {version}":
         raise ValueError(f"Unexpected installed version: {installed_version.strip()}")
-    if check_cli:
-        if not mcp_tools(cli, version, work, env):
-            raise ValueError("The installed app reported no MCP tools")
-        smoke_audit(cli, work, env, 30)
+    if not mcp_tools(cli, version, work, env):
+        raise ValueError("The installed app reported no MCP tools")
+    smoke_audit(cli, work, env, 30)
     try:
         run(app / LAUNCHER, env=env, timeout=30)
         connection = json.loads((data / "desktop.json").read_text(encoding="utf-8"))
@@ -218,16 +217,6 @@ def verify(target, dmg, version):
             if not background.is_file() or background.read_bytes() != BACKGROUND.read_bytes():
                 raise ValueError("The disk image is missing the current Finder background")
             run("ditto", mount / APP, installed)
-            if arch == "x86_64":
-                # Exercise Finder's Replace operation with an existing stopped app.
-                first = work / "first-launch"
-                first.mkdir()
-                original = sha256_file(installed / CLI)
-                launch_installed_app(installed, version, first, check_cli=False)
-                shutil.rmtree(installed)
-                run("ditto", mount / APP, installed)
-                if sha256_file(installed / CLI) != original:
-                    raise ValueError("Replacing the app changed the CLI")
         finally:
             run("hdiutil", "detach", "-quiet", mount)
         for executable in (CLI, LAUNCHER):

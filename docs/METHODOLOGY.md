@@ -61,7 +61,7 @@ The latest [stable download](https://github.com/sajaddp/sonjoo-seo-audit/release
 
 | Tested build and date | Source and scope | Settings and evidence |
 | --- | --- | --- |
-| 1.8.0 pre-release · December 27, 2026 | Project benchmark of HTTP crawls and audits up to 50,000 pages. It measures resource use and throughput only. | [Linux setup and results](#http-benchmark-on-linux) · [Raw measurements](crawl-benchmark.csv) · [Tested commit](https://github.com/sajaddp/sonjoo-seo-audit/commit/faff15f978fd115941e63c4129a59df7ef8cb862) |
+| 1.9.0 pre-release · December 29, 2026 | Project benchmark of HTTP crawls and audits up to 50,000 pages. It measures resource use and throughput only. | [Linux setup and results](#http-benchmark-on-linux) · [Raw measurements](crawl-benchmark.csv) · [Engine source](https://github.com/sajaddp/sonjoo-seo-audit/commit/ae535bbeed0d577bb25347062a41a0ee5d1b5ec5) |
 | v1.5.0 · December 6, 2026 | Independent CrawlCheck evaluation. 42.5 of 73 points on planted faults, with a clean comparison site. The study credited partial matches and recorded four wrong answers. | Hosted Linux, build `9db68fb1`, headless Chrome and direct access. The graded first run used `sonjoo audit <URL> --crawl --max-pages 200 --no-save --fail-under 0 --format json`. [Method](https://crawlcheck.io/research/best-ai-audit-tool#method) and [grade, raw file names and second command](https://crawlcheck.io/research/best-ai-audit-tool-round-2/evidence/grades/sonjoo.json) |
 
 The independent grade covers only the tested sites and build. A miss in that study needs a new measurement on a newer release before it can be called fixed or still present. Passing project fixtures alone cannot establish that.
@@ -129,9 +129,10 @@ Fixture capacity, local network conditions, and system caches matter. The stock 
 
 ### HTTP benchmark on Linux
 
-On December 27, 2026, we benchmarked a pre-release build of Sonjoo 1.8.0
-([commit faff15f](https://github.com/sajaddp/sonjoo-seo-audit/commit/faff15f978fd115941e63c4129a59df7ef8cb862))
-against a local test site on a shared Linux machine.
+On December 29, 2026, we ran Sonjoo 1.9.0 before release against a local HTTP
+fixture on a shared Linux machine. The binary used the engine from
+[ae535bb](https://github.com/sajaddp/sonjoo-seo-audit/commit/ae535bbeed0d577bb25347062a41a0ee5d1b5ec5)
+with the Cargo package version set to 1.9.0.
 
 **Crawl** fetches pages and writes a resumable journal. **Audit** starts
 from scratch, crawls the site, runs all 402 selected rules, saves to SQLite
@@ -141,12 +142,14 @@ maximum exclude the warm-up.
 
 | CLI task | Pages | Median (s) | Range (s) | Pages/s | Median peak RSS (MiB) | Highest peak RSS (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Crawl | 100 | 0.097 | 0.094–0.098 | 1,033.9 | 26.2 | 26.5 |
-| Crawl | 1,000 | 0.596 | 0.590–0.860 | 1,678.2 | 27.6 | 27.8 |
-| Audit | 100 | 1.638 | 1.633–1.737 | 61.1 | 59.1 | 59.2 |
-| Audit | 1,000 | 17.430 | 16.388–17.956 | 57.4 | 67.7 | 67.8 |
+| Crawl | 1 | 0.049 | 0.049–0.067 | 20.5 | 24.7 | 24.7 |
+| Crawl | 100 | 0.169 | 0.147–0.220 | 592.4 | 25.4 | 25.9 |
+| Crawl | 1,000 | 0.990 | 0.960–1.066 | 1,009.8 | 26.9 | 27.0 |
+| Audit | 1 | 0.213 | 0.189–0.215 | 4.7 | 49.6 | 49.6 |
+| Audit | 100 | 2.649 | 2.048–2.671 | 37.8 | 60.0 | 60.1 |
+| Audit | 1,000 | 27.242 | 22.397–27.934 | 36.7 | 67.9 | 68.0 |
 
-#### Larger sites
+#### 50,000 pages
 
 We ran each case once, without a separate warm-up. These individual times
 show the cost of processing a larger site. They do not measure run-to-run
@@ -155,26 +158,27 @@ every 200 ms. Allow extra space for temporary files and verification.
 
 | CLI task | Pages | Elapsed (s) | Pages/s | Peak RSS (MiB) | Peak disk (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Crawl | 10,000 | 7.029 | 1,422.7 | 31.3 | 71.7 |
-| Audit | 10,000 | 181.301 | 55.2 | 82.1 | 3,387.7 |
-| Crawl | 50,000 | 35.593 | 1,404.8 | 32.3 | 350.6 |
-| Audit | 50,000 | 901.923 | 55.4 | 91.9 | 17,031.5 |
+| Crawl | 50,000 | 40.202 | 1,243.7 | 29.2 | 350.6 |
+| Audit | 50,000 | 1,433.338 | 34.9 | 88.7 | 17,099.1 |
 
-[Inspect the raw measurements (CSV)](crawl-benchmark.csv) for all 20 runs, including
-warm-ups. The verifier checked the exact URL set and SQLite integrity
-after each timed command. Every audit found the seeded missing title on
-`/category/00001`. The direct and saved reports matched within each run.
-The 10,000-page audit recorded 60,000 unmeasured results across 4,020,000
-rule-page rows. At 50,000 pages, 350,000 of 20,100,000 were unmeasured.
-The extra unmeasured check per page was `content-duplicate-near`. This
-fixture exceeded the 5,000,000 candidate-pair limit, so Sonjoo could not
-assess near duplicates on any of the 50,000 pages. All URLs were processed.
+[Raw measurements (CSV)](crawl-benchmark.csv) include all 26 runs with warm-ups.
+The verifier checked the exact URL set and SQLite integrity. For every audit,
+it compared all findings and report events in the direct and saved exports.
+The entry page had a title. Each larger fixture also contained a missing title
+on `/category/00001`, which Sonjoo detected.
+
+The largest audit recorded 20,100,000 rule-page results. Of these, 250,000
+had the scoring role `unmeasured` (`unmeasuredRows` in the CSV).
+The separate `notMeasuredRows` column counts raw `not-measured` statuses,
+which can also occur on advisory or inapplicable checks.
+Near-duplicate analysis measured all 50,000 pages and completed 63,346,320
+candidate comparisons.
 
 #### Test conditions
 
 - Debian 13, Linux 6.18.64 x86-64, AMD EPYC 9V74, a CPU quota equivalent to four cores and a 16 GiB memory limit. Sonjoo used Automatic memory management.
-- Rust 1.100.1, Cargo release profile with the locked dependencies, Python 3.12.14 and ijson 3.6.0. Both builds used the same source commit.
-- CLI SHA-256 for 100 and 1,000 pages was `38a1fefea79187c3c723b29a598425fdada6a4e2c8a753318975450fe457ad48`. For 10,000 and 50,000 pages it was `88ff732a26ab51bbdc6b8c45e2c357ac30c156958e754e52a994fc172c8c6002`.
+- Rust 1.100.1, Cargo release profile with the locked dependencies, Python 3.12.14 and ijson 3.6.0.
+- All runs used the same release binary. SHA-256 was `2d6724302b558699276f9d74d7dbf02f8c38897d32e3f05dd2a253df22268f2c`.
 - The `healthy` loopback fixture used seed 719777. Concurrency was 20 overall and five per host, with zero configured delays and robots enforcement on. Chromium rendering, sitemap discovery and external link checks were off.
 - Each command used a fresh workspace and Sonjoo home. OS caches were left intact. Elapsed time includes CLI startup and exit. It excludes fixture startup and verification. Peak RSS uses the larger of the sampled process-group RSS (200 ms interval) and the child high-water mark from `wait4`. The fixture and verifier are outside that measurement.
 
@@ -184,38 +188,31 @@ Use these measurements for reference when repeating this workload.
 
 #### Repeat the HTTP benchmark
 
-Run from the repository root in Bash with Python assertions enabled.
-To reproduce the recorded build, set `source_dir` to a separate checkout
-of `faff15f`. The commands use the verification driver from this checkout.
-Choose a temporary volume with space for the databases and both exports.
+Run from the 1.9.0 repository root in Bash with Python assertions enabled.
+Allow space for the databases, temporary files and both exports. Run each
+case in a fresh directory. You can keep the verified receipts and remove
+the corresponding databases and exports before the next case.
 
 ```bash
 set -eu
 unset SONJOO_PROCESS_MEMORY_BYTES
-source_dir=${source_dir:-$PWD}
-(
-  cd "$source_dir"
-  cargo test --release --locked --test crawl_benchmark --no-run
-  SONJOO_BENCH_FIXTURE_SMOKE=1 cargo test --release --locked --test crawl_benchmark smoke -- --exact
-)
+cargo build --locked --release --bin sonjoo
 work=$(mktemp -d)
 python3 -m venv "$work/venv"
 python="$work/venv/bin/python"
 "$python" -m pip install ijson==3.6.0
 measure_sonjoo() {
   "$python" -B tests/fixtures/crawl_benchmark/verify_audit.py \
-    --binary "$source_dir/target/release/sonjoo" --mode "$1" --pages "$2" \
+    --binary "$PWD/target/release/sonjoo" --mode "$1" --pages "$2" \
     --work "$work/$1-$2-$3" "${@:4}"
 }
 for mode in collection audit; do
-  for pages in 100 1000; do
+  for pages in 1 100 1000; do
     for run in warmup 1 2 3; do
       measure_sonjoo "$mode" "$pages" "$run"
     done
   done
 done
-measure_sonjoo collection 10000 1
-measure_sonjoo audit 10000 1
 measure_sonjoo collection 50000 1
 measure_sonjoo audit 50000 1 --disk-mib 20480 --timeout-seconds 3600
 ```

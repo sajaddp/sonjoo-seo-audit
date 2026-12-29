@@ -11,7 +11,7 @@ Run `sonjoo --version` to check your build. Building from `main` may include fea
 
 The executable includes the CLI, local dashboard, and [stdio MCP server](../../ai/mcp/). Install Git, [stable Rust with Cargo](https://rustup.rs/), and the platform C toolchain.
 
-- **macOS.** Run `xcode-select --install` if the Xcode command-line tools are missing.
+- **macOS on Apple silicon.** Run `xcode-select --install` if the Xcode command-line tools are missing.
 - **Ubuntu or Debian.** Install the `build-essential` package for the C compiler and linker.
 - **Windows.** Install the [Rust MSVC prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html), including the Visual C++ build tools and Windows SDK, and run the commands in PowerShell.
 
@@ -38,9 +38,9 @@ If your shell cannot find `sonjoo`, add Cargo's binary directory to `PATH`. The 
 
 Download the installer or portable CLI for your platform from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases). Release packages run without Rust or Cargo. Check the SHA-256 of your download against `SHA256SUMS` from the same release before installing or running it.
 
-Choose the file for your processor. The filename contains `aarch64` for ARM64 (including Apple silicon) or `x86_64` for Intel Macs and x64 PCs. On Linux, check with `uname -m`. Only use packages listed for your version.
+Choose the file for your processor. The filename contains `aarch64` for ARM64 (including Apple silicon) or `x86_64` for x64 PCs. On Linux, check with `uname -m`. Only use packages listed for your version.
 
-- <span id="macos"></span>**macOS on Apple silicon or Intel.** Check **About This Mac** for your chip or processor. Open the DMG and drag **Sonjoo** into **Applications**. Open **Applications** in Finder and double-click **Sonjoo** there. Use `/Applications/Sonjoo.app/Contents/Helpers/sonjoo --version` to check the CLI inside the installed app. See [what to do if macOS blocks the first launch](#if-macos-blocks-the-first-launch).
+- <span id="macos"></span>**macOS on Apple silicon.** Check **About This Mac** for an Apple M-series chip. Open the DMG and drag **Sonjoo** into **Applications**. Open **Applications** in Finder and double-click **Sonjoo** there. Use `/Applications/Sonjoo.app/Contents/Helpers/sonjoo --version` to check the CLI inside the installed app. See [what to do if macOS blocks the first launch](#if-macos-blocks-the-first-launch).
 - <span id="windows"></span>**Windows x64 or Windows 11 ARM64.** Check **Settings → System → About → System type**. Open the unsigned MSI, finish the setup, and choose **Sonjoo** from the Start menu. The MSI also installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`.
 - <span id="linux"></span>**Linux x64 or ARM64.** On Ubuntu 22.04, 24.04, or 26.04, or on Debian 12, open the DEB with your package installer. You can also run `sudo apt install ./sonjoo-vX.Y.Z-x86_64-unknown-linux-gnu.deb` with the downloaded filename. Open **Sonjoo** from the application menu.
 

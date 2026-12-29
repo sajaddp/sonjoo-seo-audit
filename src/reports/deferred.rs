@@ -22,6 +22,7 @@ impl Deferred {
                 | "recommendation"
                 | "suggestion"
                 | "brokenCount"
+                | "declaredLinks"
                 | "brokenLinks"
                 | "brokenImages"
                 | "errorUrls"

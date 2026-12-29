@@ -1,10 +1,34 @@
 # Sonjoo development
 
-Sonjoo embeds the dashboard shell, native browser modules, and styles from
-`ui/workbench/`. Restart `cargo run --locked -- serve` after editing an embedded
-file. The shared dashboard palette is in `ui/workbench/base.css`. The offline
-HTML export embeds `assets/report/theme.css` so downloaded reports can open
+Sonjoo embeds Audit Studio in the local Rust server. Svelte components live
+in `ui/studio/src/`. The feature modules, shared CSS and shell template live
+in `ui/workbench/`. Vite compiles the modules, Svelte components and Tailwind
+utilities into a single set of assets. Node is only needed to rebuild them.
+
+After editing the dashboard, use Node 24 and run the following from the repository root.
+
+```sh
+npm ci --prefix ui/studio
+npm run check --prefix ui/studio
+npm run build --prefix ui/studio
+cargo run --locked -- serve
+```
+
+Commit `ui/studio/dist/` with the source. CI checks the generated files.
+Keep language names, reading direction and interface translations in
+`ui/workbench/locales.json`. The server embeds this catalog separately.
+See the [workflow coverage matrix](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/ui/studio/README.md).
+
+The offline HTML export embeds `assets/report/theme.css` so downloaded reports can open
 without the application running.
+
+## Optional design review
+
+Impeccable is a developer tool. The dashboard, CLI and Sonjoo agent plugin work without it.
+To opt in, review the [upstream installer](https://github.com/pbakaus/impeccable) and use
+`npx impeccable@4.13.21 install --project --providers=claude,codex --no-hooks`.
+This installs local skills and agent definitions for the selected clients in this checkout.
+Git ignores those files. Review any installer prompts before accepting changes.
 
 ## Rule and report boundaries
 
