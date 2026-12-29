@@ -93,6 +93,8 @@ For private terminology use `POST` on the same crawl route with `view=editorial`
 
 ### Compare saved evidence by URL
 
+Use `GET /api/audits/:id/crawl-metrics` for up to ten same-site saved audits ending at the chosen report, oldest first. Targeted validations are excluded. Only adjacent `observed` measurements support a delta. Missing data, changed settings and limited coverage leave gaps.
+
 The saved audit comparison includes `ruleChanges` for page-level rules. Each row has distinct affected counts (`previous`, `current`), measured counts, a change label, signed `delta` and relative `percent`. Missing measurements remain null. Zero baselines have no percentage. Scope changes or incomplete measurements suppress both deltas. Site-wide checks stay in the rule summary.
 
 Use `GET /api/audits/:id/compare?against=:baseline&view=findings` with optional `change` set to `new`, `persistent`, `resolved`, `unverified` or `unconfirmed`. The last two groups distinguish previous issues without a comparable recheck from current issues without a comparable baseline. Reports without individual indexed observations return `available: false`.

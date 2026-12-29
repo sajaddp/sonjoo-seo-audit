@@ -5,6 +5,70 @@ use rusqlite::params;
 use serde_json::{Value, json};
 
 impl Store {
+    // Native rows retain the crawl summary even when the evidence is compressed.
+    // Read just the counters, anchored at the selected report (never newer runs).
+    pub(crate) fn crawl_metrics(&self, id: &str) -> Result<Value> {
+        let db = self.connection()?;
+        let mut stmt = db.prepare(
+            "SELECT a.audit_id,a.started_at,a.start_url,a.engine_version,a.run_json,
+                json_extract(n.result,'$.coverage.measured','$.coverage.attempted',
+                    '$.extras.crawlIndex.coverage.statusClass','$.extras.crawlIndex.coverage.indexability',
+                    '$.completionState','$.scoreReliability.crawlScopeLimited','$.crawledPages','$.extras.crawlIndex.scope')
+             FROM audits anchor JOIN audits a ON a.domain=anchor.domain
+             LEFT JOIN native_audits n ON n.audit_id=a.audit_id
+             WHERE anchor.audit_id=?1 AND anchor.source IS NOT 'validation'
+                AND a.status='completed' AND a.source IS NOT 'validation'
+                AND (a.started_utc,a.id)<=(anchor.started_utc,anchor.id)
+             ORDER BY a.started_utc DESC,a.id DESC LIMIT 10")?;
+        let mut rows = stmt.query([id])?;
+        let mut results = Vec::new();
+        let mut reference = None;
+        while let Some(row) = rows.next()? {
+            let url: String = row.get(2)?;
+            let version: Option<String> = row.get(3)?;
+            let parse = |i| -> Result<Value> {
+                Ok(row
+                    .get::<_, Option<String>>(i)?
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()?
+                    .unwrap_or(Value::Null))
+            };
+            let run = parse(4)?;
+            let values = parse(5)?;
+            let (start, engine, settings, scope) = reference.get_or_insert_with(|| {
+                (url.clone(), version.clone(), run.clone(), values[7].clone())
+            });
+            let state = if values.is_null()
+                || !run["crawl"].is_boolean()
+                || !settings["crawl"].is_boolean()
+            {
+                "missing"
+            } else if url != *start
+                || version != *engine
+                || version.is_none()
+                || values[7] != *scope
+                || run["evidenceScope"] != settings["evidenceScope"]
+                || super::compare_run_profiles(settings, &run)
+                    .iter()
+                    .any(|d| d["material"] == true || super::scope_setting(d))
+            {
+                "incompatible"
+            } else if values[4] == "completed-with-gaps" || values[5] == true {
+                "limited"
+            } else {
+                "observed"
+            };
+            let single = run["crawl"] == false;
+            let checked = if single { &values[6] } else { &values[0] };
+            let attempted = if single { &values[6] } else { &values[1] };
+            results.push(json!({"auditId":row.get::<_,String>(0)?,"date":super::iso(row.get_ref(1)?.as_str()?),
+                "state":state,"checked":checked,"attempted":attempted,"statusClass":values[2],"indexability":values[3]}));
+        }
+        results.reverse();
+        Ok(Value::Array(results))
+    }
+
     pub(crate) fn compare_findings(
         &self,
         current: &str,
@@ -267,7 +331,8 @@ fn rule_changes_reconcile_with_saved_url_evidence() -> Result<()> {
             }
         }
         let report = json!({"url":"https://example.test/","timestamp":"2026-11-24T00:00:00.000Z",
-          "run":{"scoringVersion":11,"crawl":true,"maxPages":if id=="limited"{7}else{10}},"coverage":{"pages":urls,"measured":n},
+          "run":{"scoringVersion":11,"crawl":true,"maxPages":if id=="limited"{7}else{10},
+          "evidenceScope":(id=="offline").then_some("Offline snapshot")},"coverage":{"pages":urls,"measured":n},
           "crawledPages":n,"categoryResults":[{"categoryId":"core","results":rows}]});
         store.save_record(id, &report, "cli", None, None)
     };
@@ -305,9 +370,70 @@ fn rule_changes_reconcile_with_saved_url_evidence() -> Result<()> {
         store.compare_dashboard("limited", Some("before"))?["ruleChanges"][0]["change"],
         "incompatible"
     );
+    save("offline", &[3], 7)?;
+    assert_eq!(
+        store.compare_dashboard("offline", Some("before"))?["ruleChanges"][0]["change"],
+        "incompatible"
+    );
     save("smaller", &[3], 6)?;
     let changed = store.compare_dashboard("smaller", Some("before"))?;
     assert_eq!(changed["ruleChanges"][0]["change"], "incompatible");
     assert!(changed["ruleChanges"][0]["delta"].is_null());
+    Ok(())
+}
+
+#[test]
+fn crawl_metrics_are_anchored_bounded_and_exclude_validation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path().join("metrics.db"))?;
+    for i in 1..=15 {
+        let mut report = json!({"url":if i==12 {"https://other.test/"}else{"https://example.test/"},
+            "timestamp":format!("2026-11-{i:02}T00:00:00.000Z"), "crawledPages":3,
+            "categoryResults":[], "coverage":{"measured":3,"attempted":3},
+            "run":{"crawl":true,"maxPages":if i==9 {20} else {10}},
+            "extras":{"crawlIndex":{"coverage":{"statusClass":{"2xx":3},"indexability":{"indexable":3}}}}});
+        if i == 5 {
+            report["coverage"]["measured"] = Value::Null;
+        }
+        if i == 6 {
+            report["run"]["evidenceScope"] = json!("Offline snapshot");
+        }
+        if i == 7 {
+            report["extras"]["crawlIndex"]["scope"] = json!({"mode":"list"});
+        }
+        if i == 10 {
+            report.as_object_mut().unwrap().remove("run");
+        }
+        if i == 8 {
+            report["completionState"] = json!("completed-with-gaps");
+        }
+        if i == 14 {
+            report["extras"]["crawlIndex"]["coverage"]["statusClass"] = json!({"2xx":2,"5xx":1});
+        }
+        store.save_record(
+            &format!("run-{i}"),
+            &report,
+            if i == 13 { "validation" } else { "cli" },
+            None,
+            None,
+        )?;
+        if i == 1 {
+            assert_eq!(store.crawl_metrics("run-1")?.as_array().unwrap().len(), 1);
+        }
+    }
+    let history = store.crawl_metrics("run-14")?;
+    let rows = history.as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    assert_eq!(rows[9]["auditId"], "run-14");
+    assert_eq!(rows[9]["statusClass"]["5xx"], 1);
+    assert_eq!(rows[8]["auditId"], "run-11");
+    assert_eq!(rows[7]["state"], "missing");
+    assert_eq!(rows[6]["state"], "incompatible");
+    assert_eq!(rows[5]["state"], "limited");
+    assert_eq!(rows[4]["state"], "incompatible");
+    assert_eq!(rows[3]["state"], "incompatible");
+    assert!(rows[2]["checked"].is_null());
+    assert_eq!(rows[1]["state"], "observed");
+    assert_eq!(store.crawl_metrics("run-13")?, json!([]));
     Ok(())
 }

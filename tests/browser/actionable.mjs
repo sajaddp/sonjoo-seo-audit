@@ -527,6 +527,20 @@ try {
   await brief.waitFor();
   assert.match(await brief.textContent(), /Site-wide evidence · One affected target/);
   assert.doesNotMatch(await brief.textContent(), /Affected URLs and evidence|referring page/);
+  // A representative sample is not a measured URL population.
+  await page.goto('about:blank');
+  await page.route(base + '/api' + baseline.path, async route => {
+    const payload = await (await route.fetch()).json();
+    const row = payload.result.categoryResults.flatMap(category => category.results).find(row => row.ruleId === linkRule);
+    delete row.pageReach;
+    row.measuredPages = row.affectedPages = 1;
+    return route.fulfill({ json: payload });
+  }, { times: 1 });
+  await page.goto(base + baseline.path + '#finding-' + linkRule);
+  const facts = main.locator('#report-findings .report-small-facts');
+  for (const label of ['Referring pages','Pages measured','Share of measured pages']) {
+    await facts.locator('div').filter({ hasText:label }).getByText('Unavailable',{ exact:true }).waitFor();
+  }
   assert.deepEqual(errors, [], 'No uncaught errors across the repair workflow');
   console.log('Repair queue: profile priorities, diagnostic scope, shared evidence, developer brief, validation, mobile and axe');
 } finally {

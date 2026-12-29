@@ -3,7 +3,7 @@ import { statusLabels, findingHash, fixHash, needsReview, defaultClass, severity
 import { SvelteMap } from 'svelte/reactivity';
 import { language, t } from './locale.js';
 import { citations } from './planning.js';
-import { api, affectedReach, classificationLabels, counted, destinationCounts, statusClasses, indexabilityNames, sharedTarget, conservativeScoreBounds, getInfo, issueAction, issueAdvice, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld } from './core.js';
+import { api, affectedReach, classificationLabels, counted, inventoryBreakdown, destinationCounts, statusClasses, indexabilityNames, sharedTarget, conservativeScoreBounds, getInfo, issueAction, issueAdvice, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld } from './core.js';
 
 const reasons = {
   'needs-browser': t('Browser rendering required'),
@@ -111,16 +111,6 @@ function recordedOutcomeCount(result, role, status) {
   const categories = (result.categoryResults ?? []).filter((category) => category.outcomes);
   if (!categories.length) return null;
   return categories.reduce((total, category) => total + (category.outcomes[role]?.[status] ?? 0), 0);
-}
-
-function inventoryBreakdown(coverage, key, labels) {
-  const values = coverage?.[key];
-  if (!values || Object.entries(values).some(([id, count]) =>
-    !Object.hasOwn(labels, id) || !Number.isSafeInteger(count) || count < 0)) return null;
-  const buckets = Object.entries(labels).filter(([id]) => values[id] > 0);
-  if (!buckets.length) return null;
-  const total = buckets.reduce((sum, [id]) => sum + values[id], 0);
-  return { key, values, buckets, total };
 }
 
 // The chart and All checks use the same rule outcomes. Page-level occurrences
@@ -391,9 +381,9 @@ function describe(context, entry, fix, fixQueue) {
     [t('URLs checked'), reach.checkedUrls ?? t('Unknown')],
   ] : [
     [sharedTarget(reach) || destinations ? t('Referring pages') : fixQueue ? t('Observed affected URLs') : t('Affected pages'),
-      fixQueue ? reach.affectedUrls : row.pageReach?.affected ?? row.affectedPages ?? reach.affectedUrls],
+      fixQueue ? reach.affectedUrls : row.pageReach?.affected ?? t('Unavailable')],
     [destinations?.sampled ? t('Broken destinations in sample') : t('Broken destinations'), destinations?.observed],
-    [t('Pages measured'), row.pageReach?.measured ?? row.measuredPages],
+    [t('Pages measured'), row.pageReach?.measured ?? t('Unavailable')],
   ];
   const metadata = (evidenceOnly ? [[t('Pages with observations'), row.measuredPages]] : scoreMetadata)
     .filter(([, value]) => value != null && value !== '');

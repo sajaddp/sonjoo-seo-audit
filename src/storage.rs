@@ -1900,6 +1900,19 @@ fn add_dashboard_comparison(comparison: &mut Value, current: &Value, previous: &
     add_dashboard_comparison_with_scope(comparison, current, previous, pages_differ, &settings);
 }
 
+fn scope_setting(change: &Value) -> bool {
+    matches!(
+        change["option"].as_str(),
+        Some(
+            "crawl mode"
+                | "page limit"
+                | "crawl depth limit"
+                | "crawl URL filters"
+                | "crawl time limit"
+        )
+    )
+}
+
 fn add_dashboard_comparison_with_scope(
     comparison: &mut Value,
     current: &Value,
@@ -1914,18 +1927,7 @@ fn add_dashboard_comparison_with_scope(
         .all(|run| run["crawl"].is_boolean());
     let crawl_differs = comparison["current"]["startUrl"] != comparison["previous"]["startUrl"]
         || comparison["current"]["pagesAudited"] != comparison["previous"]["pagesAudited"]
-        || settings.iter().any(|change| {
-            matches!(
-                change["option"].as_str(),
-                Some(
-                    "crawl mode"
-                        | "page limit"
-                        | "crawl depth limit"
-                        | "crawl URL filters"
-                        | "crawl time limit"
-                )
-            )
-        })
+        || settings.iter().any(scope_setting)
         || pages_differ;
     let compatible = settings_recorded
         && !crawl_differs
@@ -2009,6 +2011,7 @@ fn add_dashboard_comparison_with_scope(
     }
     // A provisional score does not invalidate independent page measurements.
     compatible
+        && current_run["evidenceScope"] == previous_run["evidenceScope"]
         && [&current["result"], &previous["result"]]
             .iter()
             .all(|report| report["scoreReliability"]["crawlScopeLimited"] != true)

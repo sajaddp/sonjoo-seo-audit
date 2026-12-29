@@ -1,9 +1,10 @@
 <script>
-  import { tick, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { t } from '../../../workbench/locale.js';
-  import { counted } from '../../../workbench/core.js';
+  import { api, counted } from '../../../workbench/core.js';
   import Icon from '../Icon.svelte';
+  import MetricHistory from './MetricHistory.svelte';
   import Coverage from './Coverage.svelte';
   import Severity from './Severity.svelte';
   import SummaryEvidence from './SummaryEvidence.svelte';
@@ -14,6 +15,20 @@
 
   let props = $props();
   const { context, setup, settings, scope, widgets, answer, pages, attempted, result, bounds, lowerScore, count, status, offer, broken } = untrack(() => props);
+  let history = $state.raw([]), historyError = $state(false);
+  const controller = new AbortController();
+  async function loadHistory() {
+    historyError = false;
+    try {
+      history = await api(context.base+'/crawl-metrics', {signal:controller.signal});
+    } catch {
+      if (!controller.signal.aborted) historyError = true;
+    }
+  }
+  onMount(() => {
+    if (!context.retained && !result.extras?.fixValidation && context.audit?.source !== 'validation') loadHistory();
+    return () => controller.abort();
+  });
   const { mobile, browser } = result.coverage ?? {};
   const gap = result.coverage?.failed ?? result.coverage?.notFetched;
   const key = 'sonjoo.summary.layout';
@@ -96,6 +111,9 @@
   </ol>
   <div class="row"><button class="button" onclick={reset}>{t('Reset layout')}</button><p class="muted" role="status">{feedback}</p></div>
 </details>
+{#if historyError}
+  <p role="status">{t('History unavailable')} <button class="inline-action" onclick={loadHistory}>{t('Retry')}</button></p>
+{/if}
 <div class="summary-layout" bind:this={layout}>
   {#each order as id (id)}
     {const data = $derived(widgets[id][1])}
@@ -103,6 +121,7 @@
       {#if id === 'score'}
         <section class="report-snapshot" data-widget={id}>
           <Overview {...data}/>
+          <MetricHistory {history} metric="checked"/>
           {#if data.insufficient || (lowerScore != null && bounds.lower !== bounds.upper)}
             <details class="report-disclosure">
               <summary>{t('Score details')}</summary>
@@ -148,6 +167,7 @@
         <section class="report-summary-block" data-widget={id}>
           <h3>{widgets[id][0]}</h3>
           <p class="muted">{counted(data.total,'inventory URL')}{id==='http'?' · '+t('Initial response'):''}</p>
+          <MetricHistory {history} metric={id}/>
           {#each data.buckets as [key,label]}
             <a class="inventory-bucket" href={'#crawl-explorer?'+new URLSearchParams({[data.key]:key})}>
               <span>{label}</span><span class="bucket-track" aria-hidden="true"><span class="bucket-line" data-value={key} style:width={100*data.values[key]/data.total+'%'}></span></span>

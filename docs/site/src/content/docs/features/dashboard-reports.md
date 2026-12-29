@@ -67,6 +67,8 @@ Saved audits retain the original score and evidence. Numeric deltas require comp
 
 ## Distinguish crawl results from rule results
 
+Open a metric in **Summary** to see up to ten saved audits through this report. Each point represents a crawl. Missing measurements, changed settings and limited coverage interrupt the line. Targeted rechecks stay separate. **HTTP errors** counts initial 4xx and 5xx page responses. The measured inventory can also include redirect destinations, so its URL count may exceed the number of pages checked. **Indexable URLs** uses the URL inventory. Open a date or a filtered count in a new tab to keep your current investigation.
+
 **Summary** counts distinct rules by outcome. Select **Failed rules** or **Rules with warnings** to open the corresponding results in **Issues → All checks**. One rule can produce results on many pages. **Recorded outcomes** counts these individual results. A single prioritized repair can cover several rules.
 
 For a crawl, select a bar in **HTTP status** or **Indexability** to open **Pages** with that filter applied. HTTP groups use the first response recorded during the page crawl, including redirects. **No page crawl status** means the crawl recorded no response for that page. A separate link check may still have recorded a response such as HTTP 404. Choose **Review broken links** to see the referring pages and destinations when available.

@@ -454,6 +454,21 @@ try {
   assert.equal(new URL(await main.locator('#crawl-urls-csv').getAttribute('href'), base).searchParams.get('statusClass'), '4xx');
 
   const newer = await audit({ website: fixture('/inventory'), crawl: true, recordText: true, limit: 3 });
+  const errorHistory = main.locator('[data-widget=http] .metric-history');
+  await errorHistory.locator('summary').press('Enter');
+  assert.equal(await errorHistory.locator('svg').count(),0, 'Different crawl limits cannot form a trend');
+  const earlier = errorHistory.locator('li').filter({ has:page.locator(`a[href="${crawl}"]`) });
+  await earlier.getByText('Not comparable', {exact:false}).waitFor();
+  const link = earlier.locator('a[href$="statusClass=4xx"]');
+  assert.equal(await link.getAttribute('href'),crawl+'#crawl-explorer?statusClass=4xx');
+  assert.equal(await link.getAttribute('target'),'_blank');
+  const original = page.url();
+  const [evidenceTab] = await Promise.all([page.waitForEvent('popup'),link.press('Enter')]);
+  await evidenceTab.locator('#crawl-active-filters').getByText('4xx Client error').waitFor();
+  await evidenceTab.close();
+  assert.equal(page.url(),original);
+  assert(await errorHistory.evaluate(node => node.open));
+  await errorHistory.locator('summary').press('Enter');
   const compare = main.getByRole('combobox', { name: 'Baseline audit' });
   let archivePages = 0;
   const archive = async (route) => {

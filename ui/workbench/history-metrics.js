@@ -1,5 +1,5 @@
 import { t } from './locale.js';
-import { provisionalScore, scoreHeadlineWithheld } from './core.js';
+import { inventoryBreakdown, statusClasses, indexabilityNames, provisionalScore, scoreHeadlineWithheld } from './core.js';
 
 export function recorded({ result, audit = {}, id }) {
   const run = { ...audit.run, ...result.run };
@@ -102,4 +102,27 @@ export function historyDifference(a, b, key) {
   if (a.unavailable || b.unavailable) return t('Report unavailable');
   if (!a.start || a.start !== b.start) return 'Different or unknown starting URL';
   return difference(a, b, key);
+}
+
+// Buckets absent from a recorded distribution are zero. An absent distribution
+// is a gap and must not connect the observations on either side.
+export function metricSeries(history, metric) {
+  let previous = null;
+  return history.map(row => {
+    let value = row.checked, total = row.attempted;
+    if (metric !== 'checked') {
+      const http = metric === 'http';
+      const distribution = http ? inventoryBreakdown(row, 'statusClass', statusClasses)
+        : inventoryBreakdown(row, 'indexability', indexabilityNames);
+      const buckets = distribution?.values;
+      total = distribution ? distribution.total - (http ? buckets.none ?? 0 : 0) : null;
+      value = !total ? null : http ? (buckets['4xx'] ?? 0) + (buckets['5xx'] ?? 0) : buckets.indexable ?? 0;
+    }
+    const valid = Number.isSafeInteger(value) && value >= 0;
+    if (!Number.isSafeInteger(total) || total <= 0 || total < value) total = null;
+    const observed = valid && total != null && row.state === 'observed' && Number.isFinite(Date.parse(row.date));
+    const delta = observed && previous != null ? value - previous : null;
+    previous = observed ? value : null;
+    return { ...row, value: valid ? value : null, total, observed, delta };
+  });
 }

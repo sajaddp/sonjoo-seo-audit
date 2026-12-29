@@ -541,6 +541,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/search-console","purpose":"Read Search Console results for the saved audit"},
      {"method":"POST","path":"/api/audits/:id/search-console","purpose":"Connect read-only Google Search Console and save optional URL evidence"},
      {"method":"POST","path":"/api/audits/:id/evidence","purpose":"Join local CSV or URL list evidence to a saved crawl"},
+     {"method":"GET","path":"/api/audits/:id/crawl-metrics","purpose":"Read up to ten same-site crawl summaries ending at this saved audit"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
@@ -4139,6 +4140,23 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     Some("Audit ids look like 2026-09-03-a1b2c3. GET /api/audits lists them."),
                     None,
                 );
+            }
+            if seg.len() == 4 && seg[3] == "crawl-metrics" && method == "GET" {
+                let (store, audit) = (app.store.clone(), id.to_owned());
+                return match tokio::task::spawn_blocking(move || store.crawl_metrics(&audit)).await
+                {
+                    Ok(Ok(value)) => good(value),
+                    Ok(Err(err)) => fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        err.to_string(),
+                    ),
+                    Err(err) => fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        err.to_string(),
+                    ),
+                };
             }
             if seg.len() == 4 && seg[3] == "captures" && matches!(method.as_str(), "GET" | "DELETE")
             {

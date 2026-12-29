@@ -218,8 +218,9 @@
       return true;
     }
     const { offset, total, limit } = grid.current();
-    const drill = /^crawl-explorer\?(statusClass|indexability)=([a-z0-9-]+)$/.exec(hash);
-    const chart = drill && Object.hasOwn(drill[1] === 'statusClass' ? statusClasses : indexabilityNames, drill[2]);
+    const drill = /^crawl-explorer\?(statusClass|indexability|measurement)=([a-z0-9-]+)$/.exec(hash);
+    const chart = drill && (drill[1] === 'measurement' ? drill[2] === 'measured'
+      : Object.hasOwn(drill[1] === 'statusClass' ? statusClasses : indexabilityNames, drill[2]));
     const saved = history.state;
     if (total == null) sharedLayout = saved?.sharedLayout;
     const query = new URLSearchParams(chart ? { [drill[1]]: drill[2] } : saved?.selection ?? applied);
