@@ -175,6 +175,13 @@ try {
   await page.goto(base + full.path);
   await main.getByRole('heading', { name: 'Audit report', level: 1 }).waitFor();
   assert.deepEqual(googleRequests, []);
+  await page.goto(base + full.path + '#fix-queue');
+  await main.getByRole('searchbox', { name: 'Search prioritized issues' }).fill('robots.txt');
+  await main.locator('.report-issue-row[href="#fix-crawl-robots-blocked"]').click();
+  await main.getByRole('heading', { name: 'Blocked by robots.txt', exact: true }).waitFor();
+  await main.getByRole('link', { name: 'View blocked URLs' }).click();
+  await main.locator(`a[data-crawl-url="${blockedUrl}"]`).waitFor();
+  assert.equal(await main.locator(`a[data-crawl-url="${staticUrl}"]`).count(), 0);
   const tab = page.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Search Console', exact: true });
   await tab.click();
   const metrics = main.getByRole('region', { name: 'Search performance by page' });

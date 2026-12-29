@@ -2448,6 +2448,63 @@ fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_reques
     assert_eq!(server.requests.lock().unwrap().len(), before);
 }
 #[test]
+fn robots_exclusions_are_one_unscored_issue_with_distinct_urls() {
+    use sonjoo::reports;
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: Sonjoo\nDisallow: /private/\n"),
+        "/" => Response::html(
+            "<title>Root</title><a href='/private/a'>A</a><a href='/private/a'>Again</a><a href='/private/b'>B</a>",
+        ),
+        _ => Response::new(404, ""),
+    });
+    let result = phase_two_audit(&site, serde_json::json!({}), "core-title-present");
+    assert_eq!(site.count("/private/a") + site.count("/private/b"), 0);
+    assert_eq!(result["coverage"]["measured"], 1);
+    let json: serde_json::Value =
+        serde_json::from_str(&reports::render(&result, "json").unwrap()).unwrap();
+    let queue = json["reportSummary"]["repairQueue"].as_array().unwrap();
+    assert_eq!(queue.len(), 1, "{queue:?}");
+    let issue = &queue[0];
+    assert_eq!(issue["ruleId"], "crawl-robots-blocked");
+    assert_eq!(issue["evidencePageUrl"], site.url("/private/a"));
+    assert_eq!(issue["affectedUrls"], 2);
+    assert_eq!(issue["status"], "warn");
+    assert_eq!(issue["reviewState"], "needs-verification");
+    assert_eq!(issue["scoringRole"], "diagnostic");
+    assert!(issue["estimatedPoints"].is_null());
+    assert_eq!(json["reportSummary"]["fixQueue"], serde_json::json!([]));
+    for format in ["markdown", "console", "html"] {
+        let output = reports::render(&result, format).unwrap();
+        assert!(
+            output.replace(r"\.", ".").contains("Blocked by robots.txt"),
+            "{format}"
+        );
+    }
+}
+
+#[test]
+fn simulated_robots_exclusions_do_not_report_a_live_issue() {
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        "/" => Response::html("<title>Root</title><a href='/private'>Private</a>"),
+        _ => Response::new(404, ""),
+    });
+    let result = phase_two_audit(
+        &site,
+        serde_json::json!({"robots_simulation":{"origin":site.base,"authorized":true,"text":"User-agent: *\nDisallow: /private"}}),
+        "core-title-present",
+    );
+    assert_eq!(site.count("/private"), 0);
+    assert_eq!(
+        result["extras"]["crawl"]["diagnostics"]["samples"]["robots"]["observed"],
+        "disallowed"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&sonjoo::reports::render(&result, "json").unwrap()).unwrap();
+    assert_eq!(json["reportSummary"]["repairQueue"], serde_json::json!([]));
+}
+
+#[test]
 fn fractional_timeout_keeps_robots_protection_and_capacity_rounding() {
     use sonjoo::{
         config,

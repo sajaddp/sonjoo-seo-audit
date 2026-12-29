@@ -1048,8 +1048,28 @@ impl ReportSummary {
             && (!repairs.is_empty()
                 || super::scoring_version(result).is_some_and(|version| version >= 11))
         {
-            summary["repairQueue"] =
-                json!(repairs.into_iter().map(|(_, row)| row).collect::<Vec<_>>());
+            let mut actions: Vec<_> = repairs.into_iter().map(|(_, row)| row).collect();
+            // Excluded URLs have no page checks. Count distinct inventory rows, not link occurrences.
+            let crawl = &result["extras"]["crawl"];
+            let sample = &crawl["diagnostics"]["samples"]["robots"];
+            let blocked =
+                result["extras"]["crawlIndex"]["coverage"]["indexability"]["robots-blocked"]
+                    .as_u64()
+                    .unwrap_or_default();
+            if blocked > 0
+                && sample["observed"] == "disallowed"
+                && crawl["robotsSimulation"].is_null()
+            {
+                actions.push(json!({
+                    "ruleId":"crawl-robots-blocked","categoryId":"crawl","categoryName":category_name("crawl"),
+                    "ruleName":"Blocked by robots.txt","status":"warn","classification":"warning",
+                    "scoringRole":"diagnostic","reviewState":"needs-verification","targetScope":"inventory",
+                    "affectedUrls":blocked,"estimatedPoints":null,"evidencePageUrl":sample["url"],
+                    "evidence":"Blocking crawling does not guarantee that a URL stays out of search results.",
+                    "recommendation":"Check whether these URLs should be crawled. If so, update robots.txt and run the crawl again."
+                }));
+            }
+            summary["repairQueue"] = Value::Array(actions);
         }
         if !evidence.is_empty() {
             summary["focusEvidence"] = json!(evidence);
@@ -1286,7 +1306,7 @@ pub(super) fn sections_from(
             }
             line.push_str(&format!(
                 " · {}. {}",
-                s(row, "evidence"),
+                s(row, "evidence").trim_end_matches('.'),
                 s(row, "recommendation")
             ));
         }
@@ -1585,7 +1605,14 @@ pub(super) fn brief_head(row: &Value) -> String {
         } else {
             format!("Suggested fix: {}", s(row, "recommendation"))
         },
-        "Affected URLs and evidence".into(),
+        if row["targetScope"] == "inventory" {
+            format!(
+                "Sample URL (may be shortened): {}",
+                s(row, "evidencePageUrl")
+            )
+        } else {
+            "Affected URLs and evidence".into()
+        },
     ]
     .join("\n")
 }

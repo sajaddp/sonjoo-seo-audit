@@ -75,7 +75,9 @@
           <div>
             <a href={fixHash(fix.ruleId)}>{t(repairName(fix))}</a> · {t(impact(fix))} · {band(effort(fix,estimates))}
             <p>{t(fix.status === 'fail' ? 'Failed' : fix.status === 'warn' ? 'Warning' : 'Needs verification')} · {affectedReach(fix)}{fix.sharedCause?' · '+fix.sharedCause.kind:''}</p>
-            {#each fix.affectedRuleIds ?? [fix.ruleId] as id}<a href={findingHash(id)}>{id} </a>{/each}
+            {#if fix.targetScope !== 'inventory'}
+              {#each fix.affectedRuleIds ?? [fix.ruleId] as id}<a href={findingHash(id)}>{id} </a>{/each}
+            {/if}
           </div>
           <label>{t('Estimated effort')}
             <select data-estimate={fix.ruleId} aria-label={t('Estimated effort')+' · '+t(repairName(fix))}
