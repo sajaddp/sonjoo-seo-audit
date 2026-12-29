@@ -9,6 +9,16 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "First batch": {"fa": "دستهٔ اول", "ar": "المجموعة الأولى", "zh-CN": "第一批", "ru": "Первая партия", "tr": "İlk grup"},
+    "Next batch": {"fa": "دستهٔ بعدی", "ar": "المجموعة التالية", "zh-CN": "下一批", "ru": "Следующая партия", "tr": "Sonraki grup"},
+    "Range": {"fa": "بازه", "ar": "النطاق", "zh-CN": "范围", "ru": "Диапазон", "tr": "Aralık"},
+    "Synthetic interaction": {"fa": "تعامل شبیه‌سازی‌شده", "ar": "تفاعل اصطناعي", "zh-CN": "模拟互动", "ru": "Симуляция взаимодействия", "tr": "Yapay etkileşim"},
+    "Query variant": {"fa": "نسخه با پارامتر دیگر", "ar": "نسخة بمعلمات أخرى", "zh-CN": "查询参数变体", "ru": "Вариант с параметрами", "tr": "Sorgu çeşidi"},
+    "{count} of {total} measured": {"fa": "{count} از {total} اندازه‌گیری شده", "ar": "قيس {count} من {total}", "zh-CN": "已测量 {count}/{total}", "ru": "Измерено {count} из {total}", "tr": "{total} URL’den {count} tanesi ölçüldü"},
+    "No comparable page measurements for this selection.": {"fa": "اندازه‌گیری قابل مقایسه‌ای برای صفحات انتخابی وجود ندارد.", "ar": "لا توجد قياسات صفحات قابلة للمقارنة لهذا التحديد.", "zh-CN": "所选页面没有可比较的测量数据。", "ru": "Нет сопоставимых замеров для выбранных страниц.", "tr": "Bu seçimde karşılaştırılabilir sayfa ölçümü yok."},
+    "Shares use all {count} filtered URLs.": {"fa": "درصدها بر اساس هر {count} نشانی فیلترشده‌اند.", "ar": "النسب من كل العناوين بعد التصفية وعددها {count}.", "zh-CN": "占比基于筛选后的全部 {count} 个网址。", "ru": "Доли от всех URL по фильтру ({count}).", "tr": "Oranlar filtrelenmiş {count} URL’nin tamamına göredir."},
+    "All filtered URLs. Uses recorded data and recent results in this tab only. No new tests.": {"fa": "همهٔ نشانی‌های فیلترشده. فقط داده‌های ذخیره‌شده و نتایج اخیر این زبانه، بدون آزمون جدید.", "ar": "كل العناوين بعد التصفية. البيانات المسجلة والنتائج الأخيرة في علامة التبويب فقط، دون اختبارات جديدة.", "zh-CN": "全部筛选后网址。仅使用已记录数据和本标签页最近的结果，不启动新测试。", "ru": "Все URL по фильтру. Только сохранённые данные и недавние результаты вкладки, без новых тестов.", "tr": "Filtrelenmiş tüm URL’ler. Yalnızca kayıtlı veriler ve bu sekmenin son sonuçları kullanılır. Yeni test yapılmaz."},
+    "Performance overview": {"fa": "نمای کلی عملکرد", "ar": "نظرة عامة على الأداء", "zh-CN": "性能概览", "ru": "Обзор производительности", "tr": "Performans özeti"},
     "Review indexing": {"fa": "بررسی نمایه‌سازی", "ar": "مراجعة الفهرسة", "zh-CN": "检查索引状态", "ru": "Проверить индексацию", "tr": "Dizine eklemeyi incele"},
     "Pages here": {"fa": "صفحات این پوشه", "ar": "صفحات هذا المجلد", "zh-CN": "当前目录的页面", "ru": "Страницы в этой папке", "tr": "Bu klasördeki sayfalar"},
     "Mixed branches contain several color bands.": {"fa": "شاخه‌های ترکیبی چند بازهٔ رنگی دارند.", "ar": "تحتوي الفروع المختلطة على عدة فئات لونية.", "zh-CN": "混合分支包含多个颜色分组。", "ru": "В смешанных ветвях есть несколько цветовых групп.", "tr": "Karışık dallarda birden fazla renk grubu bulunur."},

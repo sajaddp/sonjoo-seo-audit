@@ -1,0 +1,134 @@
+<script>
+  import { tick } from 'svelte';
+  import { t } from '../../../workbench/locale.js';
+  import { scanSummary } from '../../../workbench/distributions.js';
+  import { download } from '../../../workbench/tools.js';
+  import DataTable from '../start/DataTable.svelte';
+  import InventoryLink from './InventoryLink.svelte';
+
+  let { endpoint, selection, measures, label } = $props();
+  let result = $state.raw(null), group = $state.raw(null), message = $state('');
+  let page = $state(0), title = $state(), drill;
+  const pageSize = 50;
+
+  $effect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const series = measures.map(m => ({ ...m, counts: new Map(), measured: 0 }));
+    const summary = {
+      total: 0,
+      add(row) {
+        this.total++;
+        for (const m of series) {
+          const { band } = m.read(row);
+          if (m.order.includes(band)) m.measured++;
+          m.counts.set(band, (m.counts.get(band) ?? 0) + 1);
+        }
+      },
+    };
+    result = group = null;
+    message = t('Loading selected pages…');
+    scanSummary(endpoint, selection(), summary, signal, (count, total) => {
+      message = t('Processed {count} of {total} URLs…', { count, total });
+    }).then(({ scan }) => {
+      if (signal.aborted) return;
+      result = { scan, total: summary.total, series };
+      message = summary.total ? '' : t('No matching pages');
+    }).catch(error => { if (!signal.aborted) message = error.message; });
+    return () => { controller.abort(); drill?.abort(); };
+  });
+
+  async function open(m, band, cursor = 0, start = 0) {
+    drill?.abort();
+    drill = new AbortController();
+    const { signal } = drill;
+    const count = m.counts.get(band);
+    message = t('Loading matching URLs…');
+    group = null;
+    try {
+      const rows = [];
+      const size = Math.min(2000, count - start);
+      for await (const row of result.scan(cursor, signal)) {
+        signal.throwIfAborted();
+        cursor++;
+        const sample = m.read(row);
+        if (sample.band === band) rows.push({ url: row.url, ...sample });
+        if (rows.length === size) break;
+      }
+      if (rows.length !== size) throw new Error(t('Inventory changed. Reopen distributions.'));
+      group = { m, band, rows, cursor, count, start };
+      message = '';
+      page = 0;
+      await tick();
+      title?.focus();
+    } catch (error) { if (!signal.aborted) message = error.message; }
+  }
+
+  function save() {
+    const { m, rows, start, count, band } = group;
+    download('selected-urls.json', JSON.stringify({ source: label, filters: [...selection()], metric: m.label,
+      band, total: result.total, count, start, rows }), 'application/json');
+  }
+</script>
+
+<p role="status">{message}</p>
+{#if result?.total}
+  <strong>{label} · {t('Shares use all {count} filtered URLs.', { count: result.total })}</strong>
+  {#if !result.series.some(m => m.measured)}
+    <p>{t('No comparable page measurements for this selection.')}</p>
+  {/if}
+  <div class="band-charts">
+    {#each result.series as m}
+      <section>
+        <h4>{t(m.label)}</h4>
+        <p>{t('{count} of {total} measured', { count: m.measured, total: result.total })}</p>
+        {#if m.good != null}
+          <small>{t('Good')} ≤ {m.good} · {t('Needs improvement')} ≤ {m.poor} · {t('Poor')} &gt; {m.poor}</small>
+        {/if}
+        <DataTable label={t(m.label)} headers={['Range', 'URLs', 'Share']}>
+          {#each [...m.counts].sort(([a],[b]) => (m.order.indexOf(a) + 1 || 100) - (m.order.indexOf(b) + 1 || 100)) as [band, n]}
+            <tr>
+              <td><button type="button" class="inline-action" onclick={() => open(m, band)}>{t(band)}</button></td>
+              <td>{n}</td>
+              <td>{(100 * n / result.total).toFixed(1)}%<progress aria-hidden="true" max={result.total} value={n}></progress></td>
+            </tr>
+          {/each}
+        </DataTable>
+      </section>
+    {/each}
+  </div>
+{/if}
+{#if group}
+  <h4 bind:this={title} tabindex="-1">{t(group.m.label)} · {t(group.band)} · {group.count} {t('URLs')}</h4>
+  <div class="row">
+    <button type="button" onclick={save}>{t('Export JSON')} · {group.start + 1}–{group.start + group.rows.length}</button>
+    {#if group.start + group.rows.length < group.count}
+      <button type="button" onclick={() => open(group.m, group.band, group.cursor, group.start + group.rows.length)}>{t('Next batch')}</button>
+    {/if}
+    {#if group.start}<button type="button" onclick={() => open(group.m, group.band)}>{t('First batch')}</button>{/if}
+  </div>
+  <DataTable label={t('Matching URLs')} headers={['URL', group.m.label, 'Evidence']}>
+    {#each group.rows.slice(page, page + pageSize) as item}
+      <tr>
+        <td><InventoryLink url={item.url}/></td>
+        <td>{item.value ?? '—'}</td>
+        <td>{#if item.evidence}<details><summary>{t('Evidence')}</summary><pre>{JSON.stringify(item.evidence, null, 2)}</pre></details>{:else}{t(item.band)}{/if}</td>
+      </tr>
+    {/each}
+  </DataTable>
+  {#if group.rows.length > pageSize}
+    <div class="row">
+      <button type="button" disabled={!page} onclick={() => page -= pageSize}>{t('Previous')}</button>
+      {group.start + page + 1}–{group.start + Math.min(group.rows.length, page + pageSize)}
+      <button type="button" disabled={page + pageSize >= group.rows.length} onclick={() => page += pageSize}>{t('Next')}</button>
+    </div>
+  {/if}
+{/if}
+<style>
+  .band-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 16px; }
+  section { min-width: 0; }
+  small { display: block; font-size: .82rem; color: var(--muted); }
+  progress { display: block; width: 100%; height: .6rem; accent-color: var(--link); }
+  td { font-variant-numeric: tabular-nums; }
+  button.inline-action { white-space: normal; text-align: start; padding-inline: 0; }
+</style>

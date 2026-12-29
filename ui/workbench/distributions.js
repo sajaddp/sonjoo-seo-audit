@@ -128,10 +128,13 @@ export function summarize(limits=[]) {
 
 // Retain at most one drill-down batch for a small inventory. Larger inventories
 // are rescanned in bounded chunks using exactly the filters of the summary.
-export async function distributionSummary(endpoint, selection, limits, signal, progress) {
+export function distributionSummary(endpoint, selection, limits, signal, progress) {
+  return scanSummary(endpoint, selection, summarize(limits), signal, progress);
+}
+
+export async function scanSummary(endpoint, selection, summary, signal, progress) {
   const params = new URLSearchParams(selection);
   params.set('limit', 200);
-  const summary = summarize(limits);
   const cache = [];
   let total;
   async function* scan(offset, localSignal) {

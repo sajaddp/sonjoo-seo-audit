@@ -4,7 +4,8 @@
   import { counted } from '../../../workbench/core.js';
   import { post, selectionRows } from '../../../workbench/enrichment.js';
   import { clearFieldCache, download, fieldAddress, fieldObservation } from '../../../workbench/tools.js';
-  import { metrics, performanceBand } from '../../../workbench/performance.js';
+  import Bands from './Bands.svelte';
+  import { performanceMeasures, metrics, performanceBand } from '../../../workbench/performance.js';
   import DataTable from '../start/DataTable.svelte';
   import InventoryLink from './InventoryLink.svelte';
 
@@ -25,7 +26,9 @@
     crux: 'Send URLs without queries to Google. Query variants count once. Origin fallback is separate from page measurements.',
   };
   const storage = untrack(() => 'sonjoo.lab.' + context.id);
-  let cache = [];
+  let overview = $state(false);
+  let recent = $state.raw([]);
+  let cache = $state.raw([]);
   try {
     const saved = JSON.parse(sessionStorage.getItem(storage));
     if (Array.isArray(saved)) cache = saved.slice(0, 50);
@@ -136,8 +139,12 @@
         } catch (error) {
           if (signal.aborted) break;
           batch[index] = { url: row.url, source, device, error: error.message, at: new Date().toISOString() };
-          if (psi && error.status === 429) { paused = true; break; }
+          if (psi && error.status === 429) paused = true;
         }
+        if (source !== 'browser') {
+          recent = [batch[index], ...recent.filter(r => r.url !== row.url || r.device !== device || r.source !== source)].slice(0, 100);
+        }
+        if (paused) break;
         records = batch.slice();
       }
       if (controller !== task) return;
@@ -149,6 +156,7 @@
   }
 
   function reset() {
+    overview = false;
     checking?.abort();
     checking = null;
     records = [];
@@ -202,6 +210,7 @@
   }
 
   function clear() {
+    recent = [];
     cache = [];
     clearFieldCache();
     reset();
@@ -223,7 +232,35 @@
 <details class="investigation-disclosure" bind:this={root} ontoggle={event => { if (!event.currentTarget.open) close(); }}>
   <summary>{t('Performance lab and field data')}</summary>
   <div class="stack investigation-disclosure-body">
-    <button type="button" disabled={running || loading} onclick={load}>{t('Load filtered URLs')}</button>
+    <div class="row">
+      <label class="field">{t('Source')}
+        <select value={source} onchange={changeSource} disabled={running}>
+          {#each Object.entries(sources) as [value, label]}<option {value}>{t(label)}</option>{/each}
+        </select>
+      </label>
+      {#if source !== 'browser'}
+      <label class="field">{t('Device')}
+        <select bind:value={device} onchange={reset} disabled={running}>
+          <option value="mobile">{t('Mobile')}</option><option value="desktop">{t('Desktop')}</option>
+        </select>
+      </label>
+      {/if}
+      <button type="button" disabled={running} onclick={() => overview = !overview} aria-expanded={overview}>{t('Performance overview')}</button>
+    </div>
+    {#if overview}
+      <p class="muted">{t('All filtered URLs. Uses recorded data and recent results in this tab only. No new tests.')}</p>
+      <Bands endpoint={context.base + '/crawl'} {selection} label={t(sources[source]) + ' · ' + t(source === 'browser' ? 'Recorded profile' : device === 'mobile' ? 'Mobile' : 'Desktop')}
+        measures={performanceMeasures(source, device, [...recent, ...cache])}/>
+    {/if}
+    <hr/>
+    <div class="row">
+      <button type="button" disabled={running || loading} onclick={load}>{t('Load filtered URLs')}</button>
+      <label class="field">{t('Metric')}
+        <select bind:value={metric} onchange={() => band = null}>
+          {#each names as key}<option value={key}>{t(metrics[key][0])}</option>{/each}
+        </select>
+      </label>
+    </div>
     <p>{scope}</p>
     <label class="field">{t(source === 'psi' ? 'Select up to 50 URLs' : 'Select up to five URLs')}
       <select multiple size="6" class="measurement-urls" bind:value={selected} disabled={running} onchange={reset}>
@@ -232,23 +269,6 @@
         {/each}
       </select>
     </label>
-    <div class="row">
-      <label class="field">{t('Source')}
-        <select value={source} onchange={changeSource} disabled={running}>
-          {#each Object.entries(sources) as [value, label]}<option {value}>{t(label)}</option>{/each}
-        </select>
-      </label>
-      <label class="field">{t('Device')}
-        <select bind:value={device} onchange={reset} disabled={running || source === 'browser'}>
-          <option value="mobile">{t('Mobile')}</option><option value="desktop">{t('Desktop')}</option>
-        </select>
-      </label>
-      <label class="field">{t('Metric')}
-        <select bind:value={metric} onchange={() => band = null}>
-          {#each names as key}<option value={key}>{t(metrics[key][0])}</option>{/each}
-        </select>
-      </label>
-    </div>
     <p>{t(help[source])}</p>
     <details hidden={source !== 'local'} bind:open={setup}>
       <summary>{t('Set up Local Lighthouse')}</summary>

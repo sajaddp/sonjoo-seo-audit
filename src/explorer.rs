@@ -552,6 +552,7 @@ pub(crate) fn capture_from_source(
                                         | "lcpMs"
                                         | "cls"
                                         | "inpMs"
+                                        | "syntheticInpMs"
                                         | "internalOutlinkCount"
                                         | "externalOutlinkCount"
                                 )
@@ -1186,9 +1187,11 @@ fn page_observations(
     }
     if let Some(cwv) = &page.cwv {
         for (metric, key) in [("lcp", "lcpMs"), ("cls", "cls"), ("inp", "inpMs")] {
-            if metric == "inp" && cwv["inpSynthetic"] == true {
-                continue;
-            }
+            let key = if metric == "inp" && cwv["inpSynthetic"] == true {
+                "syntheticInpMs"
+            } else {
+                key
+            };
             if let Some(value) = observed_number(&cwv[metric]) {
                 fields.insert(key.into(), json!(value));
             }
@@ -2497,6 +2500,7 @@ mod tests {
         assert_eq!(row["lcpMs"].as_f64(), Some(1250.0));
         assert_eq!(row["cls"].as_f64(), Some(0.0));
         assert!(row.get("inpMs").is_none());
+        assert_eq!(row["syntheticInpMs"], 12.0);
         assert!(!inventory.to_string().contains("private=secret"));
         for key in ["statusClass", "indexability"] {
             let counts = inventory["coverage"][key].as_object().unwrap();

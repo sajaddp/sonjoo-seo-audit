@@ -175,3 +175,23 @@ assert.equal(band('index', { indexability: 'non-html' })[0], 'Review indexing');
 assert.equal(band('score', { linkScore: null })[0], 'Unknown');
 assert.equal(band('score', { linkScore: 0 })[0], '0–<25');
 assert.equal(band('depth', { depth: 0, crawlDepth: null })[0], 'Unknown');
+
+import { performanceMeasures } from '../ui/workbench/performance.js';
+const perfUrl = 'https://example.test/a?first';
+const fieldSample = { url: perfUrl, source: 'crux', device: 'mobile', metrics: { 'largest-contentful-paint': 1200 } };
+const [lcp] = performanceMeasures('crux', 'mobile', [
+  { ...fieldSample, device: 'desktop', error: 'wrong device' },
+  { ...fieldSample, source: 'psi', error: 'wrong source' },
+  fieldSample, { ...fieldSample, scope: 'origin' },
+]);
+assert.equal(lcp.read(fieldSample).band, 'Good');
+assert.equal(lcp.read({ url: 'https://example.test/a?second' }).band, 'Query variant');
+assert.equal(performanceMeasures('crux', 'mobile', [{ ...fieldSample, scope: 'origin' }])[0].read(fieldSample).band, 'Origin fallback');
+assert.equal(performanceMeasures('browser', '', [])[2].read({ url: perfUrl, syntheticInpMs: 125 }).band, 'Synthetic interaction');
+const [filteredField] = performanceMeasures('crux', 'mobile', [fieldSample]);
+const observation = filteredField.read({ url: 'https://example.test/a?second' });
+assert.equal(observation.evidence.url, 'https://example.test/a');
+assert.doesNotMatch(JSON.stringify(observation), /first/);
+const [chromiumLcp] = performanceMeasures('browser', '', []);
+assert.equal(chromiumLcp.read({ url: perfUrl, status: 200, domChanges: 'Failed' }).band, 'Failed');
+assert.equal(chromiumLcp.read({ url: perfUrl, status: 200 }).band, 'Missing');

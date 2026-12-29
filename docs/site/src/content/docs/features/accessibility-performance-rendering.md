@@ -44,7 +44,11 @@ The inspector reports missing mobile layout evidence as unmeasured. Use **Mobile
 
 ## Choose a performance source
 
-In a saved crawl, filter **Pages**, expand **Performance, Google data and local files → Performance lab and field data**, then choose **Load filtered URLs**. Choose a source, select up to five eligible URLs and choose **Measure selected URLs**. Pick a device for a new measurement. The recorded crawl retains its original profile.
+In a saved crawl, filter **Pages**, expand **Performance, Google data and local files → Performance lab and field data** and choose a source and device. **Performance overview** reads the whole selection without running tests. Chromium uses the saved profile. Other sources use recent samples in this tab only. The latest result per URL and device wins. The panel retains up to 100 recent observations and the existing 50-result lab cache. Clearing cached results removes both.
+
+Shares use all matching URLs. Missing or failed observations, partial runs, synthetic interactions and origin fallbacks are separate from measured page bands. For CrUX, only the first matching query variant counts towards measured pages. Select a band to inspect its URLs or export JSON in batches of up to 2,000.
+
+For individual measurements, choose **Load filtered URLs**. Choose a source, select up to five eligible URLs and choose **Measure selected URLs**. Pick a device for a new measurement. The recorded crawl retains its original profile.
 
 | Source | Use it to answer | Requirements |
 | --- | --- | --- |

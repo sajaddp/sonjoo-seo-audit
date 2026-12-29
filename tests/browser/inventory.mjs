@@ -558,6 +558,32 @@ try {
   await inspections.locator('summary').click();
   const lab = main.locator('details').filter({ has: page.locator('summary').filter({hasText:'Performance lab and field data'}) }).last();
   await lab.locator('summary').first().click();
+  const overviewButton = lab.getByRole('button', { name: 'Performance overview' });
+  const panels = lab.locator('.band-charts section');
+  const providers = [];
+  const trackProvider = request => {
+    if (/\/api\/(crux|measurements)$/.test(request.url())) providers.push(request.url());
+  };
+  page.on('request', trackProvider);
+  await page.route(mockCrawl, route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    const rows = Array.from({ length: Math.min(200, 225 - offset) }, (_, index) => ({
+      url: 'https://example.org/' + (offset + index), lcpMs: 1800, syntheticInpMs: offset + index >= 155 ? 320 : null,
+    }));
+    return route.fulfill({ json: { total: 225, rows } });
+  });
+  await overviewButton.click();
+  await panels.first().getByText('225 of 225 measured').waitFor();
+  await panels.last().getByRole('button', { name: 'Synthetic interaction' }).click();
+  const syntheticDownload = page.waitForEvent('download');
+  await lab.getByRole('button', { name: /Export JSON · 1–70/ }).click();
+  const synthetic = JSON.parse(await readFile(await (await syntheticDownload).path(), 'utf8'));
+  assert.equal(synthetic.rows.length, 70);
+  assert.equal(synthetic.rows.at(-1).url, 'https://example.org/224');
+  assert.deepEqual(providers, []);
+  page.off('request', trackProvider);
+  await overviewButton.click();
+  await page.unroute(mockCrawl);
   await lab.getByText('Load filtered URLs').click();
   const urls = lab.locator('select[multiple]');
   await urls.locator('option').nth(1).waitFor({state:'attached'});
@@ -613,6 +639,9 @@ try {
     await lab.getByText('Measure selected URLs').click();
     await lab.getByText(result).waitFor();
   }
+  await overviewButton.click();
+  await panels.first().getByText('6 of 6 measured').waitFor();
+  await overviewButton.click();
   assert.equal(psiCalls.length, 7);
   assert.equal(new Set(psiCalls).size, 6);
   await page.unroute(mockCrawl);
