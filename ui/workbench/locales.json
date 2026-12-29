@@ -9,6 +9,12 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "Review indexing": {"fa": "بررسی نمایه‌سازی", "ar": "مراجعة الفهرسة", "zh-CN": "检查索引状态", "ru": "Проверить индексацию", "tr": "Dizine eklemeyi incele"},
+    "Pages here": {"fa": "صفحات این پوشه", "ar": "صفحات هذا المجلد", "zh-CN": "当前目录的页面", "ru": "Страницы в этой папке", "tr": "Bu klasördeki sayfalar"},
+    "Mixed branches contain several color bands.": {"fa": "شاخه‌های ترکیبی چند بازهٔ رنگی دارند.", "ar": "تحتوي الفروع المختلطة على عدة فئات لونية.", "zh-CN": "混合分支包含多个颜色分组。", "ru": "В смешанных ветвях есть несколько цветовых групп.", "tr": "Karışık dallarda birden fazla renk grubu bulunur."},
+    "Mixed": {"fa": "ترکیبی", "ar": "مختلط", "zh-CN": "混合", "ru": "Разные", "tr": "Karışık"},
+    "Color map by": {"fa": "رنگ نقشه بر اساس", "ar": "تلوين الخريطة حسب", "zh-CN": "地图着色依据", "ru": "Цвет карты по показателю", "tr": "Harita rengi"},
+    "Page status": {"fa": "وضعیت صفحه", "ar": "حالة الصفحة", "zh-CN": "页面状态", "ru": "Статус страницы", "tr": "Sayfa durumu"},
     "No observed path": {"fa": "بدون مسیر مشاهده‌شده", "ar": "بلا مسار مرصود", "zh-CN": "未发现路径", "ru": "Путь не найден", "tr": "Gözlenen yol yok"},
     "Max. link distance": {"fa": "بیشترین فاصلهٔ پیوند", "ar": "أقصى مسافة رابط", "zh-CN": "最大链接距离", "ru": "Макс. расстояние по ссылкам", "tr": "En uzun bağlantı mesafesi"},
     "Select a first path segment to zoom in. Only links between visible URLs are drawn.": {"fa": "برای بزرگ‌نمایی بخش اول مسیر را انتخاب کنید. فقط پیوندهای بین نشانی‌های قابل مشاهده رسم می‌شوند.", "ar": "اختر الجزء الأول من المسار للتكبير. تُعرض الروابط بين العناوين المرئية فقط.", "zh-CN": "选择首段路径放大。仅绘制可见网址之间的链接。", "ru": "Выберите первый сегмент пути для увеличения. Показаны связи только между видимыми URL.", "tr": "Yakınlaştırmak için yolun ilk bölümünü seçin. Yalnızca görünür URL’ler arasındaki bağlantılar çizilir."},

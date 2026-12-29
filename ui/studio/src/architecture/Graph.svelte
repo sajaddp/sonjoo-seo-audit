@@ -4,7 +4,9 @@
   import { architectureDepth, architectureLayout, clamp, depthLabel, drawEdge, height,
     nodeEvidence, pathLabel, scoreNumber, width } from '../../../workbench/architecture-graph.js';
 
-  let { circular, onSelect } = $props();
+  import { band } from './colors.js';
+
+  let { color, circular, onSelect } = $props();
   let canvas, edgeSample, activeSample, brokenSample, viewport, world, layer;
   const minZoom = .16, maxZoom = 1.65;
   let floor = $state(minZoom);
@@ -255,10 +257,11 @@
           {/each}
           {#each nodes as node, index (node.url)}
             {const point = $derived(graph.points.get(node.url))}
-            {const evidence = $derived(nodeEvidence(node, true))}
+            {const mark = $derived(band(color, node))}
+            {const evidence = $derived(mark ? { text: mark[0] } : nodeEvidence(node, true))}
             {const displayed = $derived(node.displayUrl || node.url)}
             {const score = $derived(Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/100` : null)}
-            <button type="button" class="architecture-map-node" data-architecture-url={node.url} data-tone={evidence.tone}
+            <button type="button" class={['architecture-map-node', { colored: !!mark }]} data-architecture-url={node.url} data-tone={evidence.tone} style:--mark={mark?.[1]}
               style:left={point.x+'px'} style:top={point.y+'px'} title={displayed} aria-pressed={node.url === selection}
               tabindex={node.url === tabStop ? 0 : -1} onclick={() => { select(node.url); onSelect(node.url); }}
               {@attach button => { const url = node.url; nodeButtons.set(url, button); return () => nodeButtons.delete(url); }}

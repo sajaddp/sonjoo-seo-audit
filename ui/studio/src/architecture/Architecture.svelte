@@ -6,6 +6,8 @@
   import { address, indexabilityNames, issueNames, pageSize, quantity, scopeHash, scopeNotes, status, statusMessage } from './model.js';
   import DataTable from '../integrations/DataTable.svelte';
   import Filters from './Filters.svelte';
+  import Clusters from './Clusters.svelte';
+  import { colorModes, legend } from './colors.js';
   import Graph from './Graph.svelte';
   import Sunburst from './Sunburst.svelte';
   import Inspector from './Inspector.svelte';
@@ -16,13 +18,13 @@
   const segments = $derived(site ? savedSegments('sonjoo.inventory.segments.' + new URL(site).origin)
     .filter(entry => !entry.profile || entry.profile === context.result.run?.siteProfile?.id) : []);
   const defaults = { statusClass: '', indexability: '', issue: '', group: '', depth: '', schedulingDepth: '', segment: '' };
-  import Clusters from './Clusters.svelte';
   let cluster = $state(null);
   let loadedSearch = $state('');
   let graph;
   let root = $state(), radial = $state(), inspector = $state(), heading = $state();
   let fullscreen = $state(t('Full screen'));
   let mode = $state('hierarchy');
+  let color = $state('status');
   let fields = $state.raw(defaults);
   let search = $state('');
   let expanded = $state(false);
@@ -78,7 +80,7 @@
   function download(format) {
     const caption = [pathTitle, progress, branchUrls && radial.querySelector('h3').textContent,
       branchUrls && branchUrls.length + ' URLs in branch'].filter(Boolean).join(' · ');
-    exportMap({ mode, nodes: rows, edges: data.edges, focusUrl: focusedUrl, selectedUrl,
+    exportMap({ mode, color, nodes: rows, edges: data.edges, focusUrl: focusedUrl, selectedUrl,
       radial: branchUrls ? radial : null, caption }, format);
   }
 
@@ -147,7 +149,7 @@
 
   function rememberView() {
     if (host.hidden) return;
-    history.replaceState({ architecture: { mode, cluster, start, selectedUrl, focusedUrl, offset, search,
+    history.replaceState({ architecture: { mode, color, cluster, start, selectedUrl, focusedUrl, offset, search,
       values: fields, observedDistances, expanded, segment: segments[fields.segment]?.query } }, '');
   }
 
@@ -209,6 +211,7 @@
         return;
       }
       loadedSearch = params.get('q') ?? '';
+      if (color === 'score' && next.coverage.linkScoresAvailable === false) color = 'status';
       data = next;
       showMap();
       rememberView();
@@ -239,6 +242,7 @@
       const saved = history.state?.architecture;
       if (saved && ['overview', 'hierarchy', 'network', 'crawl', 'radial', 'directory', 'sunburst', 'force'].includes(saved.mode)) {
         mode = saved.mode;
+        color = Object.hasOwn(colorModes, saved.color) ? saved.color : 'status';
         search = saved.search;
         selectedUrl = saved.selectedUrl;
         start = saved.start;
@@ -277,6 +281,17 @@
     {#if mode === 'overview' && data?.clusters && !error}
       <Clusters {data} {cluster} {drill} loading={loading || search.trim() !== loadedSearch} visible={nodes.size}/>
     {/if}
+    <div class="architecture-color row" hidden={!hasNodes || !!error}>
+      <label>{t('Color map by')}
+        <select value={color} onchange={event => { color = event.currentTarget.value; rememberView(); }}>
+          {#each Object.entries(colorModes) as [key, name]}<option value={key} disabled={key === 'score' && data?.coverage.linkScoresAvailable === false}>{name}</option>{/each}
+        </select>
+      </label>
+      {#each legend(color, circular) as [name, fill]}
+        <span><i style:background={fill}></i><bdi>{name}</bdi></span>
+      {/each}
+      {#if circular && color !== 'status'}<span>{t('Mixed branches contain several color bands.')}</span>{/if}
+    </div>
     <div class="architecture-readout">
       <p class="architecture-status" role="status">{progress}</p>
       <button type="button" hidden={!hasNodes || !!error} onclick={() => heading.focus()}>{t('Jump to URL table')}</button>
@@ -297,10 +312,10 @@
   {/if}
   <div class="architecture-workspace" hidden={!hasNodes || !!error} aria-busy={loading || undefined}>
     <div class="architecture-diagram-panel">
-      <Graph bind:this={graph} {circular} onSelect={selectUrl}/>
+      <Graph bind:this={graph} {color} {circular} onSelect={selectUrl}/>
       <section bind:this={radial} class="architecture-radial panel" aria-label={t(mode === 'radial' ? 'Radial crawl' : 'Sunburst')} hidden={!circular}>
         {#if circular && nodes.size}
-          {#key nodes}<Sunburst nodes={[...nodes.values()]} matches={data.matches} {selectBranch} {crawl}/>{/key}
+          {#key nodes}<Sunburst {color} nodes={[...nodes.values()]} matches={data.matches} {selectBranch} {crawl}/>{/key}
         {/if}
       </section>
     </div>

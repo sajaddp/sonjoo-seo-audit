@@ -134,9 +134,21 @@ try {
   await accessibility();
   assert.doesNotMatch(await inspector.textContent(), /\bfalse\b|\[object /);
   await capture('desktop-depth');
+  const coloring = main.getByRole('combobox', { name: 'Color map by' });
+  const positions = () => nodes.evaluateAll(items => items.map(b => [b.dataset.architectureUrl, b.style.left, b.style.top, b.getAttribute('aria-pressed')]));
+  const original = await positions();
+  for (const metric of ['score', 'depth', 'http', 'index']) {
+    await coloring.selectOption(metric);
+    assert.deepEqual(await positions(), original);
+  }
+  await graphNode(preview).getByText('Non-indexable', { exact: true }).waitFor();
+  await graphNode(queued).getByText('Unknown', { exact: true }).waitFor();
+  await accessibility();
   await main.getByRole('button', { name: 'Sunburst', exact: true }).click();
   const radial = main.getByRole('region', { name: 'Sunburst', exact: true });
   const folders = radial.getByRole('group', { name: 'Directory sizes' });
+  await folders.getByRole('button', { name: /architecture-shop.*Mixed/ }).waitFor();
+  assert((await radial.locator('svg path title').allTextContents()).some(label => /architecture-shop.*Mixed/.test(label)));
   await capture('sunburst');
   await accessibility();
   await folders.getByRole('button', { name: /architecture-guides/ }).press('Enter');
@@ -148,6 +160,7 @@ try {
     const file = await download;
     assert.equal(file.suggestedFilename(), 'site-architecture.' + format.toLowerCase());
     const source = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
+    assert(source.includes('Indexability') && source.includes('Non-indexable') && source.includes('Mixed'));
     assert(source.includes('architecture-guides') && source.includes('<svg'));
     assert(source.includes('Vazirmatn') && source.includes('data:font/woff2;base64,'));
     if (format === 'HTML') {
@@ -175,6 +188,7 @@ try {
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  await coloring.selectOption('status');
   await folders.getByRole('button', { name: /Pages here/ }).tap();
   await radial.locator('svg circle').waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -364,6 +378,7 @@ try {
   await main.getByRole('status').filter({ hasText: /^Showing the selected URL\. Link evidence is unavailable\.$/ }).waitFor();
   assert.equal(await main.getByRole('button', { name: 'Link network', exact: true }).isDisabled(), true);
 
+  assert(await coloring.locator('option[value=score]').evaluate(option => option.disabled));
   const archive = `/audits/${scale.auditId}`;
   const large = await architecture(archive, { focus: scale.entry });
   assert.equal(large.summary.urls, scale.count);
@@ -392,6 +407,9 @@ try {
   await search.fill('Scale final marker');
   await graphNode(scale.last).waitFor();
   assert.equal(await nodes.count(), 1);
+  const filteredPositions = await positions();
+  await coloring.selectOption('score');
+  assert.deepEqual(await positions(), filteredPositions);
   await graphNode(scale.last).press('Enter');
   await fact('Crawl scheduling depth', '9').waitFor();
   await fact('Shortest observed link distance', 'Unavailable').waitFor();

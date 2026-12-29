@@ -298,3 +298,15 @@ button.architecture-result-url[aria-pressed='true']:not(.icon-button) { backgrou
 .discovery-path ol { padding-inline-start: 1.5rem; max-height: 14rem; overflow: auto; }
 .discovery-path li, .architecture-radial, .architecture-radial button { overflow-wrap: anywhere; }
 .architecture-radial button:not(.icon-button) { white-space: normal; max-width: 100%; }
+
+.architecture-color { padding-block: 6px; font-size: .83rem; }
+.architecture-color :is(label, span) { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; max-width: 100%; }
+.architecture-color select { width: auto; max-width: 100%; font-size: inherit; }
+.architecture-color i { width: 10px; height: 10px; }
+.architecture-map-node.colored::before {
+  content: "";
+  position: absolute;
+  inset: 9px auto 9px 3px;
+  width: 5px;
+  background: var(--mark);
+}

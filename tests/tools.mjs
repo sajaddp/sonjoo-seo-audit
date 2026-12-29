@@ -166,3 +166,12 @@ assert.deepEqual(contentGap.sources.map(r => r.url), comparePages.map(r => r.url
 assert.deepEqual(tools.topicGaps(samplePage, comparePages.slice(0, 1), 'en'), []);
 const spaced = { ...samplePage, text: samplePage.text + ' tire   pressure' };
 assert(!tools.topicGaps(spaced, comparePages, 'en').some(r => r.term === 'tire pressure' && r.missing));
+
+import { band } from '../ui/studio/src/architecture/colors.js';
+assert.equal(band('index', { indexability: 'http-status', finalStatus: 410 })[0], 'Non-indexable');
+assert.equal(band('index', { indexability: 'http-status' })[0], 'Unknown');
+assert.equal(band('index', { indexability: 'canonical-elsewhere' })[0], 'Review indexing');
+assert.equal(band('index', { indexability: 'non-html' })[0], 'Review indexing');
+assert.equal(band('score', { linkScore: null })[0], 'Unknown');
+assert.equal(band('score', { linkScore: 0 })[0], '0–<25');
+assert.equal(band('depth', { depth: 0, crawlDepth: null })[0], 'Unknown');

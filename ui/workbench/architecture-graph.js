@@ -1,4 +1,5 @@
 import { isolateLtr, t } from './locale.js';
+import { band, colorModes, legend } from '../studio/src/architecture/colors.js';
 import { el } from './core.js';
 
 const width = 186;
@@ -118,7 +119,7 @@ export function discoveryWindow(nodes, edges, start) {
 
 export function directoryWindow(nodes) {
   const branch = (label, parent) => ({ label, parent, children: new Map(), urls: [] });
-  const root = branch('All folders');
+  const root = branch(t('All folders'));
   const hosts = new Set(nodes.map(node => new URL(node.url).origin));
   for (const { url } of nodes) {
     const address = new URL(url);
@@ -126,7 +127,7 @@ export function directoryWindow(nodes) {
     if (hosts.size > 1) path.unshift(address.origin);
     let current = root;
     current.urls.push(url);
-    for (const name of [...path, 'Pages here']) {
+    for (const name of [...path, t('Pages here')]) {
       if (!current.children.has(name)) current.children.set(name, branch(name, current));
       current = current.children.get(name);
       current.urls.push(url);
@@ -329,34 +330,43 @@ function drawEdge(context, source, target, type, color, selected, reciprocated) 
 
 // Use the same positions and curves as the canvas. Only generated SVG nodes
 // and text go into downloads, never the surrounding report or its credentials.
-function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption }, names) {
+function vectorMap({ mode, color, nodes, edges, focusUrl, selectedUrl, radial, caption }, names) {
   const layout = architectureLayout(mode, nodes, edges, focusUrl);
   const circle = radial?.querySelector('svg');
-  const w = Math.max(840, circle ? 840 : layout.width + 80);
+  const keysForMap = legend(color, !!circle);
+  const w = Math.max(840, circle ? (keysForMap.length ? 1100 : 840) : layout.width + 80, keysForMap.length * 226);
+  const top = keysForMap.length ? 156 : 96;
   const h = circle ? Math.max(620, 60 + radial.querySelectorAll('.sunburst-list button').length * 16) : layout.height;
-  const svg = svgNode('svg', { viewBox: `0 0 ${w} ${h + 96}`, width: w, height: h + 96,
+  const svg = svgNode('svg', { viewBox: `0 0 ${w} ${h + top}`, width: w, height: h + top,
     'font-family': 'Vazirmatn, system-ui, sans-serif', 'font-size': 14, fill: '#172c36' });
   svg.append(svgNode('title', {}, caption), svgNode('rect', { width: '100%', height: '100%', fill: '#fff' }));
   const label = (x, y, text, size = 14) => svgNode('text', { x, y, 'font-size': size }, text);
   svg.append(label(20, 30, 'Site architecture · ' + mode, 20),
     label(20, 55, caption.slice(0, Math.floor(w / 9))),
     label(20, 77, ('Selected URL · ' + (names.get(selectedUrl) ?? '—')).slice(0, Math.floor(w / 9))));
+  if (keysForMap.length) {
+    svg.append(label(20, 101, colorModes[color] + (circle ? ' · ' + t('Mixed branches contain several color bands.') : '')));
+    keysForMap.forEach(([text, fill], i) => {
+      const x = 20 + i * w / keysForMap.length;
+      svg.append(svgNode('rect', { x, y: 118, width: 10, height: 10, fill }), label(x + 15, 128, text, 12));
+    });
+  }
   if (circle) {
     const copy = circle.cloneNode(true);
     copy.removeAttribute('aria-hidden');
-    for (const [key, value] of Object.entries({ x: 10, y: 100, width: 580, height: 580 })) copy.setAttribute(key, value);
+    for (const [key, value] of Object.entries({ x: 10, y: top + 4, width: 580, height: 580 })) copy.setAttribute(key, value);
     svg.append(copy);
     for (const [index, control] of [...radial.querySelectorAll('.sunburst-list button')].entries()) {
       const folder = control.dataset.folder;
       const name = [...folder];
       const short = name.length > 16 ? name.slice(0, 11).join('') + '…' + name.slice(-4).join('') : folder;
-      const line = label(600, 125 + index * 16, short + control.textContent.slice(folder.length), 12);
+      const line = label(600, top + 29 + index * 16, short + control.textContent.slice(folder.length), 12);
       line.append(svgNode('title', {}, control.textContent));
       svg.append(line);
     }
     return svg;
   }
-  const group = svgNode('g', { transform: 'translate(0 96)' });
+  const group = svgNode('g', { transform: 'translate(0 ' + top + ')' });
   const marker = svgNode('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto' });
   marker.append(svgNode('path', { d: 'M0 0L10 5L0 10Z', fill: '#475569' }));
   svg.append(marker, group);
@@ -380,9 +390,12 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
     const { x, y } = layout.points.get(node.url);
     const active = selectedUrl === node.url;
     const item = svgNode('g', { transform: `translate(${x} ${y})` });
-    item.append(svgNode('title', {}, names.get(node.url) + ' · ' + nodeEvidence(node).text),
+    const mark = band(color, node);
+    const text = mark?.[0] ?? nodeEvidence(node).text;
+    item.append(svgNode('title', {}, names.get(node.url) + ' · ' + text),
       svgNode('rect', { width, height, rx: 8, fill: active ? '#d9f3f0' : '#f5f8fa', stroke: active ? '#136e75' : '#94a3b8' }),
-      label(9, 25, pathLabel(names.get(node.url)).slice(0, 22)), label(9, 49, nodeEvidence(node).text.slice(0, 26), 12));
+      label(9, 25, pathLabel(names.get(node.url)).slice(0, 22)), label(9, 49, text.slice(0, 26), 12));
+    if (mark) item.append(svgNode('rect', {x: 0, y: 7, width: 5, height: height - 14, fill: mark[1]}));
     group.append(item);
   }
   return svg;
@@ -402,7 +415,7 @@ export async function exportMap(options, format) {
   const inventory = el('details', {},
     el('summary', {}, `${scope.size} URLs and ${links.length} links in this view`),
     el('h2', {}, t('URLs')),
-    el('ul', {}, options.nodes.map(node => el('li', {}, names.get(node.url) + ' · ' + nodeEvidence(node).text))),
+    el('ul', {}, options.nodes.map(node => el('li', {}, names.get(node.url) + ' · ' + (band(options.color, node)?.[0] ?? nodeEvidence(node).text)))),
     el('h2', {}, 'Links within this view'),
     links.length ? el('ul', {}, links.map(edge => el('li', {},
       names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))

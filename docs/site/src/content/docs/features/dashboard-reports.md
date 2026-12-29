@@ -309,6 +309,8 @@ Choose **Sunburst** to explore the current window of up to 36 filtered URLs. Eac
 
 **Site overview** groups all matching URLs by the first path segment across hosts. Select a bar to zoom into its URLs and select it again to return. After the first 39 groups in path order, **Other paths** collects any remaining groups when there are more than 40. Distances use recorded shortest paths. Missing links can reflect crawl limits.
 
+**Color map by** highlights indexability, the first recorded HTTP status class, scheduling depth or internal link score on the visible map. **Indexability** highlights non-indexable URLs without filtering out neighbors. **Review indexing** covers alternate canonicals and non-HTML or empty responses. A robots block is shown separately because it does not prove exclusion from the index. The legend applies to the map and its export. **Mixed** means a branch contains different bands, including unknown values. Section counts above the map cover the full selection.
+
 Detailed maps show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
 
 ## Keep private captures
