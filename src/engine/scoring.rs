@@ -34,6 +34,8 @@ enum Access {
     Excluded,
     Unmeasured,
     Unknown,
+    // A linked 404/410 has no document to assess. Public intent is still unknown.
+    NotFound,
     Observed,
     Blocked(Blocker),
 }
@@ -334,7 +336,7 @@ impl AccessCounts {
                 }
             }
             Access::Unmeasured => self.unmeasured += 1,
-            Access::Unknown => self.unknown += 1,
+            Access::Unknown | Access::NotFound => self.unknown += 1,
             Access::Excluded => self.excluded += 1,
         }
     }
@@ -822,6 +824,7 @@ impl AuditScore {
                 }
                 _ if record["blocked"] == true && options.staging => Access::Excluded,
                 _ if record["blocked"] == true => Access::Unknown,
+                404 | 410 if !entry && record["rateLimited"] != true => Access::NotFound,
                 _ => Access::Unmeasured,
             };
             // Count a URL once even if independent records describe multiple blockers.
@@ -1109,6 +1112,7 @@ fn eligibility(
             {
                 Access::Blocked(Blocker::Http)
             }
+            404 | 410 if !entry => Access::NotFound,
             401 | 403 | 404 | 410 | 451 => Access::Unknown,
             _ => Access::Unmeasured,
         };
@@ -1292,6 +1296,60 @@ mod tests {
             assert_eq!(report["scoreReliability"]["blockedPages"], 1);
             assert_eq!(report["scoreReliability"]["unmeasuredPages"], 0);
             assert_eq!(report["scoreReliability"]["unknownApplicabilityPages"], 0);
+        }
+    }
+
+    #[test]
+    fn linked_missing_targets_only_widen_access_bounds() {
+        let options = AuditOptions {
+            crawl: true,
+            ..Default::default()
+        };
+        let rules = crate::engine::rule_definitions().iter().collect::<Vec<_>>();
+        let entry = "https://example.test/";
+        let url = "https://example.test/destination";
+        for status in [404, 410, 403, 429, 500] {
+            for inventory_only in [false, true] {
+                let mut scoring = AuditScore::new(&rules, &options, entry.into());
+                scoring.access.observed = 3;
+                let id = "core-title-present";
+                vote(
+                    &mut scoring.page,
+                    crate::engine::scoring_policy::policy(id).unwrap(),
+                    id,
+                    Observation::Measured(PASS),
+                );
+                scoring.end_page().unwrap();
+                if inventory_only {
+                    let records = [json!({"url":url,"statusCode":status})];
+                    scoring
+                        .finish(
+                            &options,
+                            &crate::crawl_inventory::Inventory::import(&records, &Value::Null)
+                                .unwrap(),
+                            1,
+                            None,
+                        )
+                        .unwrap();
+                } else {
+                    let mut context = Context::from_html(url, "Error");
+                    context.status = status;
+                    scoring.page(&context, &options, false, false);
+                }
+                let mut report = json!({"run":{}});
+                scoring.publish(&mut report);
+                let reliability = &report["scoreReliability"];
+                assert_eq!(reliability["state"], "incomplete");
+                assert_eq!(reliability["blockedPages"], 0);
+                if matches!(status, 404 | 410) {
+                    assert_eq!(reliability["lowerBound"], 75.);
+                    assert_eq!(reliability["unknownApplicabilityPages"], 1);
+                    assert!(report.get("scoreHeadlineAvailable").is_none());
+                } else {
+                    assert_eq!(reliability["lowerBound"], 0.);
+                    assert_eq!(report["scoreHeadlineAvailable"], false);
+                }
+            }
         }
     }
 

@@ -244,6 +244,10 @@ try {
   assert.equal(await main.getByRole('meter', { name: 'Provisional audit score' }).count(), 0);
   assert.equal(await main.getByRole('meter', { name: 'Audit score', exact: true }).count(), 0);
 
+  await exact(snapshot, 'Score details').press('Enter');
+  await exact(snapshot, 'Only selected checks ran. Run all checks to assess the site.').waitFor();
+  assert.doesNotMatch(await snapshot.innerText(), /0\.00 \/ 100/);
+
   // An informative interval keeps the minimum score and explains both bounds.
   await page.route(base + '/api' + scored + '/result', route => route.fulfill({ json: {
     ...scoredReport, result: {

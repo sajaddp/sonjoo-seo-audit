@@ -3843,7 +3843,7 @@ mod tests {
             assert_eq!(row["scoreReliability"], report["scoreReliability"]);
             assert_eq!(
                 crate::reports::history_score_note(row).as_deref(),
-                Some("Conservative lower bound 0.04 / 100 · Insufficient evidence")
+                Some("Insufficient evidence")
             );
         }
         let envelope = store.detail(&id).unwrap();

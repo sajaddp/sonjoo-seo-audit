@@ -590,10 +590,11 @@
     },
     {
       "rule_id": "content-heading-length",
-      "behavior": "Report nonempty headings with Sonjoo length below 10 or above 70 UTF-16 code units.",
+      "behavior": "Report nonempty headings with Sonjoo length below 10 or above 70 extended grapheme clusters.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
+        "advisory",
         "heuristic",
         "conditional"
       ],
@@ -625,20 +626,21 @@
           ]
         },
         "unavailable": {
-          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Sonjoo warns about very short or long headings as a review proxy; blank headings are a separate structure concern.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "Heading length is an editorial observation. The range does not apply to scripts that need dictionary segmentation. Blank headings are a separate structure concern.",
       "review": {
-        "content_digest": "e16f76040786c066166c4af0bdc15dbdd83035709202b5d59180cc5dffc65735",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The three values at each end of the Sonjoo 10–70 UTF-16-unit interval verify inclusion; the no-heading control aligns with separate structure checks.",
+        "content_digest": "e80c1804e7b008d2fd87e5dd466d5dbe5b92c22a186bc1495685c55944b7b984",
+        "reviewer": "Independent Codex reviewer (contracts_final)",
+        "date": "2026-12-29",
+        "note": "Checked both inclusive grapheme boundaries, nine decomposed accents, descriptive and missing headings. Han text returns could-not-verify with a heading count, distinct from a measured editorial warning.",
         "case_ids": [
           "content-heading-length.descriptive",
+          "content-heading-length.grapheme-boundary",
+          "content-heading-length.han",
           "content-heading-length.none",
           "content-heading-length.terse",
           "content-heading-length.units-10",
@@ -777,6 +779,7 @@
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
+        "advisory",
         "objective",
         "heuristic",
         "conditional"
@@ -817,14 +820,11 @@
         }
       },
       "policy": "Sonjoo recommends distinct role-specific copy. Case and whitespace normalization are applied; this does not imply a duplicate-text search penalty.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
       "review": {
-        "content_digest": "b2dc2d52d825e358e1e15b0bff34cc4c268b01a563068f5dec4f3ea24802f1ed",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Search Central describes title links and prominent headings as inputs; the rule checks authored differentiation as Sonjoo policy. Distinct, normalized-equal and absent-companion cases support the scoped behavior.",
+        "content_digest": "cb29c9b929354c56b0743a42f6498f977db6a3d2f121bd3eee26b7e860b1e67b",
+        "reviewer": "Independent Codex reviewer (contracts_final)",
+        "date": "2026-12-29",
+        "note": "Checked distinct and case-equivalent accented title/H1 pairs plus the missing-H1 skip. Identical text is an editorial observation, with both original strings retained.",
         "case_ids": [
           "content-title-same-as-h1.different",
           "content-title-same-as-h1.missing-companion",
@@ -3636,6 +3636,44 @@
       "fixture": "short"
     },
     {
+      "case_id": "content-heading-length.grapheme-boundary",
+      "rule_id": "content-heading-length",
+      "intent": "boundary",
+      "scenario": "Nine decomposed accented letters count as nine graphemes.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issues/0/length": 9,
+          "/details/tooShort": 1
+        },
+        "advisory": true
+      },
+      "input": {
+        "html": "<h1>ééééééééé</h1>"
+      }
+    },
+    {
+      "case_id": "content-heading-length.han",
+      "rule_id": "content-heading-length",
+      "intent": "unavailable",
+      "scenario": "A Chinese heading falls outside the calibrated scripts.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "reason": "could-not-verify",
+        "evidence": {
+          "/details/headingCount": 1
+        },
+        "advisory": true
+      },
+      "input": {
+        "html": "<h1>网站审核指南</h1>"
+      }
+    },
+    {
       "case_id": "content-heading-length.descriptive",
       "rule_id": "content-heading-length",
       "intent": "healthy",
@@ -3650,7 +3688,7 @@
           "/details/minLength": 10,
           "/details/maxLength": 70
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><h1>Garden observations</h1></main></body></html>"
@@ -3671,7 +3709,7 @@
           "/details/tooLong": 0,
           "/details/issues/0/text": "Pond"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><h1>Pond</h1></main></body></html>"
@@ -3692,7 +3730,7 @@
           "/details/minLength": 10,
           "/details/maxLength": 70
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><h1>ششششششششش</h1></main></body></html>"
@@ -3713,7 +3751,7 @@
           "/details/minLength": 10,
           "/details/maxLength": 70
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><h1>شششششششششش</h1></main></body></html>"
@@ -3734,7 +3772,7 @@
           "/details/minLength": 10,
           "/details/maxLength": 70
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><h1>ششششششششششش</h1></main></body></html>"
@@ -3755,7 +3793,7 @@
           "/details/minLength": 10,
           "/details/maxLength": 70
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><h1>ششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششش</h1></main></body></html>"
@@ -3776,7 +3814,7 @@
           "/details/minLength": 10,
           "/details/maxLength": 70
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><h1>شششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششش</h1></main></body></html>"
@@ -3797,7 +3835,7 @@
           "/details/minLength": 10,
           "/details/maxLength": 70
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><h1>ششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششششش</h1></main></body></html>"
@@ -3816,7 +3854,7 @@
           "/details/pageUrl": "https://example.test/",
           "/details/headingCount": 0
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "plain"
     },
@@ -4144,7 +4182,7 @@
           "/details/title": "Café en été",
           "/details/h1": "Guide pratique des cafés"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Café en été</title></head><body><main><h1>Guide pratique des cafés</h1></main></body></html>"
@@ -4164,7 +4202,7 @@
           "/details/title": "Café en été",
           "/details/h1": "CAFÉ EN ÉTÉ"
         },
-        "advisory": false,
+        "advisory": true,
         "message_contains": "identical"
       },
       "input": {
@@ -4185,7 +4223,7 @@
           "/details/h1": null,
           "/details/reason": "skipped"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Café en été</title></head><body><main></main></body></html>"

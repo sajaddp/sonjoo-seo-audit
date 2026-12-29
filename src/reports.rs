@@ -243,33 +243,15 @@ fn provisional_score(result: &Value) -> bool {
     ScoreMetadata::provisional(result)
 }
 
-fn score_context(result: &Value) -> Option<String> {
-    let (low, high) = conservative_bounds(result)?;
-    let mut text = String::new();
-    if score_is_withheld(result) || (low, high) == (0., 100.) {
-        text.push_str("Insufficient evidence for a final score. ");
-    }
-    text.push_str("The lower bound is the lowest score consistent with the evidence. A provisional estimate covers only measured checks. See rule coverage for missing measurements.");
-    for (field, label) in [
-        ("unmeasuredPages", "Pages missing required measurements"),
-        (
-            "unknownApplicabilityPages",
-            "Pages of unknown applicability",
-        ),
-    ] {
-        if let Some(count) = result["scoreReliability"][field]
-            .as_u64()
-            .filter(|v| *v > 0)
-        {
-            text.push_str(&format!(" {label}: {count}."));
-        }
-    }
-    Some(text)
+fn minimum_score(result: &Value) -> Option<String> {
+    let (lower, upper) = conservative_bounds(result)?;
+    (provisional_score(result) && !score_is_withheld(result) && upper - lower < 50.)
+        .then(|| lower_bound_label(lower))
 }
 
 fn score_heading(result: &Value) -> &'static str {
-    if conservative_bounds(result).is_some() {
-        "Conservative lower bound"
+    if minimum_score(result).is_some() {
+        "Minimum audit score"
     } else {
         "Audit score"
     }
@@ -329,29 +311,25 @@ fn upper_bound_label(upper: f64) -> String {
 
 /// Label a conservative lower bound or withheld score in compact audit history.
 pub fn history_score_note(result: &Value) -> Option<String> {
-    if let Some((lower, upper)) = conservative_bounds(result) {
-        let state = if score_is_withheld(result) || (lower, upper) == (0., 100.) {
-            "Insufficient evidence"
-        } else if provisional_score(result) {
-            "Provisional"
-        } else {
-            "Score unavailable"
-        };
-        return Some(format!(
-            "Conservative lower bound {} / 100 · {state}",
-            lower_bound_label(lower)
-        ));
+    if let Some(score) = minimum_score(result) {
+        return Some(format!("Minimum audit score {score} / 100"));
     }
-    (score_is_withheld(result) || provisional_score(result)).then(|| "Insufficient evidence".into())
+    (score_is_withheld(result)
+        || provisional_score(result)
+        || conservative_bounds(result).is_some())
+    .then(|| "Insufficient evidence".into())
 }
 
 fn displayed_score(result: &Value) -> String {
-    if let Some((lower, _)) = conservative_bounds(result) {
-        return format!("{} / 100", lower_bound_label(lower));
+    if let Some(score) = minimum_score(result) {
+        return format!("{score} / 100");
     }
     match headline_score(result) {
         Some(score) => format!("{score}/100"),
-        None if score_is_withheld(result) || provisional_score(result) => {
+        None if score_is_withheld(result)
+            || provisional_score(result)
+            || conservative_bounds(result).is_some() =>
+        {
             "Insufficient evidence".into()
         }
         None => score_label(result).into(),
@@ -469,6 +447,15 @@ fn suggested_fix(row: &Value, rule: &str, rule_name: &str) -> String {
 }
 pub(crate) fn status(v: &Value) -> &str {
     FindingFields::report_status(v)
+}
+
+// Raw severity remains in the evidence even when the check could not be assessed.
+fn assessed_outcome(row: &Value) -> bool {
+    row["advisory"] != true
+        && !matches!(
+            s(row, "scoringRole"),
+            "advisory" | "not-applicable" | "unknown-applicability" | "unmeasured"
+        )
 }
 
 fn severity(status: &str) -> u8 {
@@ -849,30 +836,18 @@ fn write_markdown(
             String::new(),
         ]);
     }
-    if let Some(context) = score_context(result) {
-        lines.extend([context, String::new()]);
-        lines.push(format!(
-            "**{}:** {}",
-            score_heading(result),
-            displayed_score(result)
-        ));
-    } else if let Some(score) = score {
+    if let Some(score) = score {
         lines.extend([
             "| Score | Rating |".into(),
             "|-------|--------|".into(),
             format!("| **{score}/100** {} | {} |", emoji(score), grade(score).1),
         ]);
     } else {
-        lines.push(displayed_score(result));
-    }
-    if let Some(estimate) = result["overallScore"]
-        .as_u64()
-        .filter(|_| provisional_score(result))
-    {
-        lines.extend([
-            String::new(),
-            format!("**Provisional audit score:** {estimate}/100 (measured-subset estimate)"),
-        ]);
+        lines.push(format!(
+            "**{}:** {}",
+            score_heading(result),
+            displayed_score(result)
+        ));
     }
     lines.push(String::new());
     if let Some(cap) = result.get("scoreCap") {
@@ -1459,7 +1434,10 @@ impl TerminalGroups {
             }
             _ => {}
         }
-        if s(row, "status") == "pass" || override_factor(row) == 0. {
+        if s(row, "status") == "pass"
+            || (status(row) != "not-measured" && !assessed_outcome(row))
+            || override_factor(row) == 0.
+        {
             return Ok(());
         }
         let pos = self
@@ -1558,34 +1536,12 @@ fn write_console(
         separator.clone(),
         "SONJOO SEO AUDIT REPORT".into(),
         format!(
-            "{domain} • {pages} page{}{}",
-            if pages > 1 { "s" } else { "" },
-            if conservative_bounds(result).is_some() {
-                String::new()
-            } else {
-                format!(" • {score}")
-            }
+            "{domain} • {pages} page{}",
+            if pages > 1 { "s" } else { "" }
         ),
         separator.clone(),
-        String::new(),
+        format!("{}: {score}", score_heading(result)),
     ];
-    lines.extend(score_context(result));
-    lines.push(format!(
-        "{}: {score}",
-        if conservative_bounds(result).is_some() {
-            score_heading(result)
-        } else {
-            "Health Score"
-        }
-    ));
-    if let Some(estimate) = result["overallScore"]
-        .as_u64()
-        .filter(|_| provisional_score(result))
-    {
-        lines.push(format!(
-            "Measured-subset estimate: {estimate}/100 (provisional)."
-        ));
-    }
     if let Some(notice) = browser_notice(result) {
         lines.push(format!("Browser coverage: {notice}"));
     } else if result["coverage"]["browser"]["state"] == "disabled" {
@@ -2026,6 +1982,28 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn optional_observations_and_excluded_checks_stay_out_of_issue_counts() {
+        let report = json!({"url":"https://example.test/","run":{"scoringVersion":11},
+            "categoryResults":[{"categoryId":"social","results":[
+                {"ruleId":"social-share-buttons","status":"warn","scoringRole":"advisory","advisory":true,"message":"Optional sharing widget"},
+                {"ruleId":"social-og-title","status":"fail","scoringRole":"not-applicable","message":"Outside test scope"},
+                {"ruleId":"social-og-image","status":"fail","scoringRole":"diagnostic","message":"Verified diagnostic problem"}
+            ]}]
+        });
+        for format in ["console", "markdown"] {
+            let output = render(&report, format).unwrap();
+            assert!(output.contains("Verified diagnostic problem"), "{format}");
+            assert!(!output.contains("Optional sharing widget"), "{format}");
+            assert!(!output.contains("Outside test scope"), "{format}");
+        }
+        let html = render(&report, "html").unwrap();
+        assert!(html.contains("Failed rules</dt><dd>1"));
+        assert!(html.contains("Rules with warnings</dt><dd>0"));
+        assert!(html.contains("Optional sharing widget"));
+        assert!(html.contains("Outside test scope"));
+    }
+
+    #[test]
     fn proportional_reporting_preserves_mixed_outcomes_without_a_provisional_grade() {
         let report = json!({
             "run":{"scoringVersion":11},"url":"https://example.test/", "crawledPages":3,
@@ -2040,7 +2018,15 @@ mod tests {
                 ]}]
         });
         let markdown = render(&report, "markdown").unwrap();
-        assert!(markdown.contains("**Provisional audit score:** 100/100"));
+        assert!(markdown.contains("**Minimum audit score:** 62.00 / 100"));
+        assert!(
+            !markdown
+                .split("## Category Breakdown")
+                .next()
+                .unwrap()
+                .contains("100/100")
+        );
+        assert!(markdown.contains("Measured checks only: 100/100"));
         assert!(markdown.contains("| :warning: Warnings | 1 |"));
         let console = render(&report, "console").unwrap();
         assert!(console.contains("100/100 (provisional)"));
@@ -2082,7 +2068,20 @@ mod tests {
                 assert!(
                     output.contains("available evidence cannot support an overall headline score")
                 );
-                assert!(output.contains("0.00 / 100") || output.contains(r"0\.00 / 100"));
+                assert!(
+                    output.contains("0.00–100.00 / 100") || output.contains(r"0\.00–100\.00 / 100")
+                );
+                if format != "llm" {
+                    let end = if format == "markdown" {
+                        "## Category Breakdown"
+                    } else {
+                        "Score reliability"
+                    };
+                    let header = output.split_once(end).unwrap().0;
+                    assert!(header.contains("Insufficient evidence"));
+                    assert!(!header.contains("0.00 / 100"));
+                    assert!(!header.contains("97/100"));
+                }
                 assert!(output.contains("cannot establish a useful positive lower bound"));
                 let category_coverage = if format == "markdown" {
                     r"measured 5 of 8 applicable criterion weight \(10 nominal\)"
@@ -2112,18 +2111,21 @@ mod tests {
             report["scoreHeadlineAvailable"] = json!(!withheld);
             for format in ["console", "markdown", "html"] {
                 let output = render(&report, format).unwrap();
-                let bound = output.find("Conservative lower bound").unwrap();
-                if format != "html" {
-                    assert!(output[..bound].contains("lowest score consistent"));
-                    assert!(output[..bound].contains("only measured checks"));
+                let (header, details) = output.split_once("Score reliability").unwrap();
+                assert!(!header.contains("92/100"), "{format}");
+                if withheld {
+                    assert!(header.contains("Insufficient evidence"), "{format}");
+                    assert!(!header.contains("84.06 / 100"), "{format}");
+                } else {
+                    assert!(header.contains("Minimum audit score"), "{format}");
+                    assert!(header.contains("84.06 / 100"), "{format}");
+                    assert!(details.contains("lowest score consistent"));
                 }
-                let following = &output[bound..];
-                assert!(following.contains("84.06 / 100"), "{format}");
+                assert!(details.contains("Measured checks only: 92/100"));
                 assert!(
-                    following.contains("84.06–96.33") || following.contains(r"84\.06–96\.33"),
+                    details.contains("84.06–96.33") || details.contains(r"84\.06–96\.33"),
                     "{format}"
                 );
-                assert!(!output[..bound].contains("92/100"), "{format}");
             }
             let xml = render(&report, "llm").unwrap();
             assert!(xml.contains(r#"<score-bounds lower="84.069" upper="96.324">Conservative lower bound: 84.06 / 100</score-bounds>"#));
@@ -2138,7 +2140,7 @@ mod tests {
         assert!(
             !render(&report, "console")
                 .unwrap()
-                .contains("Conservative lower bound")
+                .contains("Minimum audit score")
         );
         assert!(
             render(&report, "console")
@@ -2151,14 +2153,19 @@ mod tests {
         assert_eq!(conservative_bounds(&report), None);
         report["scoreReliability"] =
             json!({"state":"unavailable","blockedPages":1,"lowerBound":0,"upperBound":49});
-        assert_eq!(displayed_score(&report), "0.00 / 100");
+        assert_eq!(displayed_score(&report), "Insufficient evidence");
+        assert_eq!(conservative_bounds(&report), Some((0., 49.)));
         assert_eq!(lower_bound_label(0.049999999999999996), "0.04");
         assert_eq!(lower_bound_label(0.29), "0.29");
         report["scoreReliability"]["lowerBound"] = json!(0.049999999999999996);
         let archive = serde_json::to_vec(&report).unwrap();
         let restored: Value = serde_json::from_slice(&archive).unwrap();
         assert_eq!(conservative_bounds(&restored), conservative_bounds(&report));
-        assert_eq!(displayed_score(&restored), "0.04 / 100");
+        assert_eq!(displayed_score(&restored), "Insufficient evidence");
+        assert_eq!(
+            lower_bound_label(conservative_bounds(&restored).unwrap().0),
+            "0.04"
+        );
     }
 
     fn fixture() -> Value {

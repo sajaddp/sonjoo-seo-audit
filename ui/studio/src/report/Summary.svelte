@@ -103,11 +103,17 @@
       {#if id === 'score'}
         <section class="report-snapshot" data-widget={id}>
           <Overview {...data}/>
-          {#if lowerScore != null && bounds.lower !== bounds.upper}
+          {#if data.insufficient || (lowerScore != null && bounds.lower !== bounds.upper)}
             <details class="report-disclosure">
               <summary>{t('Score details')}</summary>
-              <strong>{t('Estimated range')} <bdi dir="ltr">{bounds.lower}–{bounds.upper} / 100</bdi>.</strong>
-              <p class="muted">{t('The summary shows the minimum score supported by this audit. Missing measurements may raise it.')}</p>
+              {#if data.insufficient}
+                <p class="muted">{t(result.scoreReliability?.restrictedRuleSelection
+                  ? 'Only selected checks ran. Run all checks to assess the site.'
+                  : 'Some measurements are missing. Review the findings before comparing scores.')}</p>
+              {:else}
+                <strong class="block">{t('Estimated range')} <bdi dir="ltr">{bounds.lower}–{bounds.upper} / 100</bdi>.</strong>
+                <p class="muted">{t('The summary shows the minimum score supported by this audit. Missing measurements may raise it.')}</p>
+              {/if}
               <div class="row">
                 {#each ['not-measured','unknown-applicability'] as outcome}
                   {#if count(outcome)}<a href={'#report-findings?status='+outcome}>{t(statusLabels[outcome])} ({count(outcome)})</a>{/if}

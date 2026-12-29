@@ -258,7 +258,7 @@ Weights `10, 7, 3, 1, 0` express local audit priorities. FCP, LCP and CLS use th
 | `content-mime-type` | 7 | `technical/document-type` (document), discrete | Check exact media type on an observable intended document. A header error is a joint vote with the transport type check. Meta-only authoring notes require separate review. |
 | `content-duplicate-description` | 7 | `content/duplicate-representation` (document), discrete | Only an observed peer comparison contributes. Absence and length already belong to separate diagnostic or title profile. |
 | `content-heading-hierarchy` | 3 | `a11y/heading-order` (document), discrete | Compare authored heading levels on a document with headings. No required editorial heading count. |
-| `content-heading-length` | 0 | Evidence only | Report nonempty headings with Sonjoo length below 10 or above 70 UTF-16 code units. This reported symptom overlaps a better-supported or scope-specific criterion. Keep it visible without assigning another budget. |
+| `content-heading-length` | 0 | Evidence only | Report nonempty headings with Sonjoo length below 10 or above 70 extended grapheme clusters. Headings that need dictionary segmentation remain unmeasured. This reported symptom overlaps a better-supported or scope-specific criterion. Keep it visible without assigning another budget. |
 | `content-heading-unique` | 0 | Evidence only | Find duplicate non-empty heading text in a document, ignoring case. This reported symptom overlaps a better-supported or scope-specific criterion. Keep it visible without assigning another budget. |
 | `content-text-html-ratio` | 0 | Evidence only | Measure the collected document’s text/HTML UTF-16-unit ratio and compare against local content-to-markup heuristics. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
 | `content-title-same-as-h1` | 0 | Evidence only | Compare normalized page title and first document H1; warn on identical content according to Sonjoo’s editorial policy. This reported symptom overlaps a better-supported or scope-specific criterion. Keep it visible without assigning another budget. |
@@ -404,7 +404,7 @@ Weights `10, 7, 3, 1, 0` express local audit priorities. FCP, LCP and CLS use th
 | Rule | Weight | Criterion and scope | Observation policy |
 | --- | ---: | --- | --- |
 | `url-slug-keywords` | 0 | Evidence only | Distinguish descriptive words from an opaque numeric, generic or dynamic route. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
-| `url-stop-words` | 0 | Evidence only | Apply an editorial cutoff to the share of common English stop words in slugs. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
+| `url-stop-words` | 0 | Evidence only | Apply an editorial cutoff to the share of common English or Persian stop words in slugs. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
 | `url-uppercase` | 0 | Evidence only | Warn on uppercase ASCII letters in the path; percent-escape hex digits and the query are excluded. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
 | `url-underscores` | 0 | Evidence only | Warn on literal underscores in the path. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
 | `url-double-slash` | 0 | Evidence only | Find repeated literal slashes in a path. The threshold is a review aid and lacks verified effect or page-purpose applicability. |

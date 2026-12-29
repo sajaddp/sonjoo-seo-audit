@@ -1396,8 +1396,12 @@ pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
         lines.push(super::LIMITED_CRAWL_SCOPE.into());
     }
     let bounds = super::conservative_bounds(result);
-    if super::score_is_withheld(result) || bounds == Some((0., 100.)) {
+    if super::score_is_withheld(result) || bounds.is_some_and(|(lower, upper)| upper - lower >= 50.)
+    {
         lines.push("Insufficient evidence. The available evidence cannot support an overall headline score.".into());
+    }
+    if super::minimum_score(result).is_some() {
+        lines.push("The minimum is the lowest score consistent with the evidence.".into());
     }
     if let Some((lower, upper)) = bounds {
         lines.push(format!(
@@ -1415,6 +1419,11 @@ pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
         || reliability["state"] == "unavailable"
     {
         lines.push("No numerical lower bound is available.".into());
+    }
+    if super::provisional_score(result)
+        && let Some(score) = result["overallScore"].as_u64()
+    {
+        lines.push(format!("Measured checks only: {score}/100 (provisional)."));
     }
     for (field, label) in [
         ("measuredPages", "Measured pages"),

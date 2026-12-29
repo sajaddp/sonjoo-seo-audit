@@ -118,7 +118,7 @@ export function conservativeScoreBounds(report) {
   return {
     lower: (cents / 100).toFixed(2),
     upper: (upperCents / 100).toFixed(2),
-    uninformative: lowerBound === 0 && upperBound === 100,
+    uninformative: upperBound - lowerBound >= 50,
   };
 }
 
@@ -191,11 +191,6 @@ export function affectedReach(fix, formatCount = counted) {
   return formatCount(destinations.observed, 'broken destination') + (destinations.sampled ? label(' in sample') : '') + ' · ' + pages;
 }
 
-export function boundLabel(report, bounds) {
-  if (scoreHeadlineWithheld(report) || bounds.uninformative) return t('Insufficient evidence');
-  return provisionalScore(report) ? t('Provisional') : t('Score unavailable');
-}
-
 export function minimumScore(report) {
   const bounds = conservativeScoreBounds(report);
   return bounds && !bounds.uninformative && !scoreHeadlineWithheld(report) && provisionalScore(report)
@@ -203,15 +198,12 @@ export function minimumScore(report) {
 }
 
 export function historyScoreNote(report, compact = false) {
-  const bounds = conservativeScoreBounds(report);
-  const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
-  if (insufficient) return t('Insufficient evidence');
-  if (bounds) {
-    if (compact) return boundLabel(report, bounds);
-    return `${boundLabel(report, bounds)} · ${t('Conservative lower bound')} ${isolateLtr(`${bounds.lower} / 100`)}`;
+  const minimum = minimumScore(report);
+  if (minimum != null) {
+    return compact ? t('Provisional') : `${t('Minimum audit score')} ${isolateLtr(`${minimum} / 100`)}`;
   }
-  if (provisionalScore(report)) return t('Insufficient evidence');
-  return null;
+  return scoreHeadlineWithheld(report) || provisionalScore(report) || conservativeScoreBounds(report)
+    ? t('Insufficient evidence') : null;
 }
 
 export function latestModelHistory(points) {
