@@ -115,8 +115,9 @@ fn verified_defects_affect_40_page_audit_and_static_geometry_cannot_score() {
         assert_eq!(report["scoreReliability"]["notApplicablePages"], 1);
     }
     let score = |report: &Value| report["overallScoreExact"].as_f64().unwrap();
+    let gap = score(&repaired) - score(&defective);
     println!(
-        "40-page controlled fixture: {} defective, {} repaired, contrast and media roles {:?}",
+        "40-page controlled fixture: {} defective, {} repaired, gap {gap} points, contrast and media roles {:?}",
         score(&defective),
         score(&repaired),
         ["a11y-color-contrast", "a11y-video-captions"].map(|rule| {
@@ -125,7 +126,7 @@ fn verified_defects_affect_40_page_audit_and_static_geometry_cannot_score() {
                 .count()
         }),
     );
-    assert!(score(&repaired) > score(&defective));
+    assert!(gap > 0., "Expected a positive repair gap, got {gap} points");
     assert_eq!(
         rows(&defective, "a11y-color-contrast")
             .filter(|row| row["scoringRole"] == "measured" && row["score"] == 0)

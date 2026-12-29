@@ -43,3 +43,7 @@ Measured FCP, LCP and CLS have relative weights of 10, 25 and 25. For the measur
 - Coverage exposes nominal, applicable and measured weights and counts. JSON includes `overallScoreExact`, `scoreReliability`, `categoryResults[].scoreCoverage` and any `scoreCap`. A positive numeric CI gate requires a measured score; a zero threshold leaves other configured gates active.
 
 Saved scores and evidence remain as recorded. Numeric history and comparison deltas require the same scoring model and comparable measured scope. Automatic history and scheduled deltas omit scoped crawl samples when their measured URL populations have not been matched. An explicit comparison can verify the recorded URL sets. `run.scoringVersion` identifies the recorded model.
+
+### Checking how the model responds to repairs
+
+The controlled tests subtract the defective version’s `overallScoreExact` from the repaired version’s value for the same pages and audit settings. The 10-page test requires a gap of at least two points for its combined metadata and header defects. The 40-page test checks that verified repairs increase the score. These gaps measure sensitivity to specific changes in the measured subset. They add no points to a site’s score.
