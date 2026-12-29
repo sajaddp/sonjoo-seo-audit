@@ -11,7 +11,7 @@ Try the [sample Sonjoo exports](../../guides/reports-and-coverage/#inspect-a-sam
 
 Open a saved or temporary report and select **Search this report → Ask AI**. Local search is the default and never contacts a model. If needed, open **AI settings**, [connect a provider and select a model](#review-page-text-in-sonjoo), then return and select **Refresh connection**. You can chat without saving page text or rerunning the audit.
 
-Try “Which issue should I fix first?” and then “How can I verify that fix?” Each message includes the question, the previous exchange if available and a limited summary of counts, priority fixes, matching checks and missing measurements. Sonjoo does not attach URLs or page text. Leave private information out of your questions. Verify answers against **All checks**.
+Try “Which issue should I fix first?” and then “How can I verify that fix?” Each message includes the question, the previous exchange if available and a limited summary of counts, priority fixes, matching checks and missing measurements. Sonjoo does not attach URLs or page text. Leave private information out of your questions. Select a linked check ID in the answer to review the recorded evidence. Use **All checks** to verify other claims.
 
 LM Studio and Ollama run locally. For external providers, confirm each message before sending. ChatGPT uses your plan allowance. API cost estimates use your configured price and a maximum estimated budget of 16,000 tokens per message. Actual charges can differ.
 
@@ -21,7 +21,7 @@ The dashboard keeps the last six exchanges in memory. **Clear chat** resets the 
 
 Use this when you want to check the content of several pages. For example, select a product page and a returns page, then ask “How long do customers have to return an order?” If one page says 14 days and another says 30, use the quotes to find the conflicting wording. Check the original pages before editing them.
 
-Start in **Settings → AI content review**. Connecting a model does not run an audit or send page text.
+Start in **Settings → AI settings**. Connecting a model does not run an audit or send page text.
 
 1. Choose a provider and connection method.
    - **LM Studio** works without a key. Load a text model, open **Developer** and start the local server on port 1234. Keep network sharing off. Select **Connect** in Sonjoo. Sonjoo lists loaded text models at `127.0.0.1` using [LM Studio’s native API](https://lmstudio.ai/docs/developer/rest/list). Servers requiring an access token are not supported.

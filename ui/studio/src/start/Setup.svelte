@@ -103,6 +103,7 @@
   const destination = $derived(listing ? '' : website);
   const origin = $derived(destination ? new URL(destination).origin : '');
   const disabled = $derived(starting || restoring || profileLoading || profileFailed || !!activeRun || findingInfo || !defaults);
+  const hasProfiles = $derived(profileRows.length > 0 || frozenProfile?.origin === profileOrigin);
   const profileValue = $derived(selectedProfile?.sourceAuditId ? 'recorded' : selectedProfile ? String(selectedProfile.id) : '');
   const reviewSummary = $derived(review?.showSummary());
   const categoryCount = $derived(configuration?.categories().length ?? 0);
@@ -219,7 +220,7 @@
             : found.find(({ isDefault }) => isDefault);
         profileStatus = explicit && !picked
           ? t('The requested profile is unavailable. Select another profile or run with application defaults.')
-          : picked ? '' : found.length ? t('This site has no default profile.') : t('No crawl profiles saved for this site.');
+          : !picked && found.length ? t('This site has no default profile.') : '';
         applyProfile(picked);
       } catch {
         if (token !== profileSerial) return;
@@ -243,7 +244,14 @@
 
   function edit(event) {
     const control = event.target;
-    if (error) showError('');
+    if (error) {
+      // Changing an unrelated option doesn't correct an invalid destination or page limit.
+      const scope = control.name === 'audit-mode' ? control.value : mode;
+      const addressError = invalidInput?.id === 'audit-address' && scope !== 'list' && (!website || website.length > 2048);
+      const limitError = invalidInput?.id === 'audit-page-limit' && (scope === 'crawl' || scope === 'sitemap')
+        && (!invalidInput.value || !invalidInput.validity.valid);
+      if (!addressError && !limitError) showError('');
+    }
     if (control.name) manual.add(control.name === 'audit-mode' ? 'mode' : control.name);
     if (control !== review.approve()) review.invalidate();
     if (control.id !== 'approve-sign-in') fields.approve = false;
@@ -284,6 +292,9 @@
     if (!required && field.value === '' && !field.validity.badInput) return null;
     const value = field.valueAsNumber;
     if (Number.isInteger(value) && value >= Number(field.min) && value <= Number(field.max)) return null;
+    if (field.id === 'audit-page-limit') {
+      return t(value > Number.MAX_SAFE_INTEGER ? 'Page limit is too large. Enter a smaller number.' : 'Enter a whole number of pages, at least 1.');
+    }
     return t('{name} must be a whole number between {min} and {max}.', { name, min: field.min, max: field.max });
   }
 
@@ -547,7 +558,7 @@
 
 <header class="page-header">
   <div class="page-heading">
-    <h1>{t(welcome ? 'What would you like to audit?' : 'New audit')}</h1>
+    <h1 class="text-balance">{t(welcome ? 'What would you like to audit?' : 'New audit')}</h1>
     <p class="page-description">{t('Only audit sites you have permission to check.')}</p>
   </div>
 </header>
@@ -611,8 +622,9 @@
             onclick={() => { files = new DataTransfer().files; manual.add('urlList'); tick().then(() => form.elements['audit-urls'].focus()); }}>{t('Remove CSV')}</button>
         </div>
       </div>
+      <a class="run-jump" href="#audit-review-title">{t('Review and run')}<Icon name="arrow" size={16} /></a>
       <div class="run-profile-controls" hidden={!profileOrigin}>
-        <label class="field run-field">
+        <label class="field run-field" hidden={!hasProfiles}>
           <span class="label">{t('Crawl profile')}</span>
           <select id="audit-profile" aria-label={t('Crawl profile')} value={profileValue} disabled={profileLoading} onchange={chooseProfile}>
             <option value="">{t('Application defaults')}</option>
@@ -621,8 +633,8 @@
           </select>
         </label>
         <a href={profileHref(website)}>{t('Manage profiles for this site')}</a>
-        <p class="run-hint">{t('Changes to these settings apply only to this audit.')}</p>
-        <p class="run-hint profile-status" role="status">{profileStatus}
+        <p class="run-hint" hidden={!hasProfiles}>{t('Changes to these settings apply only to this audit.')}</p>
+        <p class="run-hint profile-status" role="status" hidden={!profileStatus}>{profileStatus}
           {#if profileRetry}
             <button type="button" class="button lib-small-button" onclick={() => { profileOrigin = undefined; loadProfiles(true); }}>{t('Retry profiles')}</button>
           {/if}
@@ -644,7 +656,6 @@
       <fieldset id="audit-google" tabindex="-1" class="run-google stack" hidden={privateRun}>
         <GoogleOptions bind:this={google} describe={label => searchSummary = label} />
       </fieldset>
-      <a class="run-jump" href="#audit-review-title">{t('Review and run')}<Icon name="arrow" size={16} /></a>
     </section>
     <details class="run-options run-disclosure" bind:open={optionsOpen}>
       <summary title={t('Rendering, evidence, crawl limits and rules')}><span>{t('Checks and collection')}</span></summary>

@@ -1,6 +1,6 @@
 <script>
   import { tick, untrack, onDestroy } from 'svelte';
-  import { t, isolateLtr } from '../../../workbench/locale.js';
+  import { t, isolateLtr, language } from '../../../workbench/locale.js';
   import { api, safeAddress, urlDetailHref } from '../../../workbench/core.js';
   import Evidence from './Evidence.svelte';
   import { structuredEvidence } from './evidence.js';
@@ -10,6 +10,7 @@
   const { findingMessage, ruleStatus, reasons, scoringRoleLabels } = evidence;
   const {row} = entry;
   const size = 10;
+  const number = new Intl.NumberFormat(language);
   let serial = 0;
   let offset = $state(0), retryOffset = $state(0), total = $state(0);
   let affected = $state(referring), loading = $state(false), retry = $state(false), loaded = $state(false);
@@ -34,7 +35,9 @@
       offset = start;
       results = data.pages ?? [];
       total = data.total ?? 0;
-      status = total ? (offset+1)+'–'+(offset+results.length)+' of '+total+' '+(total===1?'page':'pages') : t('No matching page results.');
+      status = total ? t(total === 1 ? '{range} of {count} page' : '{range} of {count} pages', {
+        range: isolateLtr(number.format(offset + 1) + '–' + number.format(offset + results.length)), count: number.format(total),
+      }) : t('No matching page results.');
       retry = false;
       loaded = true;
       await tick();

@@ -11,7 +11,7 @@
   <span class="muted">{t('Audit health')}</span>
   <strong class="block">{t(health)}</strong>
   {#if partial && health !== 'Insufficient data'}
-    <small class="muted">{t('Based on partial measurements')}</small>
+    <span class="muted">{t('Based on partial measurements')}</span>
   {/if}
 </div>
 <dl class="report-metrics">

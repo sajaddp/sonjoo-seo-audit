@@ -1,5 +1,6 @@
 <script>
   import { onDestroy, tick, untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { api, indexabilityNames, reportHref, safeAddress, siteArchitectureHref, statusClasses, urlDetailHref, urlDetailRoute } from '../../../workbench/core.js';
   import { inventoryKeys, pageSizes, shareable } from '../../../workbench/inventory.js';
   import { t } from '../../../workbench/locale.js';
@@ -24,6 +25,7 @@
   const address = untrack(() => context.result.url ?? context.audit?.startUrl);
   const site = safeAddress(address);
   let grid = $state(), inspector, prompts, charts, performance = $state(), social;
+  const narrow = new MediaQuery('(max-width: 760px)');
   let roster, toolsTitle, redirects, evidence, opener;
   let applied = $state.raw(new URLSearchParams());
   let scope = $state.raw(null);
@@ -235,6 +237,11 @@
   }
 </script>
 
+{#snippet relatedViews()}
+  {#if !context.retained}<a href="#crawl-comparison"><Icon name="compare" size={16}/> {t('Compare crawl URLs')}</a>{/if}
+  {#if context.architectureAvailable}<a href={siteArchitectureHref()}><Icon name="scope-crawl" size={16}/> {t('Open Site Architecture')}</a>{/if}
+{/snippet}
+
 <div class="investigation-crawl">
   <div id="crawl-list-view" class="investigation-stack" bind:this={roster} hidden={!!selected && (!rosterStarted || !!selected.from)}>
     {#if invalidView}<p role="alert">{t('Shared view unavailable. A column or filter is invalid. Showing the saved report.')}</p>{/if}
@@ -242,12 +249,12 @@
       <h2 tabindex="-1">{t('Crawl Explorer')}</h2>
       <div class="inventory-links">
         <button type="button" class="inventory-tools-jump" onclick={() => focusItem(toolsTitle, 'start')}><Icon name="settings" size={16}/> {t('Page tools')}</button>
-        {#if !context.retained}<a href="#crawl-comparison"><Icon name="compare" size={16}/> {t('Compare crawl URLs')}</a>{/if}
-        {#if context.architectureAvailable}<a href={siteArchitectureHref()}><Icon name="scope-crawl" size={16}/> {t('Open Site Architecture')}</a>{/if}
+        {#if !narrow.current}{@render relatedViews()}{/if}
       </div>
     </header>
     <Inventory bind:this={grid} {endpoint} pdfAvailable={context.pdfAvailable} {onloaded} {onloadstart} {onlayout} onsettled={() => prompts.setBlocked(false)}/>
     <h3 tabindex="-1" bind:this={toolsTitle}>{t('Page tools')}</h3>
+    {#if narrow.current}<div class="inventory-links">{@render relatedViews()}</div>{/if}
     <div class="inventory-tools">
       {#if site}<Segments {grid} {site} profile={context.result.run?.siteProfile}/>{/if}
       <details class="investigation-disclosure" id="ai-content-review">

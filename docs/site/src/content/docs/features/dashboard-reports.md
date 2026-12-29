@@ -11,9 +11,9 @@ On desktop, the sidebar puts the current report or project tools first. Expand *
 
 Open the date beside **Audit report** in a saved report to switch to a recent audit of that domain. Check the URL and audit ID when two audits have the same timestamp. Use **Reports** to browse the full history.
 
-Choose **Bookmark report** on a saved audit to add it to **Saved**. Bookmarks store report IDs in this browser. Removing a bookmark keeps the report.
+Choose **Bookmark report** to pin a saved audit in **Bookmarks**. The browser stores only report IDs. For recent reports, the list also shows the site and audit date. Removing a bookmark keeps the report in **Reports**.
 
-**Search this report** works locally without AI. Search by rule name or select **What was not measured?** to see checks that lack evidence. Open a result to inspect the finding.
+**Search this report** works locally without AI. Search by rule name or select **What was not measured?** to see checks that lack evidence. Open a result to inspect the finding or select **Show all results** to see every match in **All checks**. Use Back to return to the search.
 
 Select **Ask AI** to [discuss the report with a connected model](../../ai/review-reports/#ask-about-a-report). Your local search stays separate. For a review of actual page text, open **Pages → AI content review**.
 

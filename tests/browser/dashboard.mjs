@@ -398,13 +398,45 @@ try {
   await bookmark.click();
   await page.reload();
   await page.getByRole('button', { name: 'Remove bookmark', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Saved', exact: true }).click();
-  const savedReports = page.getByRole('dialog', { name: 'Saved' });
+  await page.getByRole('button', { name: 'Bookmarks', exact: true }).click();
+  const savedReports = page.getByRole('dialog', { name: 'Bookmarks' });
   assert.equal(await savedReports.getByRole('link').getAttribute('href'), report);
-  await savedReports.getByRole('button', { name: /Remove bookmark/ }).click();
+  await savedReports.locator('a strong bdi').waitFor();
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('sonjoo.bookmarks'))), [report.split('/').pop()]);
+  await savedReports.getByRole('button', { name: /Remove bookmark/ }).press('Enter');
   await savedReports.getByText('Bookmark a saved report to find it here.').waitFor();
+  assert(await savedReports.getByRole('button', { name: 'Close' }).evaluate(node => node === document.activeElement));
+  assert.equal(await savedReports.getByRole('link', { name: 'Browse reports' }).getAttribute('href'), '/history');
   await page.keyboard.press('Escape');
   await bookmark.waitFor();
+  // Start directly in the summary, without first using the sidebar shortcut.
+  const localSearch = page.locator('#ask-sonjoo');
+  const checks = page.locator('#report-findings');
+  for (const term of ['links-', 'core-']) {
+    await localSearch.fill(term);
+    await localSearch.press('Enter');
+    const more = page.locator('.ask-response a[href="#report-findings"]');
+    const total = (await more.locator('strong').innerText()).match(/^First 5 of (\d+)$/)[1];
+    await more.press('Enter');
+    await checks.waitFor();
+    assert.equal(new URL(page.url()).hash, '#report-findings');
+    assert.equal(await checks.getByRole('searchbox').inputValue(), term);
+    assert.match(await checks.locator('.report-list-count').innerText(), new RegExp('\\b' + total + '\\b'));
+    await page.goBack();
+    await page.locator('#ask-sonjoo:focus').waitFor();
+    await more.waitFor();
+  }
+  await page.getByRole('button', { name: 'What should I fix first?' }).click();
+  const allIssues = page.locator('.ask-response a[href="#fix-queue?all"]');
+  await allIssues.press('Enter');
+  const issueFilter = page.locator('#fix-queue').getByRole('searchbox');
+  await issueFilter.fill('no-such-repair');
+  await page.goBack();
+  await allIssues.press('Enter');
+  await page.locator('#fix-queue .report-issue-row').first().waitFor();
+  assert.equal(await issueFilter.inputValue(), '');
+  await page.goBack();
+  await page.locator('#ask-sonjoo:focus').waitFor();
   const summaryLink = page.locator('.report-nav a[href="#report"]');
   await summaryLink.waitFor();
   await summaryLink.focus();
@@ -417,7 +449,7 @@ try {
   await page.goForward();
   await page.locator('#fix-queue').waitFor();
   assert.equal(await page.locator('#sidebar').evaluate(node => node.offsetWidth), 56);
-  const savedButton = page.getByRole('button', { name: 'Saved', exact: true });
+  const savedButton = page.getByRole('button', { name: 'Bookmarks', exact: true });
   await savedButton.click();
   await page.setViewportSize({ width: 390, height: 844 });
   await savedReports.waitFor({ state: 'hidden' });
@@ -566,6 +598,12 @@ try {
       .replace('{name}', catalog.messages.Validation[code])
       .replace('{reason}', catalog.messages['a fix validation report'][code]);
     assert((await anotherTab.locator('.report-snapshot-note').innerText()).includes(fallback), code);
+    if (code === 'fa') {
+      const field = anotherTab.locator('#ask-sonjoo');
+      await field.fill('توضيحات متا'); // Arabic yeh from a non-Persian keyboard.
+      await field.press('Enter');
+      await anotherTab.locator('.ask-response a[href="#finding-core-description-present"]').getByText('وجود توضیحات متا').waitFor();
+    }
     await anotherTab.goto(base + '/settings');
   }
   await anotherTab.setViewportSize({ width: 390, height: 844 });

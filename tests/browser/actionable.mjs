@@ -172,6 +172,7 @@ try {
   await page.evaluate(() => localStorage.removeItem('sonjoo.summary.layout'));
   await page.setViewportSize({ width: 1360, height: 980 });
   const queue = baseline.result.reportSummary.repairQueue;
+  assert.equal(await report.locator('.report-metrics a').first().getAttribute('href'), '#crawl-explorer?measurement=measured');
   await page.getByRole('link', { name: 'Search this report', exact: true }).press('Enter');
   const prompt = report.locator('#ask-sonjoo');
   await report.locator('#ask-sonjoo:focus').waitFor();
@@ -185,7 +186,7 @@ try {
   await answer.locator('a').first().waitFor();
   assert.equal(await answer.locator('a').first().getAttribute('href'), '#fix-' + queue[0].ruleId);
   if (queue.length > 3) {
-    await answer.locator('a[href="#fix-queue"]').getByText('First 3 of ' + queue.length).waitFor();
+    await answer.locator('a[href="#fix-queue?all"]').getByText('First 3 of ' + queue.length).waitFor();
   }
   await prompt.fill('private-test-prompt');
   await prompt.press('Enter');
@@ -213,7 +214,8 @@ try {
     }
     assert.equal(body.action, 'report-chat');
     chatCalls.push(body);
-    return route.fulfill({ json: { answer: 'Check the evidence. <img src=x>' } });
+    return route.fulfill({ json: { answer: chatCalls.length === 1
+      ? 'Check the evidence. <img src=x>' : 'Review ' + linkRule + ' and unknown-rule.' } });
   };
   await page.route('**/api/measurements', providerRoute);
   await prompt.fill('private-test-prompt');
@@ -244,8 +246,37 @@ try {
   await send.click();
   await chatLog.locator('p').nth(1).waitFor();
   assert.deepEqual(chatCalls[1].previous, { question: 'What failed?', answer: 'Check the evidence. <img src=x>' });
+  const citation = chatLog.getByRole('link', { name: linkRule });
+  assert.equal(await chatLog.getByRole('link').count(), 1);
+  assert.equal(await citation.getAttribute('href'), '#fix-' + linkRule);
+  await citation.press('Enter');
+  await main.locator('h3#fix-' + linkRule).waitFor();
+  // Two visits to Summary should remember two separate origins, even for the same issue.
+  await page.locator('.report-nav a[href="#report"]').click();
+  const priorityLink = report.locator('.report-priority-list a').first();
+  await priorityLink.press('Enter');
+  await fixQueue.waitFor();
+  await page.goBack();
+  await report.locator('.report-priority-list a:focus').waitFor();
+  await page.goBack();
+  await main.locator('h3#fix-' + linkRule).waitFor();
+  await page.goBack();
+  await chatLog.locator('a:focus').waitFor();
+  await editor.press('Enter');
+  const showRepairs = report.getByRole('checkbox', { name: 'Show Repair priorities' });
+  await showRepairs.uncheck();
+  await citation.waitFor();
+  await showRepairs.check();
+  await editor.press('Enter');
+  assert.equal(await chatLog.locator('p').count(), 2);
+  assert.equal(chatCalls.length, 2);
+  await chatInput.fill('Unsent draft');
+  await approve.check();
   await ask.getByRole('button', { name: 'Clear chat' }).click();
   assert.equal(await chatLog.innerText(), '');
+  assert.equal(await chatInput.inputValue(), 'Unsent draft');
+  assert(!await approve.isChecked() && await send.isDisabled());
+  assert(await chatInput.evaluate(node => document.activeElement === node));
   await ask.getByRole('button', { name: 'Search this report' }).click();
   assert.equal(await prompt.inputValue(), 'private-test-prompt');
   await prompt.clear();

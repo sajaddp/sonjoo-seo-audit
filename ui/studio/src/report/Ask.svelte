@@ -4,8 +4,12 @@
   import Icon from '../Icon.svelte';
   import Chat from './Chat.svelte';
 
-  type Answer = { title: string; detail: string; href: string };
-  let { answer, chatSummary }: { answer: (question: string) => Answer[]; chatSummary: (question: string) => object } = $props();
+  type Answer = { title: string; detail: string; href: string; search?: string };
+  let { answer, chatSummary, ruleHref }: {
+    answer: (question: string) => Answer[];
+    chatSummary: (question: string) => object;
+    ruleHref: (rule: { ruleId: string }) => string | null;
+  } = $props();
   let ai = $state(false);
   let query = $state('');
   let question = $state('');
@@ -20,7 +24,7 @@
     query = '';
     input?.focus({preventScroll: true});
     await tick();
-    if (question) output?.scrollIntoView({block: 'nearest'});
+    if (question) output?.querySelector('a')?.scrollIntoView({block: 'nearest'});
   }
 </script>
 
@@ -30,7 +34,7 @@
     <Icon name={ai ? 'search' : 'spark'} size={16}/>{t(ai ? 'Search this report' : 'Ask AI')}
   </button>
 </div>
-<Chat active={ai} {chatSummary}/>
+<Chat active={ai} {chatSummary} {ruleHref}/>
 {#if !ai}
   <form class="ask-field" role="search" aria-label={t('Search this report')} onsubmit={event => {
     event.preventDefault();
@@ -52,7 +56,7 @@
         <button type="button" class="inline-action" onclick={() => ask('')}>{t('Clear')}</button>
       </div>
       {#each results as result}
-        <a href={result.href}><strong dir="auto">{result.title}</strong>
+        <a href={result.href} data-search={result.search}><strong dir="auto">{result.title}</strong>
           {#if result.detail}<span dir="auto">{result.detail}</span>{/if}
         </a>
       {:else}

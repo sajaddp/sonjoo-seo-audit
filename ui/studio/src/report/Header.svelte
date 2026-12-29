@@ -129,7 +129,10 @@
   <span>{scoringModelLabel(version)}</span>
   {#if validation && Number.isFinite(result.overallScore)}<span>{t('Score covers the selected checks.')}</span>{/if}
   {#if result.completionState === 'completed-with-gaps'}<span class="report-chip" data-tone="warn">{t('Completed with gaps')}</span>{/if}
-  {#if retained}<span>{t(saveFailed ? 'Retry saving or export a copy.' : 'Save to keep this report in your library.')}</span>{/if}
+  {#if retained}
+    <span>{t('An unsaved report stays available for up to 15 minutes or until another audit starts.')}
+      {#if saveFailed}{t('Retry saving or export a copy.')}{/if}</span>
+  {/if}
   <bdi class="report-id">{id}</bdi>
 </div>
 {#if review}<CrawlReviewResults audit={review}/>{/if}

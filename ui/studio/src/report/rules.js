@@ -29,7 +29,17 @@ export function severityBreakdown(row, fix, formatCount = counted) {
 }
 
 export function searchable(value) {
-  return String(value ?? '').toLocaleLowerCase().replace(/e[- ]+e[- ]+a[- ]+t/g, 'eeat').trim();
+  return String(value ?? '').toLocaleLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/e[- ]+e[- ]+a[- ]+t/g, 'eeat').trim();
+}
+
+// Prefer rule matches over sample URLs shared by many checks.
+export function searchRules(rows, value, fixesByRule) {
+  const query = searchable(value);
+  if (!query) return rows;
+  const direct = rows.filter(entry => entry.haystack?.includes(query) || searchable(entry.name).includes(query)
+    || needsReview(fixesByRule.get(entry.id)) && 'needs verification'.includes(query));
+  return direct.length ? direct : rows.filter(entry => entry.pageText?.includes(query));
 }
 
 export function decodeHash() {

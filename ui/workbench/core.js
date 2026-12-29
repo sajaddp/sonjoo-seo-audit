@@ -126,6 +126,7 @@ export function issueAction({ ruleId, status }) {
   if (status !== 'fail' && status !== 'warn') return null;
   switch (ruleId) {
     case 'core-viewport-present': return 'Add a mobile viewport tag';
+    case 'images-broken': return 'Fix broken images';
     case 'links-broken-internal': return 'Fix broken internal links';
     case 'links-internal-present': return 'Add internal links';
     case 'links-invalid': return 'Fix invalid links';

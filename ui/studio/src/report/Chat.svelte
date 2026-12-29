@@ -3,12 +3,13 @@
   import { t } from '../../../workbench/locale.js';
   import { accountName, providers, setupRequest } from '../explorer/providers.js';
 
-  let { active, chatSummary } = $props();
+  let { active, chatSummary, ruleHref } = $props();
   let connection = $state.raw(null);
   let external = $derived(connection && !['ollama', 'lmstudio'].includes(connection.provider));
   let history = $state.raw([]);
   let draft = $state('');
   let consent = $state(false);
+  let cleared = $state(false);
   let busy = $state(false);
   let error = $state('');
   let input = $state(), log = $state(), controller;
@@ -22,6 +23,7 @@
 
   async function refresh() {
     const { signal } = controller;
+    cleared = false;
     busy = true;
     consent = false;
     error = '';
@@ -43,12 +45,21 @@
     }
   }
 
+  function clearChat() {
+    history = [];
+    consent = false;
+    error = '';
+    cleared = true;
+    input?.focus();
+  }
+
   async function send(event) {
     event.preventDefault();
     const question = draft.trim();
     if (!question || busy || !connection?.model || (external && !consent)) return;
     const { signal } = controller;
     const { provider, model, connectionId, ratePerMillion } = connection;
+    cleared = false;
     busy = true;
     consent = false;
     error = '';
@@ -80,13 +91,16 @@
       <div class="row justify-between text-sm">
         <bdi dir="ltr">{connection.chatgpt ? accountName(connection.chatgpt.index) : providers[connection.provider][0]} · {connection.model}</bdi>
         {#if history.length}
-          <button type="button" class="inline-action" disabled={busy} onclick={() => { history = []; consent = false; error = ''; draft = ''; }}>{t('Clear chat')}</button>
+          <button type="button" class="inline-action" disabled={busy} onclick={clearChat}>{t('Clear chat')}</button>
         {/if}
       </div>
       <div class="ask-history" role="log" aria-label={t('Ask Sonjoo')} bind:this={log}>
         {#each history as turn}
           <strong class="block" dir="auto">{turn.question}</strong>
-          <p dir="auto">{turn.answer}</p>
+          <p dir="auto">{#each turn.answer.split(/(\b[a-z0-9]+(?:-[a-z0-9]+)+\b)/) as part, index}
+            {const href = $derived(index % 2 && ruleHref({ ruleId: part }))}
+            {#if href}<a {href} dir="ltr">{part}</a>{:else}{part}{/if}
+          {/each}</p>
         {/each}
       </div>
       <form class="grid grid-cols-1 gap-2" onsubmit={send}>
@@ -108,13 +122,14 @@
             </span>
           </label>
         {:else}
-          <small class="muted">{t('The local model uses a summary of checks and the last exchange.')}</small>
+          <p class="muted text-sm">{t('The local model uses a summary of checks and the last exchange.')}</p>
         {/if}
       </form>
     {:else if !busy}
       <p>{t('Connect a model to ask questions about this report.')}</p>
     {/if}
     {#if busy}<p role="status">{t('Loading…')}</p>{/if}
+    {#if cleared}<span class="sr-only" role="status">{t('Chat cleared.')}</span>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if !busy && (error || !connection?.model)}
       <div class="row">

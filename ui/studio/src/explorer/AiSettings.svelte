@@ -110,13 +110,16 @@
 
 <section id="ai" aria-labelledby="ai-title" bind:this={section}>
   <div class="stack">
-    <h2 id="ai-title">{t('AI content review')}</h2>
-    <p>{t('Find conflicting answers across pages. Ask “How long do customers have to return an order?” and compare quotes from the product and returns pages.')}</p>
-    <ol>
-      <li>{t('In “{crawl}”, enable “{save}” before starting.', { crawl: t('Website crawl'), save: t('Save text for content analysis') })}</li>
-      <li>{t('In the report, open {pages} → {review} and select the pages to compare.', { pages: t('Pages'), review: t('AI content review') })}</li>
-    </ol>
-    <p class="muted">{t('Use Ask AI in a report to discuss its findings. Page text is only needed for content review.')}</p>
+    <h2 id="ai-title">{t('AI settings')}</h2>
+    <p>{t('Use Ask AI in a report to discuss its findings. Page text is only needed for content review.')}</p>
+    <details class="run-disclosure">
+      <summary>{t('AI content review')}</summary>
+      <p>{t('Find conflicting answers across pages. Ask “How long do customers have to return an order?” and compare quotes from the product and returns pages.')}</p>
+      <ol>
+        <li>{t('In “{crawl}”, enable “{save}” before starting.', { crawl: t('Website crawl'), save: t('Save text for content analysis') })}</li>
+        <li>{t('In the report, open {pages} → {review} and select the pages to compare.', { pages: t('Pages'), review: t('AI content review') })}</li>
+      </ol>
+    </details>
     <p><a href="https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/" target="_blank" rel="noopener noreferrer">{t('Run audits from an AI assistant using MCP')}</a></p>
   </div>
   <form class="stack" autocomplete="off" onsubmit={submit}>
@@ -185,8 +188,8 @@
     </fieldset>
     {#if ready}
       <div class="stack">
-        <p>{t('Already saved page text? Open that report. Otherwise, start a new website crawl.')}</p>
-        <div class="row"><a href="/run?mode=crawl" class="button">{t('New audit')}</a><a href="/history">{t('Browse reports')}</a></div>
+        <p>{t('Open a report and choose Ask AI. If it’s already open, select Refresh connection.')}</p>
+        <div class="row"><a href="/history" class="button">{t('Browse reports')}</a><a href="/run?mode=crawl">{t('New audit')}</a></div>
       </div>
     {/if}
   </form>

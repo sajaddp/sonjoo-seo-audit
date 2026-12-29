@@ -50,9 +50,10 @@
   </a>
   {#if measured}
     <div class="outcomes min-w-0 flex-1">
-      <a class="inline-action" href={report + '#report-findings'}>
-        {t('Scored checks across pages')} <Icon name="arrow" size={17} />
-      </a>
+      <div class="row justify-center">
+        <strong>{t('Scored checks across pages')}</strong>
+        <a class="inline-action" href={report + '#report-findings'}>{t('All checks')} <Icon name="arrow" size={17} /></a>
+      </div>
       <dl class="grid grid-cols-3 gap-2">
         {#each checks as check}
           <div class={check.tone}>

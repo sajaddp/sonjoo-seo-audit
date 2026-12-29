@@ -54,13 +54,13 @@
     <div class={['activity-scan', {'is-cancelling': cancelling}]} aria-hidden="true"></div>
   {/if}
   {#if collecting && run.crawl}
-    <p class="activity-counts">{t('{found} URLs found · {fetched} pages fetched', {found: run.crawl.discovered ?? 0, fetched: run.crawl.crawled ?? 0})}</p>
+    <p class="activity-counts">{t('Discovered URLs')} {run.crawl.discovered ?? 0} · {t('Pages fetched')} {run.crawl.crawled ?? 0}</p>
   {:else if !collecting && total}
     <p class="activity-counts">
       {#if !run.args?.crawl && !completed && run.diagnostics?.httpStatus && !run.lastCheckedCategory}
         {t('Page received (HTTP {status}) · Checks pending', {status: run.diagnostics.httpStatus})}
       {:else}
-        {t('{completed} of {total} pages checked', {completed, total})}
+        {t(total === 1 ? '{completed} of {total} page checked' : '{completed} of {total} pages checked', {completed, total})}
         {#if run.lastCheckedCategory} · {t('Last checked: {category}', {category: t(run.lastCheckedCategory)})}{/if}
       {/if}
     </p>
