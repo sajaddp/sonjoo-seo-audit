@@ -30,7 +30,7 @@ sonjoo --help
 sonjoo self doctor
 ~~~
 
-`sonjoo self doctor` reports the engine version, history database location, embedded dashboard, Chromium availability and [optional agent skill compatibility](../../ai/agent-skills/#check-compatibility).
+`sonjoo self doctor` reports the engine version, history database location, embedded dashboard, Chromium availability and [optional agent skill compatibility](../../ai/agent-skills/#check-compatibility). It shows the last known stable version offline. Run [`sonjoo self update --check`](../../cli/commands/#check-for-cli-updates) to refresh the result without installing anything.
 
 If your shell cannot find `sonjoo`, add Cargo's binary directory to `PATH`. The default is `$HOME/.cargo/bin` on macOS and Linux and `%USERPROFILE%\.cargo\bin` on Windows. If you use `CARGO_INSTALL_ROOT`, look for `bin` under that directory.
 

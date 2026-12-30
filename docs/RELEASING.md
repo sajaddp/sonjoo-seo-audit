@@ -38,6 +38,8 @@ git push origin "v$version"
 
 The tag must match the Cargo version. To supply release notes, include `docs/releases/vX.Y.Z.md` in the tagged commit. If the file is absent or empty, GitHub generates the notes.
 
+To flag withdrawn builds in CLI checks, add a separate line such as `<!-- sonjoo-withdrawn: 1.2.3, 1.2.4 -->` to the latest stable release notes. Use exact versions without a leading `v` and carry the list into subsequent releases. Omit the line if there are no withdrawals. Publish a safe replacement as the latest stable release before listing a withdrawn build. The CLI never infers a withdrawal from a missing tag.
+
 The documentation deployment reads the latest published tag and uploaded assets from GitHub after publication. Keep the local download snapshot in `docs/site/src/lib/release.json` tied to a published release.
 
 Once the version check passes, GitHub runs all development checks and builds and tests the packages in parallel. Each tag builds its own bundle, independently of any run on `main` or manual rehearsal.

@@ -181,6 +181,8 @@ fn load_with_defaults(
     config = merge_configs(&config, cli);
     if let Some(object) = config.as_object_mut() {
         object.remove("_runtime");
+        // CLI release notices are global and must not affect saved crawl identity.
+        object.remove("updates");
     }
     Ok(LoadedConfig {
         config,
