@@ -1123,6 +1123,16 @@ try {
   assert.equal(await table.locator('tbody a').last().getAttribute('data-crawl-url'), fixture('/scale-10000'));
   assert(requests.every(({ limit }) => limit <= 100), JSON.stringify(requests));
   assert(requests.some(({ limit, offset }) => limit === 100 && offset === 9900));
+  await page.route(mockCrawl, route => route.fulfill({ json: { total: 1, rows:
+    [{ url: alpha, status: 200, cls: 0.1001 }], scope: { mode: 'linked' }, coverage: { measured: 1 } } }));
+  await page.evaluate(() => localStorage.setItem('sonjoo-language', 'fa'));
+  await page.reload();
+  await main.getByRole('button', { name: 'عملکرد', exact: true }).click();
+  await main.locator('.band-charts section').nth(1).getByRole('button').click();
+  await main.getByText('۰٫۱۰۰۱', { exact: true }).waitFor();
+  await main.getByRole('button', { name: /خروجی JSON · ۱–۱/ }).waitFor();
+  assert.equal(await main.locator('.band-charts').evaluate(n => getComputedStyle(n).direction), 'rtl');
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, [], 'No dashboard JavaScript errors');
   await context.close();
 } finally {

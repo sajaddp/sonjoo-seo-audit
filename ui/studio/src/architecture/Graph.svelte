@@ -250,7 +250,7 @@
     </div>
     <div class="architecture-map-zoom" role="group" aria-label={t('Map zoom controls')}>
       <button type="button" aria-label={t('Zoom out')} disabled={scale <= floor} onclick={() => setZoom(scale / 1.25)}>−</button>
-      <output class="architecture-map-scale" aria-label={t('Map zoom')} aria-live="off">{Math.round(scale * 100)}%</output>
+      <output class="architecture-map-scale" aria-label={t('Map zoom')} aria-live="off">{quantity(Math.round(scale * 100))}%</output>
       <button type="button" aria-label={t('Zoom in')} disabled={scale >= maxZoom} onclick={() => setZoom(scale * 1.25)}>+</button>
       <button type="button" aria-label={t('Fit map to view')} onclick={() => { setZoom(fitScale(), 0, 0); viewport.scrollTo(0, 0); }}>{t('Fit')}</button>
     </div>
@@ -285,7 +285,7 @@
             {const mark = $derived(band(color, node))}
             {const evidence = $derived(mark ? { text: mark[0] } : nodeEvidence(node, true))}
             {const displayed = $derived(mapLabel(node))}
-            {const score = $derived(Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/100` : null)}
+            {const score = $derived(Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/${quantity(100)}` : null)}
             <button type="button" class={['architecture-map-node', { colored: !!mark }]} data-architecture-url={node.url} data-tone={evidence.tone} style:--mark={mark?.[1]}
               style:left={point.x+'px'} style:top={point.y+'px'} title={displayed} aria-pressed={node.url === selection}
               tabindex={node.url === tabStop ? 0 : -1} onclick={() => { select(node.url); onSelect(node.url); }}

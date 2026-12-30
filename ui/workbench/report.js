@@ -205,12 +205,12 @@ export function reportSummary(context, entries, fixes) {
   const attempted = result.coverage?.attempted;
   const metrics = [{
     name: t('Pages checked'), value: pages, href: context.architectureAvailable ? '#crawl-explorer?measurement=measured' : null,
-    detail: Number.isFinite(attempted) && attempted !== pages ? t('{count} attempted', { count: attempted }) : null,
+    detail: Number.isFinite(attempted) && attempted !== pages ? t('{count} attempted', { count: countFormat.format(attempted) }) : null,
   }];
   for (const [name, outcome, scored] of [[t('Failed rules'), 'fail', failures], [t('Rules with warnings'), 'warn', warnings]]) {
     const diagnostic = recordedOutcomeCount(result, 'diagnostic', outcome);
     metrics.push({ name, value: count(outcome), href: '#report-findings?status=' + outcome,
-      detail: scored != null ? t('Page results · {scored} scored · {diagnostic} diagnostic', { scored, diagnostic }) : null });
+      detail: scored != null ? t('Page results · {scored} scored · {diagnostic} diagnostic', { scored: countFormat.format(scored), diagnostic: countFormat.format(diagnostic) }) : null });
   }
   const overview = {
     health: auditHealth(result, pages, failures > 0 || warnings > 0), partial: provisional, metrics, insufficient,

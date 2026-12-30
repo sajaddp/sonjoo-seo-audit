@@ -1,4 +1,4 @@
-import { isolateLtr, t } from './locale.js';
+import { isolateLtr, language, t } from './locale.js';
 import { band, colorModes, legend } from '../studio/src/architecture/colors.js';
 import { el } from './core.js';
 
@@ -13,14 +13,14 @@ const indexabilityIssues = {
   noindex: 'Noindex', 'canonical-elsewhere': 'Canonical elsewhere', 'robots-blocked': 'Robots blocked',
   redirect: 'Redirect', 'redirect-loop': 'Redirect loop', 'non-html': 'Non-HTML',
 };
-const scoreNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const scoreNumber = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
 
 const clamp = (number, low, high) => Math.min(high, Math.max(low, number));
 
 function depthLabel(depth, observed) {
-  if (!observed) return Number.isInteger(depth) ? t('Recorded crawl depth {depth}', { depth }) : t('Unknown recorded crawl depth');
+  if (!observed) return Number.isInteger(depth) ? t('Recorded crawl depth {depth}', { depth: scoreNumber.format(depth) }) : t('Unknown recorded crawl depth');
   if (depth === 0) return t('Starting URL');
-  return Number.isInteger(depth) ? t(depth === 1 ? '{count} click' : '{count} clicks', { count: depth }) : t('Unknown link distance');
+  return Number.isInteger(depth) ? t(depth === 1 ? '{count} click' : '{count} clicks', { count: scoreNumber.format(depth) }) : t('Unknown link distance');
 }
 
 const architectureDepth = (node) => Object.hasOwn(node, 'linkDistance') ? node.linkDistance : node.depth;
@@ -62,7 +62,7 @@ function nodeEvidence(node, localized = false) {
   const issue = Object.hasOwn(indexabilityIssues, indexability) ? indexabilityIssues[indexability] : null;
   if (issue) return { text: prefix + label(issue), tone: 'warning' };
   if (Number.isInteger(inlinkCount)) {
-    const links = localized ? t('{count} inlinks', { count: inlinkCount }) : `${inlinkCount} inlinks`;
+    const links = localized ? t('{count} inlinks', { count: scoreNumber.format(inlinkCount) }) : `${inlinkCount} inlinks`;
     return { text: prefix + links, tone: 'muted' };
   }
   return { text: http || label('No measurement'), tone: 'muted' };

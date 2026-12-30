@@ -90,7 +90,7 @@
       {@render dropdown('group', 'architecture-group', t('URL folder'), [['', t('All folders')],
         ...folders.map(({ key, label, count }) => [key, label + ' (' + quantity(count) + ')'])])}
       {@render dropdown('depth', 'architecture-depth', depthLabel, [['', t(distance ? 'Any distance' : 'Any recorded depth')],
-        ...distances.map(({ depth, count }) => [String(depth ?? 'unknown'), (depth ?? t('Unknown')) + ' (' + quantity(count) + ')'])])}
+        ...distances.map(({ depth, count }) => [String(depth ?? 'unknown'), (depth == null ? t('Unknown') : quantity(depth)) + ' (' + quantity(count) + ')'])])}
       <div class="field" hidden={!(groupCount > distances.length)}>
         <label for="architecture-other-depth">{t(distance ? 'Enter another distance' : 'Enter another recorded depth')}</label>
         <input id="architecture-other-depth" type="number" min="0" step="1" inputmode="numeric" bind:this={custom} onchange={customDepth}/>

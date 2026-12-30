@@ -5,6 +5,7 @@
   import { post, selectionRows } from '../../../workbench/enrichment.js';
   import { clearFieldCache, download, fieldAddress, fieldObservation } from '../../../workbench/tools.js';
   import Icon from '../Icon.svelte';
+  import { measurementValue, quantity, share, thresholds } from './coverage.js';
   import Bands from './Bands.svelte';
   import { performanceMeasures, metrics, recordedBand, performanceRanges } from '../../../workbench/performance.js';
   import DataTable from '../start/DataTable.svelte';
@@ -195,7 +196,7 @@
       if (task.signal.aborted) return;
       filters = [...query];
       inventory = data.rows;
-      scope = t('{count} of {total} URLs. Filter Pages to narrow the selection.', { count: inventory.length, total: data.total });
+      scope = t('{count} of {total} URLs. Filter Pages to narrow the selection.', { count: quantity(inventory.length), total: quantity(data.total) });
     } catch (failure) {
       if (task.signal.aborted) return;
       scope = '';
@@ -307,17 +308,17 @@
         <strong>{t(sources[source])} · {t(records[0].device)}</strong>
         {#if measured}
           <p>{good == null ? t('Illustrative ranges in milliseconds') :
-          t('{label} · Good ≤ {good} · Needs improvement ≤ {poor} · Poor > {poor} (web.dev)', { label: t(label), good, poor })}</p>
+          t(label) + ' · ' + thresholds(good, poor) + ' (web.dev)'}</p>
         {:else if metric === 'interaction-to-next-paint' && (groups.has('Missing') || groups.has('Synthetic interaction'))}
           <p>{t('INP requires user interactions. Synthetic tests do not count as real interactions.')}</p>
         {/if}
         <p>{t(source === 'crux' ? '{measured} of {count} distinct page addresses measured. Query variants count once. Origin data is excluded from page results.'
-          : 'Pages measured ({measured}/{count}). Shares use all selected URLs. Lab timings are diagnostic.', { measured, count: records.length })}</p>
+          : 'Pages measured ({measured}/{count}). Shares use all selected URLs. Lab timings are diagnostic.', { measured: quantity(measured), count: quantity(records.length) })}</p>
         <DataTable label={t('Performance bands')} headers={[label, 'URLs', 'Share']}>
           {#each [...groups] as [name, rows] (name)}
             <tr>
-              <td><button type="button" aria-pressed={band === name} onclick={() => band = band === name ? null : name}>{t(name)}</button></td><td>{rows.length}</td>
-              <td><bdi dir="ltr">{(100 * rows.length / records.length).toFixed(1)}%</bdi>{#if ranges.includes(name)}<progress aria-hidden="true" max={records.length} value={rows.length}></progress>{/if}</td>
+              <td><button type="button" aria-pressed={band === name} onclick={() => band = band === name ? null : name}>{t(name)}</button></td><td>{quantity(rows.length)}</td>
+              <td><bdi dir="ltr">{share(rows.length, records.length)}</bdi>{#if ranges.includes(name)}<progress aria-hidden="true" max={records.length} value={rows.length}></progress>{/if}</td>
             </tr>
           {/each}
         </DataTable>
@@ -332,8 +333,8 @@
             {const value = $derived(state === 'Synthetic interaction' ? row.syntheticInpMs : row.metrics?.[metric])}
             <tr>
               <td><InventoryLink url={row.url} topic="performance"
-                reason={[t(sources[row.source]), row.device && t(row.device), t(label), String(value ?? '—'), t(state)].filter(Boolean).join(' · ')}/>{#if address && address !== row.url}<p>{t('Measured at ')}<bdi>{address}</bdi></p>{/if}</td>
-              <td>{value ?? '—'}{#if state === 'Synthetic interaction'}{' · '}{t(state)}{/if}</td>
+                reason={[t(sources[row.source]), row.device && t(row.device), t(label), measurementValue(value), t(state)].filter(Boolean).join(' · ')}/>{#if address && address !== row.url}<p>{t('Measured at ')}<bdi>{address}</bdi></p>{/if}</td>
+              <td>{measurementValue(value)}{#if state === 'Synthetic interaction'}{' · '}{t(state)}{/if}</td>
               <td>{row.unavailableRequests ? t('Partial local run') + ' · ' + counted(row.unavailableRequests, 'unavailable request') : row.scope || t(sources[row.source])}</td>
               <td>{row.state ? '—' : (row.at || t('Unknown')) + ' · ' + (row.version || t('Version unavailable'))}</td>
               <td>{#if row.state || row.error}{t(row.state) || row.error}

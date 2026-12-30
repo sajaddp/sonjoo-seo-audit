@@ -343,6 +343,7 @@ button.investigation-filter-tag:not(.icon-button) {
 .inventory-table .investigation-url-link > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .inventory-table .investigation-url-link:hover { color: var(--accent); }
 .investigation-url-link { display: grid; align-content: center; min-height: 32px; text-decoration: none; }
+[dir="rtl"] .investigation-url-link { text-align: right; }
 .investigation-url-link:hover { text-decoration: underline; }
 .inventory-table .inventory-preview { unicode-bidi: plaintext; }
 .inventory-table td:has(.inventory-no-reading) { font-size: .82rem; }

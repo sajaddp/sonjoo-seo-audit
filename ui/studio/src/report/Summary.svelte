@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { t } from '../../../workbench/locale.js';
+  import { language, t } from '../../../workbench/locale.js';
   import { api, counted } from '../../../workbench/core.js';
   import Icon from '../Icon.svelte';
   import MetricHistory from './MetricHistory.svelte';
@@ -12,6 +12,18 @@
   import Overview from './Overview.svelte';
   import Priorities from './Priorities.svelte';
   import { statusLabels } from './rules.js';
+
+  const score = new Intl.NumberFormat(language, { maximumFractionDigits: 20 });
+  const bound = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function browserNotice(text) {
+    const parts = /^(.+?) Usable browser evidence for (\d+) of (\d+) pages\. JavaScript and page speed checks may be incomplete\. (.+)$/.exec(text);
+    if (!parts || language === 'en') return text;
+    const [, reason, usable, total, action] = parts;
+    const coverage = t('Usable browser evidence for {usable} of {total} pages. JavaScript and page speed checks may be incomplete.', {
+      usable: Number(usable).toLocaleString(language), total: Number(total).toLocaleString(language),
+    });
+    return [t(reason), coverage, t(action)].join(' ');
+  }
 
   let props = $props();
   const { context, setup, settings, scope, widgets, answer, chatSummary, pages, attempted, result, bounds, lowerScore, count, status, offer, broken } = untrack(() => props);
@@ -126,7 +138,7 @@
             <summary>{t('Score details')}</summary>
             <p class="muted">{t('Audit health reflects the severity and reach of issues. The score uses weighted checks.')}</p>
             {#if data.score != null}
-              <strong class="block">{t(data.minimum ? 'Minimum audit score' : 'Audit score')} · <bdi dir="ltr">{data.score} / 100</bdi></strong>
+              <strong class="block">{t(data.minimum ? 'Minimum audit score' : 'Audit score')} · <bdi dir="ltr">{data.minimum ? bound.format(data.score) : score.format(data.score)} / {score.format(100)}</bdi></strong>
               {#if !data.minimum}
                 <meter class="sr-only" min="0" max="100" value={Number(data.score)} aria-label={t('Audit score')}></meter>
               {/if}
@@ -138,15 +150,15 @@
                 ? 'Only selected checks ran. Run all checks to assess the site.'
                 : 'Some measurements are missing. Review the findings before comparing scores.')}</p>
             {:else if lowerScore != null && bounds.lower !== bounds.upper}
-              <strong class="block">{t('Estimated range')} <bdi dir="ltr">{bounds.lower}–{bounds.upper} / 100</bdi>.</strong>
+              <strong class="block">{t('Estimated range')} <bdi dir="ltr">{bound.format(bounds.lower)}–{bound.format(bounds.upper)} / {score.format(100)}</bdi>.</strong>
               <p class="muted">{t('Missing measurements may raise the minimum score.')}</p>
             {/if}
             {#if data.subset != null}
-              <p><span>{t('Provisional measured subset')}</span> · <bdi dir="ltr">{data.subset} / 100</bdi></p>
+              <p><span>{t('Provisional measured subset')}</span> · <bdi dir="ltr">{score.format(data.subset)} / {score.format(100)}</bdi></p>
             {/if}
             <div class="row">
               {#each ['not-measured','unknown-applicability'] as outcome}
-                {#if count(outcome)}<a href={'#report-findings?status='+outcome}>{t(statusLabels[outcome])} ({count(outcome)})</a>{/if}
+                {#if count(outcome)}<a href={'#report-findings?status='+outcome}>{t(statusLabels[outcome])} ({count(outcome).toLocaleString(language)})</a>{/if}
               {/each}
             </div>
           </details>
@@ -154,9 +166,9 @@
             <p class="report-snapshot-note">{t('Mobile: {eligible} eligible pages · {attempted} attempts · {usable} usable · {failed} failed · {skipped} skipped',mobile)}
               {#if mobile.skipped>0} {t('(limit: {budget}, deadline: {deadline}, unavailable: {unavailable})',mobile.skippedByReason)}{/if}</p>
           {/if}
-          {#if browser?.notice}<p class="report-snapshot-note">{browser.notice}{#if browser.state === 'partial'} <a href="#report-findings">{t('Review all checks')}</a>{/if}</p>{/if}
-          {#if status}<p class="report-snapshot-note">{Number.isFinite(attempted) && Number.isFinite(pages) ? t('{pages} of {attempted} attempted pages were checked.', { pages, attempted })
-            : Number.isFinite(gap) ? t('{count} pages could not be checked.', { count: gap }) : t(status)}</p>{/if}
+          {#if browser?.notice}<p class="report-snapshot-note">{browserNotice(browser.notice)}{#if browser.state === 'partial'}{' '}<a href="#report-findings">{t('Review all checks')}</a>{/if}</p>{/if}
+          {#if status}<p class="report-snapshot-note">{Number.isFinite(attempted) && Number.isFinite(pages) ? t('{pages} of {attempted} attempted pages were checked.', { pages: pages.toLocaleString(language), attempted: attempted.toLocaleString(language) })
+            : Number.isFinite(gap) ? t('{count} pages could not be checked.', { count: gap.toLocaleString(language) }) : t(status)}</p>{/if}
         </section>
       {:else if id === 'repairs'}
         {#if !hidden.has(id)}

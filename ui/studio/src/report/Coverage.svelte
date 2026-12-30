@@ -1,5 +1,5 @@
 <script>
-  import { t } from '../../../workbench/locale.js';
+  import { language, t } from '../../../workbench/locale.js';
   import { counted } from '../../../workbench/core.js';
   import SummaryFacts from './SummaryFacts.svelte';
 
@@ -28,7 +28,7 @@
             <span class="bucket-track" aria-hidden="true">
               <span data-tone={tone} style:width={(total ? 100 * value / total : 0) + '%'}></span>
             </span>
-            <strong>{value.toLocaleString()}</strong>
+            <strong>{value.toLocaleString(language)}</strong>
           </dd>
         </div>
       {/each}
@@ -42,7 +42,7 @@
         {#if missing.length}
           <ul class="report-line-list">
             {#each missing as [id, count]}
-              <li><span>{reasons[id] ?? id.replaceAll('-', ' ')}</span><strong>{count}</strong></li>
+              <li><span>{reasons[id] ?? id.replaceAll('-', ' ')}</span><strong>{count.toLocaleString(language)}</strong></li>
             {/each}
           </ul>
         {/if}

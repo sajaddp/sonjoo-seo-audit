@@ -1,11 +1,12 @@
 <script>
   import { tick, onDestroy } from 'svelte';
-  import { t } from '../../../workbench/locale.js';
+  import { isolateLtr, t } from '../../../workbench/locale.js';
   import { download } from '../../../workbench/tools.js';
   import {
     budgetNames, canonicalAdvice, canonicalGroups, comparisonState, distributionCells, distributionColumns,
     distributionExport, distributionGroups, distributionSummary, groupMembers, imageCategories,
   } from '../../../workbench/distributions.js';
+  import { quantity, share, measurementValue } from './coverage.js';
   import DataTable from '../start/DataTable.svelte';
   import InventoryLink from './InventoryLink.svelte';
 
@@ -138,12 +139,12 @@
             </svg>
             <figcaption>{t('Shortest link distance · 0 to {depth}', { depth })}</figcaption>
           </figure>
-          <p>{t('Plot shows the first {count} measured URLs (up to 2,000). Counts include all matching URLs.', { count: summary.points.length })}</p>
+          <p>{t('Plot shows the first {count} measured URLs (up to 2,000). Counts include all matching URLs.', { count: quantity(summary.points.length) })}</p>
         {:else if view.startsWith('Image alt')}
           {const total = $derived(summary.images.reduce((n, value) => n + value, 0))}
           <DataTable label={t('Image occurrences')} headers={['Image alternatives', 'Occurrences', 'Share of measured images']}>
             {#each imageCategories as label, i}
-              <tr><td>{t(label)}</td><td>{summary.images[i]}</td><td>{total ? (100 * summary.images[i] / total).toFixed(1) + '%' : '—'}</td></tr>
+              <tr><td>{t(label)}</td><td>{quantity(summary.images[i])}</td><td>{total ? share(summary.images[i], total) : '—'}</td></tr>
             {/each}
           </DataTable>
         {/if}
@@ -156,23 +157,23 @@
             {const data = $derived(distributionGroups(summary, metric, filter))}
             <div class="stack">
               <h3>{t(metric)}</h3>
-              <p>{t('Showing {shown} of {total} groups.', { shown: data.rows.length, total: data.matched })}</p>
+              <p>{t('Showing {shown} of {total} groups.', { shown: quantity(data.rows.length), total: quantity(data.matched) })}</p>
               {#if data.dom}
-                <p>{t('{count} comparable pages of {total}. HTML only. Multiple declarations overlap. Replaced links count once as modified. First three examples, queries hidden.', { count: data.population, total: summary.total })}</p>
+                <p>{t('{count} comparable pages of {total}. HTML only. Multiple declarations overlap. Replaced links count once as modified. First three examples, queries hidden.', { count: quantity(data.population), total: quantity(summary.total) })}</p>
               {:else if data.byGroup}
-                <p>{t('{count} exact groups in this selection. Canonical assessments use all recorded members. A shared target can be intentional.', { count: data.population })}</p>
+                <p>{t('{count} exact groups in this selection. Canonical assessments use all recorded members. A shared target can be intentional.', { count: quantity(data.population) })}</p>
               {/if}
               <DataTable label={t(metric)} headers={['Group', 'URLs', data.byGroup ? 'Share of exact groups' : data.dom ? 'Share of comparable pages' : 'Share of matching URLs']}>
                 {#each data.rows as row}
                   <tr>
                     <td><button type="button" onclick={() => select(row.key, row.urls, metric)}>{row.label}</button></td>
-                    <td>{row.urls}</td>
+                    <td>{quantity(row.urls)}</td>
                     <td>
                       {#if row.excluded}{t('Excluded')}
                       {:else if data.population}
                         <div class="row">
                           {#if row.key !== 'Unmeasured'}<meter min="0" max={data.population} value={row.count} aria-label={row.label}></meter>{/if}
-                          {#if data.byGroup}{row.count} / {data.population} · {/if}{(100 * row.count / data.population).toFixed(1)}%
+                          {#if data.byGroup}{quantity(row.count)} / {quantity(data.population)} · {/if}<bdi dir="ltr">{share(row.count, data.population)}</bdi>
                         </div>
                       {:else}—{/if}
                     </td>
@@ -187,7 +188,7 @@
         {#if status}<p role="status">{status}</p>{/if}
         {#if group}
           {const { metric, rows, label, start, count, cursor } = $derived(group)}
-          <h3 tabindex="-1" bind:this={title}>{t(label)} · {t('{start}–{end} of {total}', { start: start + 1, end: start + rows.length, total: count })}</h3>
+          <h3 tabindex="-1" bind:this={title}>{t(label)} · {t('{range} of {total}', { range: isolateLtr(quantity(start + 1) + '–' + quantity(start + rows.length)), total: quantity(count) })}</h3>
           {#if group.advice}<p>{group.advice}</p>{/if}
           <DataTable {label} headers={distributionColumns(metric)}>
             {#each rows.slice(offset, offset + 50) as row}
@@ -205,7 +206,7 @@
                   </td>
                   <td>{t(row.comparison?.canonical ?? '—')}</td><td>{canonicalEvidence(row)}</td>
                 {:else}
-                  {#each distributionCells(row, metric, label, summary.limits) as cell}<td>{cell ?? '—'}</td>{/each}
+                  {#each distributionCells(row, metric, label, summary.limits) as cell}<td>{typeof cell === 'number' ? measurementValue(cell) : cell ?? '—'}</td>{/each}
                 {/if}
               </tr>
             {/each}

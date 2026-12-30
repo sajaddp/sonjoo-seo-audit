@@ -24,7 +24,7 @@
     const entries = pairs.slice(0, 8).map(edge => {
       const neighbor = nodes.get(edge[other]);
       const kinds = [
-        edge.followed ? quantity(edge.followed) + ' followed' : '',
+        edge.followed ? t('{count} followed', { count: quantity(edge.followed) }) : '',
         edge.nofollow ? quantity(edge.nofollow) + ' nofollow' : '',
         Number.isInteger(edge.brokenLinkStatus) ? t('Recorded link check HTTP ') + edge.brokenLinkStatus : '',
       ].filter(Boolean).join(' · ');

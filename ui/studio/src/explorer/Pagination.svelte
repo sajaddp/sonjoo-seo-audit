@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../../../workbench/locale.js';
+  import { language, t } from '../../../workbench/locale.js';
 
   let { sizes, navigate, resize }: {
     sizes: number[];
@@ -37,7 +37,7 @@
   <div class="inventory-page-size">
     <label for="crawl-rows-per-page">{t('Rows per page')}</label>
     <select id="crawl-rows-per-page" bind:value={chosenSize} onchange={(e) => resize(Number(e.currentTarget.value))}>
-      {#each sizes as size (size)}<option value={size}>{size}</option>{/each}
+      {#each sizes as size (size)}<option value={size}>{size.toLocaleString(language)}</option>{/each}
     </select>
   </div>
   {#if pageCount > 1}
@@ -47,7 +47,7 @@
         <label for="crawl-page-number">{t('Page')}</label>
         <input id="crawl-page-number" type="number" bind:value={page} min="1" max={pageCount} required
           inputmode="numeric" aria-describedby="crawl-page-count" />
-        <span id="crawl-page-count" class="investigation-page-number">{t('of {count}', { count: pageCount.toLocaleString() })}</span>
+        <span id="crawl-page-count" class="investigation-page-number">{t('of {count}', { count: pageCount.toLocaleString(language) })}</span>
         <button type="submit">{t('Go')}</button>
       </form>
       <button id="crawl-next" type="button" disabled={offset + pageSize >= total} onclick={() => navigate(offset + pageSize)}>{t('Next URLs')}</button>
@@ -58,7 +58,7 @@
     <form class="grid gap-3" onsubmit={jumpToRow}>
       <label id="row-jump-label" for="crawl-row-number">{t('Jump to row')}</label>
       <input id="crawl-row-number" type="number" bind:value={row} required min="1" max={total} inputmode="numeric" dir="ltr"
-        placeholder={'1–' + total.toLocaleString()} />
+        placeholder={(1).toLocaleString(language) + '–' + total.toLocaleString(language)} />
       <div class="flex justify-end gap-2">
         <button type="button" onclick={() => jumpDialog.close()}>{t('Cancel')}</button>
         <button type="submit" class="primary">{t('Go')}</button>

@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { counted } from '../../../workbench/core.js';
   import { t } from '../../../workbench/locale.js';
-  import { quantity } from './coverage.js';
+  import { measurementValue, quantity, share, thresholds } from './coverage.js';
   import { scanSummary } from '../../../workbench/distributions.js';
   import { download } from '../../../workbench/tools.js';
   import DataTable from '../start/DataTable.svelte';
@@ -34,7 +34,7 @@
     result = group = null;
     message = t('Loading selected pages…');
     scanSummary(endpoint, selection(), summary, signal, (count, total) => {
-      message = t('Processed {count} of {total} URLs…', { count, total });
+      message = t('Processed {count} of {total} URLs…', { count: quantity(count), total: quantity(total) });
     }).then(({ scan }) => {
       if (signal.aborted) return;
       result = { scan, total: summary.total, series };
@@ -42,6 +42,11 @@
     }).catch(error => { if (!signal.aborted) message = error.message; });
     return () => { controller.abort(); drill?.abort(); };
   });
+
+  function bandLabel(band) {
+    if (band === '10+') return quantity(10) + '+';
+    return /^\d+$/.test(band) ? quantity(Number(band)) : t(band);
+  }
 
   function switchMeasure() {
     drill?.abort();
@@ -105,7 +110,7 @@
         {#if m.label === 'INP · ms' && !m.measured && (m.counts.has('Missing') || m.counts.has('Synthetic interaction'))}
           <small>{t('INP requires user interactions. Synthetic tests do not count as real interactions.')}</small>
         {:else if m.good != null && m.measured}
-          <small>{t('Good')} <bdi dir="ltr">≤ {m.good}</bdi> · {t('Needs improvement')} <bdi dir="ltr">≤ {m.poor}</bdi> · {t('Poor')} <bdi dir="ltr">&gt; {m.poor}</bdi></small>
+          <small>{thresholds(m.good, m.poor)}</small>
         {:else if !switchable && !m.measured}
           <small>{t('No comparable page measurements for this selection.')}</small>
         {/if}
@@ -113,9 +118,9 @@
           {#each [...m.counts].sort(([a],[b]) => (m.order.indexOf(a) + 1 || 100) - (m.order.indexOf(b) + 1 || 100)) as [band, n]}
             <tr>
               <td><button type="button" class="inline-action" aria-label={switchable ? undefined : t(band) + ' · ' + t(m.label)}
-                aria-current={group?.m === m && group.band === band} onclick={() => open(m, band)}><bdi>{t(band)}</bdi></button></td>
+                aria-current={group?.m === m && group.band === band} onclick={() => open(m, band)}><bdi dir={band === '10+' ? 'ltr' : 'auto'}>{bandLabel(band)}</bdi></button></td>
               <td>{quantity(n)}</td>
-              <td><bdi dir="ltr">{n * 2000 < result.total ? '<0.1' : n < result.total && n * 2000 >= result.total * 1999 ? '>99.9' : (100 * n / result.total).toFixed(1)}%</bdi>{#if m.order.includes(band)}<progress aria-hidden="true" max={result.total} value={n}></progress>{/if}</td>
+              <td><bdi dir="ltr">{share(n, result.total)}</bdi>{#if m.order.includes(band)}<progress aria-hidden="true" max={result.total} value={n}></progress>{/if}</td>
             </tr>
           {/each}
         </DataTable>
@@ -124,9 +129,9 @@
   </div>
 {/if}
 {#if group}
-  <h4 bind:this={title} tabindex="-1">{t(group.m.label)} · {t(group.band)} · {counted(group.count, 'URL')}</h4>
+  <h4 bind:this={title} tabindex="-1">{t(group.m.label)} · <bdi dir={group.band === '10+' ? 'ltr' : 'auto'}>{bandLabel(group.band)}</bdi> · {counted(group.count, 'URL')}</h4>
   <div class="row">
-    <button type="button" onclick={save}>{t('Export JSON')} · {group.start + 1}–{group.start + group.rows.length}</button>
+    <button type="button" onclick={save}>{t('Export JSON')} · <bdi dir="ltr">{quantity(group.start + 1)}–{quantity(group.start + group.rows.length)}</bdi></button>
     {#if group.start + group.rows.length < group.count}
       <button type="button" onclick={() => open(group.m, group.band, group.cursor, group.start + group.rows.length)}>{t('Next batch')}</button>
     {/if}
@@ -136,16 +141,16 @@
     {#each group.rows.slice(page, page + pageSize) as item}
       <tr>
         <td><InventoryLink url={item.url} topic={switchable ? 'links' : 'performance'}
-          reason={[!switchable && label, t(group.m.label), Number.isFinite(item.value) && String(item.value), (!switchable || !Number.isFinite(item.value)) && t(item.band)].filter(Boolean).join(' · ')}/></td>
-        <td>{item.value ?? '—'}</td>
-        <td>{#if item.evidence}<details><summary>{t('Evidence')}</summary><pre>{JSON.stringify(item.evidence, null, 2)}</pre></details>{:else}{t(item.band)}{/if}</td>
+          reason={[!switchable && label, t(group.m.label), Number.isFinite(item.value) && measurementValue(item.value), (!switchable || !Number.isFinite(item.value)) && bandLabel(item.band)].filter(Boolean).join(' · ')}/></td>
+        <td>{measurementValue(item.value)}</td>
+        <td>{#if item.evidence}<details><summary>{t('Evidence')}</summary><pre>{JSON.stringify(item.evidence, null, 2)}</pre></details>{:else}{bandLabel(item.band)}{/if}</td>
       </tr>
     {/each}
   </DataTable>
   {#if group.rows.length > pageSize}
     <div class="row">
       <button type="button" disabled={!page} onclick={() => page -= pageSize}>{t('Previous')}</button>
-      {group.start + page + 1}–{group.start + Math.min(group.rows.length, page + pageSize)}
+      <bdi dir="ltr">{quantity(group.start + page + 1)}–{quantity(group.start + Math.min(group.rows.length, page + pageSize))}</bdi>
       <button type="button" disabled={page + pageSize >= group.rows.length} onclick={() => page += pageSize}>{t('Next')}</button>
     </div>
   {/if}

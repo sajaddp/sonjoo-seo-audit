@@ -63,7 +63,7 @@ export function linkedFixes(context, node) {
 export function describeNode(data, node, observedDistances) {
   const measured = measurementNames[node.measurement] ?? t('Unavailable');
   const count = (value) => data.coverage.graphAvailable ? quantity(value) : t('Unavailable');
-  const score = Number.isFinite(node.linkScore) ? isolateLtr(`${quantity(node.linkScore)}/100`) : t('Unavailable');
+  const score = Number.isFinite(node.linkScore) ? isolateLtr(`${quantity(node.linkScore)}/${quantity(100)}`) : t('Unavailable');
   const facts = [
     [t('HTTP status'), status(node)], [t('Indexability'), indexabilityNames[node.indexability] ?? t('Unavailable')],
     [t('Shortest observed link distance'), quantity(node.linkDistance)],
