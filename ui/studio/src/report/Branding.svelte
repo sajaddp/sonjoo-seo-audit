@@ -1,6 +1,6 @@
 <script>
   import { tick, onDestroy } from 'svelte';
-  import { t } from '../../../workbench/locale.js';
+  import { language, t } from '../../../workbench/locale.js';
   import { citationText, reviewNarrative } from '../../../workbench/planning.js';
 
   let { context, restore } = $props();
@@ -12,7 +12,10 @@
   let values = $state.raw(new Map());
   let busy = $state(false), reviewed = $state(false), text = $state('');
   let feedback = $state(''), previewUrl = $state('');
-  let dialog, form, logo, agency, client, whiteLabel, preview, openPreview, narrative, draft;
+  let secondCopy = $state(false), failed = $state(false);
+  let extras = $state([]), invalid = $state('');
+  const pageCharts = $derived(pageSections.some(([key]) => extras.some(section => section.startsWith(key))));
+  let dialog, form, charts, submitButton, logo, agency, client, whiteLabel, preview, openPreview, narrative, draft;
   const html = $derived(format === 'client-html');
   const issues = $derived(reviewNarrative(text,values));
   export async function open(type) {
@@ -27,8 +30,18 @@
   function clearPreview() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = feedback = '';
+    failed = false;
+    invalid = '';
   }
   onDestroy(clearPreview);
+  function close() {
+    clearPreview();
+    form.reset();
+    extras = [];
+    charts.open = narrative.open = secondCopy = reviewed = false;
+    text = '';
+    restore();
+  }
   function insert(control) {
     if (!control.value || text.length + control.value.length > draft.maxLength) return;
     draft.setRangeText(control.value,draft.selectionStart,draft.selectionEnd,'end');
@@ -41,7 +54,8 @@
     if (busy) return;
     const selected = new FormData(form).getAll('sections');
     if (!selected.length) {
-      feedback = t('Choose at least one report section.');
+      invalid = 'sections';
+      await tick();
       form.querySelector('[name=sections]').focus();
       return;
     }
@@ -52,10 +66,12 @@
     }
     const file = logo.files[0];
     if (file?.size > 256 * 1024) {
-      feedback = t('Choose a PNG logo no larger than 256 KB.');
+      invalid = 'logo';
+      await tick();
       logo.focus();
       return;
     }
+    clearPreview();
     busy = true;
     const body = { agency:agency.value, client:client.value, whiteLabel:whiteLabel.checked, sections:selected };
     if (text.trim()) body.narrative = text;
@@ -69,7 +85,7 @@
         body.logo = btoa(binary);
       }
       const params = new URLSearchParams({ format });
-      if (pageSections.some(([key]) => selected.some(section => section.startsWith(key)))) {
+      if (pageCharts) {
         for (const [key, value] of filters) params.append(key, value);
       }
       const response = await fetch(`${context.base}/export?${params}`, {
@@ -94,41 +110,55 @@
       attachment.click();
       attachment.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      form.reset();
-      feedback = '';
-      dialog.close();
+      if (secondCopy) {
+        format = html ? 'pdf' : 'client-html';
+        secondCopy = false;
+        feedback = t('Download started. Check the settings and download the other format.');
+      } else {
+        dialog.close();
+      }
     } catch (error) {
+      failed = true;
       feedback = error.message || failure;
     } finally {
       busy = false;
       await tick();
-      if (previewUrl && event.submitter === preview) openPreview.focus();
+      if (previewUrl) openPreview.focus();
+      else if (dialog.open) (failed ? event.submitter ?? submitButton : submitButton).focus();
     }
   }
 </script>
 <dialog class="panel report-branding" aria-labelledby="report-branding-title" bind:this={dialog}
-  onclose={()=>{clearPreview();restore();}} oncancel={e=>{if(busy)e.preventDefault();}}>
+  onclose={close} oncancel={e=>{if(busy)e.preventDefault();}}>
   <h2 id="report-branding-title">{t(html?'Brand the HTML report':'Brand the PDF report')}</h2>
   <form class="report-branding-form" bind:this={form} oninput={clearPreview} onsubmit={submit}>
-    <div class="field"><label for="pdf-agency">{t('Agency name')}</label><input id="pdf-agency" type="text" maxlength="100" bind:this={agency} disabled={busy}/></div>
-    <div class="field"><label for="pdf-client">{t('Client name')}</label><input id="pdf-client" type="text" maxlength="100" bind:this={client} disabled={busy}/></div>
-    <div class="field"><label for="pdf-logo">{t('Agency logo')}</label><input id="pdf-logo" type="file" accept="image/png,.png" aria-describedby="pdf-logo-hint" bind:this={logo} disabled={busy}/></div>
-    <p id="pdf-logo-hint" class="muted">{t('PNG, up to 256 KB. Branding applies to this download.')}</p>
+    <div class="brand-names">
+      <div class="field"><label for="pdf-agency">{t('Agency name')}</label><input id="pdf-agency" type="text" maxlength="100" bind:this={agency} disabled={busy}/></div>
+      <div class="field"><label for="pdf-client">{t('Client name')}</label><input id="pdf-client" type="text" maxlength="100" bind:this={client} disabled={busy}/></div>
+    </div>
+    <div class="field"><label for="pdf-logo">{t('Agency logo')}</label><input id="pdf-logo" type="file" accept="image/png,.png" aria-describedby={invalid === 'logo' ? 'logo-error' : 'pdf-logo-hint'} bind:this={logo} disabled={busy}/></div>
+    {#if invalid === 'logo'}<p id="logo-error" class="report-feedback" role="alert">{t('Choose a PNG logo no larger than 256 KB.')}</p>{/if}
+    <p id="pdf-logo-hint" class="muted">{t('PNG up to 256 KB. Report headings are in English.')}</p>
     <label class="pdf-choice"><input type="checkbox" bind:this={whiteLabel} disabled={busy}/>{t('White label · Remove Sonjoo branding')}</label>
     <fieldset class="pdf-sections" disabled={busy}>
       <legend>{t(html?'Include in the HTML':'Include in the PDF')}</legend>
-      {#each sections as [value,name]}<label><input type="checkbox" name="sections" {value} checked/>{name}</label>{/each}
+      {#if invalid === 'sections'}<p id="section-error" class="report-feedback" role="alert">{t('Choose at least one report section.')}</p>{/if}
+      {#each sections as [value,name]}<label><input type="checkbox" name="sections" aria-describedby={invalid === 'sections' ? 'section-error' : undefined} {value} checked/>{name}</label>{/each}
       {#snippet choices(key, title)}
         <div class="pdf-distribution"><span>{title}</span>
-          {#each ['Chart','Table'] as part}<label><input type="checkbox" name="sections" value={key+part} aria-label={title+' '+t(part)}/>{t(part)}</label>{/each}
+          {#each ['Chart','Table'] as part}<label><input type="checkbox" name="sections" value={key+part} bind:group={extras} aria-label={title+' '+t(part)}/>{t(part)}</label>{/each}
         </div>
       {/snippet}
-      {@render choices('coverage',t('Rule coverage'))}
-      {@render choices('outcomes',t('Check outcomes'))}
       <p class="muted">{t('Summary, scope and measurement limits are always included.')}</p>
-      <strong>{t('Page distributions')}</strong>
-      <p class="muted">{t(filters.size ? 'Only these distributions use the current Pages filters.' : 'All inventory URLs, including missing measurements.')}</p>
-      {#each pageSections as [key, title]}{@render choices(key,t(title))}{/each}
+      <details bind:this={charts}>
+        <summary>{t('Charts and tables')}{#if extras.length}{' · '}{t('{count} selected', { count: extras.length.toLocaleString(language) })}{/if}</summary>
+        {@render choices('coverage',t('Rule coverage'))}
+        {@render choices('outcomes',t('Check outcomes'))}
+        <strong>{t('Page distributions')}</strong>
+        <p class="muted">{t(filters.size ? 'Only these distributions use the current Pages filters.' : 'All inventory URLs, including missing measurements.')}</p>
+        {#each pageSections as [key, title]}{@render choices(key,t(title))}{/each}
+      </details>
+      {#if filters.size && pageCharts}<p class="muted filter-note">{t('Page distributions use the current Pages filters.')}</p>{/if}
     </fieldset>
     <details class="pdf-narrative" bind:this={narrative}>
       <summary>{t('Custom summary or repair plan')}</summary>
@@ -146,10 +176,16 @@
         <label class="pdf-choice" hidden={!issues.length}><input type="checkbox" bind:checked={reviewed} disabled={busy}/>{t('I reviewed these statements.')}</label>
       </div>
     </details>
-    <p class="report-feedback" role="status">{feedback}</p>
+    {#await context.pdfAvailable then available}
+      {#if available}
+        <label class="pdf-choice"><input type="checkbox" bind:checked={secondCopy} disabled={busy}/>
+          {t(html ? 'Keep settings for a PDF copy' : 'Keep settings for an HTML copy')}</label>
+      {/if}
+    {/await}
+    <p class={failed ? 'report-feedback' : 'muted'} role="status">{feedback}</p>
     <a target="_blank" rel="noopener" href={previewUrl || undefined} hidden={!previewUrl} bind:this={openPreview}>{t('Open PDF preview')}</a>
     <div class="row">
-      <button type="submit" class="button primary" disabled={busy}>{t(html?'Download HTML':'Download PDF')}</button>
+      <button type="submit" bind:this={submitButton} class="button primary" disabled={busy}>{t(html?'Download HTML':'Download PDF')}</button>
       <button type="submit" bind:this={preview} hidden={html} disabled={busy}>{t('Preview PDF')}</button>
       <button type="button" class="button" disabled={busy} onclick={()=>dialog.close()}>{t('Cancel')}</button>
     </div>

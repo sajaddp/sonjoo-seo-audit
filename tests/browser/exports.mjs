@@ -157,12 +157,16 @@ with ZipFile(argv[1]) as archive:
   await htmlDialog.getByLabel('Client name').fill('بازار مشتری');
   await htmlDialog.getByLabel('White label', { exact: false }).check();
   await htmlDialog.getByLabel('Prioritized findings').uncheck();
+  assert(await htmlDialog.getByLabel('HTTP status class Chart').isHidden());
+  await htmlDialog.getByText('Charts and tables', { exact: true }).click();
   for (const section of ['HTTP status class Chart', 'Indexability Table', 'Followed incoming occurrences Chart',
     'Followed incoming occurrences Table', 'Distinct referring pages · all link types Table']) {
     const option = htmlDialog.getByLabel(section);
     assert(!await option.isChecked());
     await option.check();
   }
+  await htmlDialog.getByText('Charts and tables · 5 selected', { exact: true }).click();
+  await htmlDialog.getByLabel('Keep settings for a PDF copy').check();
   const branded = await download(htmlDialog.getByRole('button', { name: 'Download HTML' }), 'branded', 'html');
   const white = await readFile(branded, 'utf8');
   assert(white.includes('Morgan &amp; Birch &lt;SEO&gt;') && white.includes('بازار مشتری'));
@@ -176,14 +180,28 @@ with ZipFile(argv[1]) as archive:
   const partial = await linksOnly.text();
   assert(partial.includes('Filtered Pages · 1 of ' + inventory.total + ' URLs'));
   assert(partial.includes('Followed incoming occurrences') && !partial.includes('<h2>Indexability</h2>'));
+  const nextCopy = main.getByRole('dialog', { name: 'Brand the PDF report' });
+  assert(await nextCopy.getByLabel('HTTP status class Chart').isChecked());
+  assert(await nextCopy.getByLabel('White label', { exact: false }).isChecked());
+  await nextCopy.getByText('Custom summary or repair plan', { exact: true }).click();
+  await nextCopy.getByLabel('Report text', { exact: true }).fill('[pages: 999999]');
+  await nextCopy.getByLabel('I reviewed these statements.').check();
+  await nextCopy.press('Escape');
+  await nextCopy.waitFor({ state: 'hidden' });
   await htmlDialog.waitFor({ state: 'hidden' });
   await exportReport.click();
   await download(main.getByRole('link', { name: 'Client PDF', exact: true }), 'report', 'pdf');
   await exportReport.click();
   await main.getByRole('button', { name: 'Branded PDF', exact: true }).click();
   const dialog = main.getByRole('dialog', { name: 'Brand the PDF report' });
+  assert(!await dialog.getByLabel('White label', { exact: false }).isChecked());
+  assert(await dialog.getByLabel('Prioritized findings').isChecked());
+  assert(!await dialog.getByLabel('HTTP status class Chart').isChecked());
+  assert.equal(await dialog.getByLabel('Report text', { exact: true }).inputValue(), '');
+  assert(!await dialog.getByLabel('I reviewed these statements.').isChecked());
   await dialog.getByLabel('Agency name').fill('Morgan & Birch <SEO>');
   await dialog.getByLabel('Client name').fill('Northwind Market');
+  await dialog.getByText('Charts and tables', { exact: true }).click();
   await page.setViewportSize({ width: 375, height: 812 });
   for (const section of ['Check outcomes', 'Rule coverage', 'HTTP status class', 'Indexability', 'Followed incoming occurrences']) {
     const chart = await dialog.getByLabel(section + ' Chart').boundingBox();
@@ -209,16 +227,31 @@ with ZipFile(argv[1]) as archive:
   assert.equal(await dialog.locator('.pdf-narrative [role=status]').innerText(), '');
   await narrative.fill('');
   await dialog.getByLabel('Agency logo').setInputFiles({ name: 'not-an-image.png', mimeType: 'image/png', buffer: Buffer.from('<svg></svg>') });
+  const previewButton = dialog.getByRole('button', { name: 'Preview PDF' });
+  await previewButton.click();
+  await dialog.getByRole('status').filter({ hasText: /must be a PNG/i }).waitFor();
+  await previewButton.and(page.locator(':focus')).waitFor();
   await dialog.getByRole('button', { name: 'Download PDF', exact: true }).click();
   await dialog.getByRole('status').filter({ hasText: /must be a PNG/i }).waitFor();
   await dialog.getByLabel('Agency logo').setInputFiles({ name: 'logo.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAG0lEQVR4nGMQ0XUnCTGMahiiGn4czCcJjUgNAPv3JBBW1uukAAAAAElFTkSuQmCC', 'base64') });
+  await dialog.getByLabel('Keep settings for an HTML copy').check();
   await download(dialog.getByRole('button', { name: 'Download PDF', exact: true }), 'branded', 'pdf');
+  await htmlDialog.getByText(/Download started/).waitFor();
+  assert.equal(await htmlDialog.getByLabel('Client name').inputValue(), 'Northwind Market');
+  assert.equal(await htmlDialog.getByLabel('Agency logo').evaluate(input => input.files.length), 1);
+  assert(!await htmlDialog.getByLabel('Keep settings for a PDF copy').isChecked());
+  const copy = await download(htmlDialog.getByRole('button', { name: 'Download HTML' }), 'copy', 'html');
+  assert((await readFile(copy, 'utf8')).includes('Northwind Market'));
+  await htmlDialog.waitFor({ state: 'hidden' });
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await exportReport.evaluate(node => document.activeElement === node), true);
 
   await exportReport.click();
   await main.getByRole('button', { name: 'Branded PDF', exact: true }).click();
+  assert.equal(await dialog.getByLabel('Client name').inputValue(), '');
+  assert.equal(await dialog.getByLabel('Agency logo').evaluate(input => input.files.length), 0);
+  await dialog.getByText('Charts and tables', { exact: true }).click();
   await dialog.getByLabel('White label', { exact: false }).check();
   await dialog.getByLabel('Agency name').fill('استودیو ' + 'Bright '.repeat(12));
   await dialog.getByLabel('Client name').fill('بازار مشتری');
