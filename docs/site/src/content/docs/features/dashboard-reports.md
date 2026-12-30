@@ -218,8 +218,7 @@ Filter the new inventory by discovery source. A landing URL can have both source
 
 ### Review content and links
 
-The shortcuts above the URL list open **Performance**, **Links** (link occurrences by page region), **Depth** and **Page distributions** for the current filters. Use **More tools** for other analyses and **Back to URL list** to return to search.
-
+The shortcuts above the URL list open Performance, Links (link occurrences by page region), Depth and Page distributions for the current filters. Use More tools for other analyses and Back to URL list to return to search.
 From **Pages**, [compare social meta tags](../content-links-schema/#compare-social-meta-tags) or expand **Content, links and segment findings**. Use the filtered pages to [review anchors](../content-links-schema/#review-anchor-text-and-findings), [find internal link suggestions](../content-links-schema/#find-internal-link-suggestions) or [analyze phrases, spelling and semantic similarity](../content-links-schema/#analyze-content-in-a-segment).
 
 ### Review page content with an optional model
