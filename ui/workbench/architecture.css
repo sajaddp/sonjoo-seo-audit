@@ -276,7 +276,7 @@ button.architecture-result-url[aria-pressed='true']:not(.icon-button) { backgrou
 .architecture-results th { min-width: 92px; padding-inline: 10px; }
 .architecture-results th:first-child { width: 47%; min-width: 170px; }
 .architecture-results td { padding: 5px 10px; font-size: .82rem; }
-.architecture-results nav { margin-block-start: 10px; }
+.architecture-results nav { margin-inline-start: auto; }
 
 @media (max-width: 1060px) {
   .architecture-workspace { grid-template-columns: minmax(0, 1fr); }
@@ -305,6 +305,12 @@ button.architecture-result-url[aria-pressed='true']:not(.icon-button) { backgrou
 .architecture-color :is(label, span) { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; max-width: 100%; }
 .architecture-color select { width: auto; max-width: 100%; font-size: inherit; }
 .architecture-color i { width: 10px; height: 10px; }
+.architecture-map-layer.compact .architecture-node-strength { display: none; }
+.architecture-map-layer.compact .architecture-node-evidence { font-size: .9rem; }
+.architecture-map-layer.compact .architecture-node-path { font-size: 1rem; }
+.architecture-map-node.colored:not([aria-pressed=true]) {
+  background-color: color-mix(in srgb, var(--mark) 10%, var(--surface));
+}
 .architecture-map-node.colored::before {
   content: "";
   position: absolute;

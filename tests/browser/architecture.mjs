@@ -33,6 +33,8 @@ try {
   const main = page.locator('main');
   const heading = main.getByRole('heading', { name: 'Site Architecture Explorer', exact: true });
   const graph = main.getByRole('region', { name: 'Site architecture map' });
+  const layouts = main.getByRole('group', { name: 'View by', exact: true });
+  const switchView = label => layouts.locator('select').filter({ has: page.getByText(label, { exact: true }) }).selectOption({ label });
   const zoomControls = main.getByRole('group', { name: 'Map zoom controls' });
   const inspector = main.getByRole('region', { name: 'URL and links' });
   const results = main.getByRole('region', { name: 'URLs in this view' });
@@ -116,7 +118,10 @@ try {
   await graphNode(entry).waitFor();
   await main.getByRole('button', { name: 'Jump to URL table' }).press('Enter');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'architecture-urls-title');
-  assert.equal(await main.getByRole('button', { name: 'Link distance', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await layouts.getByRole('button', { name: 'Site overview' }).getAttribute('aria-pressed'), 'true');
+  await switchView('Link distance');
+  await main.getByRole('region', { name: 'Site overview' }).waitFor({ state: 'detached' });
+  assert.equal(await layouts.getByLabel('Internal links').inputValue(), 'hierarchy');
   await inspector.getByText('Shortest observed link distance', { exact: true }).waitFor();
   await inspector.getByText('Crawl scheduling depth', { exact: true }).waitFor();
   const zoom = zoomControls.getByLabel('Map zoom');
@@ -144,7 +149,7 @@ try {
   await graphNode(preview).getByText('Non-indexable', { exact: true }).waitFor();
   await graphNode(queued).getByText('Unknown', { exact: true }).waitFor();
   await accessibility();
-  await main.getByRole('button', { name: 'Sunburst', exact: true }).click();
+  await switchView('Sunburst');
   const radial = main.getByRole('region', { name: 'Sunburst', exact: true });
   const folders = radial.getByRole('group', { name: 'Directory sizes' });
   await folders.getByRole('button', { name: /architecture-shop.*Mixed/ }).waitFor();
@@ -200,7 +205,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await radial.getByRole('button', { name: 'Reset' }).click();
   assert(await results.locator('tbody tr').count() > 3);
-  await main.getByRole('button', { name: 'Radial crawl', exact:true }).click();
+  await switchView('Radial crawl');
   const branches = main.getByRole('group', { name:'Discovery branches' });
   await branches.getByRole('button').first().press('Enter');
   const scope = main.getByRole('region', { name:'Radial crawl', exact:true });
@@ -212,7 +217,7 @@ try {
   assert.equal(await results.locator('tbody tr').count(), overview.nodes.length);
   for (const view of ['Crawl tree', 'Directory tree', 'Directory map', 'Force diagram', 'Link distance']) {
     await Promise.all([page.waitForResponse((response) => response.url().includes('view=architecture')),
-      main.getByRole('button', { name: view, exact: true }).click()]);
+      switchView(view)]);
     await graphNode(entry).waitFor();
     await page.waitForFunction(() => !document.querySelector('.architecture-workspace[aria-busy]'));
     if (view === 'Directory map') {
@@ -292,7 +297,7 @@ try {
   await graphNode(topic).press('Enter');
   await inspector.getByRole('button', { name: 'Explore this URL’s links', exact: true }).click();
   await graphNode(guide).waitFor();
-  assert.equal(await main.getByRole('button', { name: 'Link network', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await layouts.getByLabel('Internal links').inputValue(), 'network');
   await graph.getByText('Links to the selected URL', { exact: true }).waitFor();
   await graph.getByText('Links in both directions', { exact: true }).waitFor();
   await graph.getByText('Links from the selected URL', { exact: true }).waitFor();
@@ -309,7 +314,7 @@ try {
   const openDetail = inspector.getByRole('link', { name: 'Open URL details', exact: true });
   await openDetail.and(page.locator('a[href*="from=site-architecture%3F"]')).waitFor();
   await page.waitForTimeout(350); // Give the interrupted search its original debounce window.
-  assert.equal(await main.getByRole('button', { name: 'Link network', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await layouts.getByLabel('Internal links').inputValue(), 'network');
   await openDetail.click();
   await page.waitForURL(/#crawl-url=/);
   await main.getByRole('heading', { name: topic, exact: true }).waitFor();
@@ -392,7 +397,7 @@ try {
 
   const variants = await start({ urlList: [guide + '?q=private-a', guide + '?q=private-b'].join('\n'), categories: ['core'], save: false });
   await page.goto(base + '/runs/' + variants.runId + '#site-architecture');
-  await main.getByRole('button', { name: 'Directory map', exact: true }).click();
+  await switchView('Directory map');
   await graph.getByText('architecture-guides/', { exact: true }).click();
   assert.deepEqual(await results.locator('tbody button').allTextContents(), ['#1 · ' + guide, '#2 · ' + guide]);
   const download = page.waitForEvent('download');
@@ -400,7 +405,7 @@ try {
   const content = await (await import('node:fs/promises')).readFile(await (await download).path(), 'utf8');
   assert(content.includes('contains URL #1 · ' + guide) && content.includes('contains URL #2 · ' + guide));
   assert(!content.includes('private-'));
-  await main.getByRole('button', { name: 'Directory tree', exact: true }).click();
+  await switchView('Directory tree');
   await graph.locator('.architecture-folder').first().waitFor({ state: 'detached' });
   assert.deepEqual(await results.locator('tbody button').filter({ hasText: guide }).allTextContents(), ['#1 · ' + guide, '#2 · ' + guide]);
 
@@ -422,7 +427,7 @@ try {
   assert.deepEqual(legacyGraph.edges, []);
   await page.goto(base + legacy + '#site-architecture?' + new URLSearchParams({ url: scale.entry }));
   await main.getByRole('status').filter({ hasText: /^Showing the selected URL\. Link evidence is unavailable\.$/ }).waitFor();
-  assert.equal(await main.getByRole('button', { name: 'Link network', exact: true }).isDisabled(), true);
+  assert.equal(await layouts.locator('option[value="network"]').isDisabled(), true);
 
   assert(await coloring.locator('option[value=score]').evaluate(option => option.disabled));
   const archive = `/audits/${scale.auditId}`;
@@ -440,11 +445,13 @@ try {
   }), 'Selecting a table row reveals its map node');
   await main.getByRole('button', { name: 'Next URLs', exact: true }).click();
   await main.getByRole('button', { name: 'Previous URLs', exact: true }).and(page.locator(':enabled')).waitFor();
+  await switchView('Directory tree');
+  await main.getByRole('region', { name: 'Site overview' }).waitFor({ state: 'detached' });
   await main.getByRole('button', { name: 'Site overview', exact: true }).press('Enter');
   const sections = main.getByRole('region', { name: 'Site overview', exact: true });
   await sections.getByText('10,000 URLs in crawl · 10,000 in groups · 36 on map').waitFor();
   const cluster = sections.getByRole('button', { name: /scale-3/ });
-  await cluster.press('Enter');
+  await cluster.and(page.locator('[aria-disabled="false"]')).press('Enter');
   const members = results.locator('tbody button[data-architecture-url]');
   await main.getByRole('status').filter({ hasText: /1,250 matching URLs/ }).waitFor();
   assert.equal(await members.count(), 36);
@@ -455,7 +462,7 @@ try {
   await search.fill('/scale-7/');
   await sections.getByText('10,000 URLs in crawl · 1,250 in groups · 36 on map').waitFor();
   assert.equal(await sections.getByRole('button').count(), 1);
-  await main.getByRole('button', { name: 'Recorded crawl depth', exact: true }).click();
+  await switchView('Recorded crawl depth');
   await search.fill('Scale final marker');
   await graphNode(scale.last).waitFor();
   assert.equal(await nodes.count(), 1);

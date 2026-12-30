@@ -23,7 +23,7 @@
   let graph;
   let root = $state(), radial = $state(), inspector = $state(), heading = $state();
   let fullscreen = $state(t('Full screen'));
-  let mode = $state('hierarchy');
+  let mode = $state('overview');
   let color = $state('status');
   let fields = $state.raw(defaults);
   let search = $state('');
@@ -261,7 +261,7 @@
       const issue = params.get('issue');
       const values = { ...defaults, issue: Object.hasOwn(issueNames, issue) ? issue : '' };
       offset = 0;
-      mode = focusedUrl ? 'network' : 'hierarchy';
+      mode = focusedUrl ? 'network' : 'overview';
       cluster = null;
       const saved = history.state?.architecture;
       if (saved && ['overview', 'hierarchy', 'network', 'crawl', 'radial', 'directory', 'directory-map', 'sunburst', 'force'].includes(saved.mode)) {
@@ -322,7 +322,7 @@
           <select dir="ltr" value={folder} disabled={pending} onchange={event => openFolder(event.currentTarget.value)}>
             <option value="">{t('All folders')}</option>
             {#each [...branches.keys()].sort() as id}
-              <option value={id}>{id.slice(7)} · {quantity(branches.get(id).urls.length)}</option>
+              <option value={id}>{id.slice(7)} · {t('{count} in this window', {count: quantity(branches.get(id).urls.length)})}</option>
             {/each}
           </select>
         </label>
@@ -361,6 +361,17 @@
   </div>
   <section class="panel architecture-results" aria-labelledby="architecture-urls-title" hidden={!hasNodes || !!error} aria-busy={loading || undefined}>
     <h3 id="architecture-urls-title" tabindex="-1" bind:this={heading}>{t('URLs in this view')}</h3>
+    <div class="row">
+      {#if folder}
+        <bdi dir="ltr">{folder.slice(7)}</bdi>
+        <button type="button" disabled={pending} onclick={() => openFolder('')}>{t('All folders')}</button>
+      {/if}
+      <small>{branchUrls && !folder ? t('{count} in this window', {count: quantity(rows.length)}) : progress}</small>
+      <nav class="architecture-actions" aria-label={t('Architecture pages')} hidden={lens || rows.length < nodes.size || !data || data.matches <= pageSize}>
+        <button type="button" disabled={pending || offset === 0} onclick={() => changePage(-1)}>{t('Previous URLs')}</button>
+        <button type="button" disabled={pending || !data || offset + pageSize >= data.matches} onclick={() => changePage(1)}>{t('Next URLs')}</button>
+      </nav>
+    </div>
     <div>
       {#if lens}<button type="button" onclick={refreshView}>{t('Browse all matching URLs')}</button>{/if}
       <DataTable label={t('Recorded URL evidence')} columns={['URL', depthLabel, t('HTTP status'), t('Indexability'), t('URLs linking in'), t('Link score')]}>
@@ -377,9 +388,5 @@
         {/each}
       </DataTable>
     </div>
-    <nav class="architecture-actions" aria-label={t('Architecture pages')} hidden={lens || rows.length < nodes.size || !data || data.matches <= pageSize}>
-      <button type="button" disabled={pending || offset === 0} onclick={() => changePage(-1)}>{t('Previous URLs')}</button>
-      <button type="button" disabled={pending || !data || offset + pageSize >= data.matches} onclick={() => changePage(1)}>{t('Next URLs')}</button>
-    </nav>
   </section>
 </div>

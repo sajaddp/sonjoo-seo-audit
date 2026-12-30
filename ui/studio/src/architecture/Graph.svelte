@@ -55,6 +55,7 @@
         || (Math.min(entry.source.y, entry.target.y) - 32) * scale > scrollTop + clientHeight) continue;
       const active = entry.edge.sourceUrl === selection || entry.edge.targetUrl === selection;
       const color = entry.broken ? broken : active ? selected : ordinary;
+      context.globalAlpha = active || entry.broken || !selection ? 1 : .35;
       drawEdge(context, entry.source, entry.target, entry.edge, color, active, entry.reciprocated);
     }
   }
@@ -266,7 +267,7 @@
     <section bind:this={viewport} class="architecture-map-viewport" dir="ltr" aria-label={t('Site architecture map')}
       aria-describedby="architecture-map-help" onscroll={queuePaint} tabindex="0">
       <div bind:this={world} class="architecture-map-world">
-        <div bind:this={layer} class="architecture-map-layer">
+        <div bind:this={layer} class={['architecture-map-layer', { compact: scale < .75 }]}>
           {#each graph.lanes as lane}
             <span class="architecture-map-lane" dir="auto" aria-hidden="true" style:left={lane.x+'px'} style:top={lane.y+'px'} style:width={lane.width+'px'}>{lane.label}</span>
           {/each}

@@ -17,7 +17,10 @@
   const graph = $derived(!!data?.coverage.graphAvailable);
   const folders = $derived(data?.groups ?? []);
   const distances = $derived((distance ? data?.linkDistances : data?.depths) ?? []);
-  const levels = $derived(distances.slice(0, 8));
+  const groupCount = $derived(distance ? data?.linkDistanceCount : data?.depthCount);
+  const farthest = $derived(groupCount === distances.length && distances.length > 8
+    ? distances.findLast(entry => entry.depth != null) : null);
+  const levels = $derived(farthest ? [...distances.slice(0, 7), farthest] : distances.slice(0, 8));
   const maximum = $derived(Math.max(1, ...levels.map(entry => entry.count)));
   const label = $derived(t(distance ? 'URLs by link distance' : 'URLs by recorded depth'));
   const active = $derived(Object.values(fields).filter(Boolean).length);
@@ -53,7 +56,7 @@
     {/each}
   </div>
   <div class="architecture-depth" role="group" aria-label={label} hidden={!levels.length}>
-    <span>{label}<small>{t(distances.length > 8 ? 'First 8 groups' : 'Entire audit')}</small></span>
+    <span>{label}<small>{t(farthest ? 'First 7 groups and deepest level' : groupCount > 8 ? 'First 8 groups' : 'Entire audit')}</small></span>
     <div>
       {#each levels as entry (entry.depth)}
         {const key = $derived(String(entry.depth ?? 'unknown'))}
@@ -88,7 +91,7 @@
         ...folders.map(({ key, label, count }) => [key, label + ' (' + quantity(count) + ')'])])}
       {@render dropdown('depth', 'architecture-depth', depthLabel, [['', t(distance ? 'Any distance' : 'Any recorded depth')],
         ...distances.map(({ depth, count }) => [String(depth ?? 'unknown'), (depth ?? t('Unknown')) + ' (' + quantity(count) + ')'])])}
-      <div class="field" hidden={!((distance ? data?.linkDistanceCount : data?.depthCount) > distances.length)}>
+      <div class="field" hidden={!(groupCount > distances.length)}>
         <label for="architecture-other-depth">{t(distance ? 'Enter another distance' : 'Enter another recorded depth')}</label>
         <input id="architecture-other-depth" type="number" min="0" step="1" inputmode="numeric" bind:this={custom} onchange={customDepth}/>
       </div>
