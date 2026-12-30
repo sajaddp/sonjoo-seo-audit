@@ -43,16 +43,29 @@ fn doctor_is_read_only_even_when_release_data_is_missing_or_stale() {
 }
 
 #[test]
-fn release_check_requires_an_explicit_flag() {
+fn update_and_check_fail_closed_with_one_json_result_if_refresh_is_unavailable() {
     let dir = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_sonjoo"))
-        .args(["self", "update"])
-        .env("SONJOO_HOME", dir.path())
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("--check"));
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    // An unusable cache prevents the request before any network access.
+    let home = dir.path().join("file");
+    fs::write(&home, "untouched").unwrap();
+    for check in [true, false] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sonjoo"));
+        cmd.args(["self", "update", "--json"]);
+        if check {
+            cmd.arg("--check");
+        }
+        let output = cmd
+            .env("SONJOO_HOME", &home)
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["installedVersion"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(result["status"], "unavailable");
+        assert_eq!(result["action"], "check");
+        assert_eq!(fs::read_to_string(&home).unwrap(), "untouched");
+    }
 }
 
 #[test]

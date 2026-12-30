@@ -96,6 +96,7 @@ Select `codex`, `claude-code` or `antigravity` and either `project` or `user`. B
 | `sonjoo mcp` | Run the [MCP server](../../ai/mcp/) as a subprocess started by a local agent client over standard input and output. |
 | `sonjoo self doctor` | Check the engine, history, dashboard, Chromium, rules and installed agent skills offline. Add `--verbose` for existing history counts. |
 | `sonjoo self update --check` | Check GitHub for the latest stable version. Add `--json` for a single machine-readable result. |
+| `sonjoo self update` | Install the latest stable CLI in a supported portable directory or show how to update your installation. |
 | `sonjoo db stats --verbose` | Inspect local data location, database size, and available history counts. |
 | `sonjoo donate` | List [donation networks](../../contribute/support/), assets, recipient wallets and fee currencies offline. |
 
@@ -111,4 +112,14 @@ In an interactive terminal, `audit`, `crawl` and `analyze` can check for updates
 
 To disable automatic checks, run `sonjoo config updates.enabled false --global`. Use `true` to re-enable them. Project files cannot enable notifications. Setting any of `SONJOO_NO_UPDATE_CHECK`, `NO_UPDATE_NOTIFIER` or `DO_NOT_TRACK` also disables automatic checks and notices. You can still request a manual check.
 
-Sonjoo requests `GET https://api.github.com/repos/sajaddp/sonjoo-seo-audit/releases/latest`. GitHub sees your IP address and a fixed user agent. The request contains no audit URLs, report data, project identifiers or installed version. Sonjoo checks the HTTPS response, repository, stable tag, publication time and presence of the uploaded checksum file. Release metadata has no independent digital signature. Verify downloads separately using the [installation guide](../../start/install/).
+Sonjoo requests `GET https://api.github.com/repos/sajaddp/sonjoo-seo-audit/releases/latest`. GitHub sees your IP address and a fixed user agent. The request contains no audit URLs, report data, project identifiers or installed version. Sonjoo checks the HTTPS response, repository, stable tag, publication time and presence of the uploaded checksum file. This version check is advisory. It does not authenticate a downloaded archive.
+
+## Update a portable CLI
+
+Keep the extracted Linux x64, Linux ARM64 or Apple silicon archive together in a private directory you own. Install a current [GitHub CLI](https://cli.github.com/) with attestation support, run `gh auth login`, then run `./sonjoo self update`. The update also needs `/usr/bin/tar`. Do not use sudo.
+
+Sonjoo checks GitHub again. It verifies the signature on the release checksums with GitHub CLI, matches the archive to your version and platform, and runs the staged binary with `--version` before replacing just the executable. A missing signature, interrupted download or failed check leaves the installed CLI in place. Restart running sessions after updating. Review the agent skill compatibility results separately. Your skills are never overwritten.
+
+The command never downgrades a newer build, even if withdrawn. Use the [installation guide](../../start/install/) for an older CLI without this command, a copied executable, a source build or an installation managed by Cargo, DEB, MSI or DMG.
+
+Add `--json` to either command for a single result with the version, action, status and next step. [Exit codes](../exit-codes/) distinguish an available manual update from a failed check or installation.

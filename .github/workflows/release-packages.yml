@@ -74,7 +74,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
         shell: bash
         run: |
-          cargo build --locked --release --target "$TARGET" --bin sonjoo
+          SONJOO_RELEASE_TARGET="$TARGET" cargo build --locked --release --target "$TARGET" --bin sonjoo
           cargo metadata --locked --format-version 1 --filter-platform "$TARGET" > cargo-metadata.json
           binary="target/$TARGET/release/$BINARY"
           archive=$(python scripts/package_release.py package --target "$TARGET" \

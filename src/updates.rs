@@ -1,4 +1,6 @@
-//! Informational release checks only. Never fetch or execute release assets.
+//! Only an explicit self update may download or replace the CLI.
+#[cfg(unix)]
+mod portable;
 use anyhow::{Result, ensure};
 use jiff::Timestamp;
 use semver::Version;
@@ -122,6 +124,10 @@ impl Status {
             Self::AheadOfStable => "Keep this build or review the stable release before switching.",
             Self::UpdateAvailable | Self::Withdrawn => {
                 let exe = env::current_exe().unwrap_or_default();
+                #[cfg(unix)]
+                if self == Self::UpdateAvailable && portable::target(&exe).is_some() {
+                    return "Run `sonjoo self update`.";
+                }
                 if exe.ends_with("Sonjoo.app/Contents/Helpers/sonjoo") {
                     "Install the latest Sonjoo DMG from GitHub Releases."
                 } else if exe.ends_with("Programs/Sonjoo/sonjoo.exe") {
@@ -204,7 +210,7 @@ fn installed() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo package version")
 }
 
-fn print_status(release: Option<&Release>, status: Status, json: bool) {
+fn print_status(release: Option<&Release>, status: Status, json: bool, action: &str) {
     let latest = release.map(|r| &r.stable);
     let checked = release
         .and_then(|r| Timestamp::from_second(r.checked).ok())
@@ -214,7 +220,7 @@ fn print_status(release: Option<&Release>, status: Status, json: bool) {
             "{}",
             serde_json::json!({
                 "installedVersion": installed(), "targetVersion": latest, "checkedAt": checked,
-                "action": "check", "status": status, "nextStep": status.next()
+                "action": action, "status": status, "nextStep": status.next()
             })
         );
     } else {
@@ -238,6 +244,7 @@ pub fn doctor() {
         cache.release.as_ref(),
         cache.status(&installed(), Timestamp::now().as_second()),
         false,
+        "check",
     );
 }
 
@@ -272,19 +279,77 @@ fn refresh(home: &Path, endpoint: &str, now: i64, force: bool) -> Result<Cache> 
     Ok(cache)
 }
 
-pub fn check(json: bool) -> u8 {
+pub fn update(check: bool, json: bool) -> u8 {
     let now = Timestamp::now().as_second();
     let Ok(cache) = refresh(&sonjoo::storage::home(), LATEST, now, true) else {
-        print_status(None, Status::Unavailable, json);
+        print_status(None, Status::Unavailable, json, "check");
         return 2;
     };
     let status = cache.status(&installed(), now);
-    print_status(cache.release.as_ref(), status, json);
+    let available = matches!(status, Status::UpdateAvailable | Status::Withdrawn);
+    #[cfg(unix)]
+    if !check
+        && available
+        && let Some(release) = &cache.release
+        && release.stable.cmp_precedence(&installed()).is_gt()
+        && let Ok(exe) = env::current_exe()
+        && let Some(target) = portable::target(&exe)
+    {
+        let version = &release.stable;
+        return report_install(version, portable::install(&exe, version, target), json);
+    }
+    let action = if check {
+        "check"
+    } else if available {
+        "manual"
+    } else {
+        "none"
+    };
+    print_status(cache.release.as_ref(), status, json, action);
     match status {
         Status::Current | Status::AheadOfStable => 0,
         Status::UpdateAvailable | Status::Withdrawn => 1,
         _ => 2,
     }
+}
+
+#[cfg(unix)]
+fn report_install(version: &Version, result: Result<()>, json: bool) -> u8 {
+    if let Err(error) = result {
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "installedVersion": installed(), "targetVersion": version, "action": "update",
+                    "status": "update-failed", "nextStep": error.to_string()
+                })
+            );
+        } else {
+            eprintln!("Update failed. {error} The installed CLI was not replaced.");
+        }
+        return 2;
+    }
+    let skills = match env::current_dir() {
+        Ok(dir) => crate::skill::diagnostics_for(&dir, env::home_dir().as_deref(), version),
+        Err(_) => vec!["Run sonjoo self doctor from your project to check agent skills.".into()],
+    };
+    let next =
+        "Restart running Sonjoo sessions. Review skill compatibility before updating skills.";
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "installedVersion": version, "previousVersion": installed(), "targetVersion": version,
+                "action": "update", "status": "updated", "nextStep": next, "skills": skills
+            })
+        );
+    } else {
+        println!("Updated Sonjoo {} to {version}. {next}", installed());
+        for line in skills {
+            println!("  {line}");
+        }
+    }
+    0
 }
 
 pub fn enabled(home: &Path) -> bool {

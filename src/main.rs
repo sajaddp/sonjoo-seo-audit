@@ -365,9 +365,10 @@ enum SelfCommands {
         #[arg(short = 'v', long)]
         verbose: bool,
     },
-    /// Check the latest stable release on GitHub without installing anything.
+    /// Update a portable CLI or show how to update a managed installation.
     Update {
-        #[arg(long, required = true)]
+        /// Only check for a release. Do not change the installation.
+        #[arg(long)]
         check: bool,
         #[arg(long)]
         json: bool,
@@ -1308,8 +1309,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             command: SelfCommands::Doctor { verbose },
         } => doctor(verbose),
         Commands::SelfCommand {
-            command: SelfCommands::Update { json, .. },
-        } => Ok(updates::check(json)),
+            command: SelfCommands::Update { check, json },
+        } => Ok(updates::update(check, json)),
         Commands::Db { command } => db_command(command),
     }
 }

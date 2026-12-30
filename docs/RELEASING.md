@@ -44,7 +44,15 @@ The documentation deployment reads the latest published tag and uploaded assets 
 
 Once the version check passes, GitHub runs all development checks and builds and tests the packages in parallel. Each tag builds its own bundle, independently of any run on `main` or manual rehearsal.
 
-Publishing requires both jobs to succeed. The publisher downloads the immutable bundle by artifact ID from the same run, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
+Publishing requires both jobs to succeed. The publisher downloads the immutable bundle by artifact ID from the same run, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. The publisher uses GitHub artifact attestations to sign `SHA256SUMS` before publication. This uses the workflow identity and requires no Apple or Windows certificate. If attestation fails, do not publish an unsigned replacement. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
+
+For a published tag, verify the downloaded checksum file with a current GitHub CLI before testing a portable upgrade. Set `version` to the release version without the leading `v`.
+
+~~~sh
+gh attestation verify SHA256SUMS --hostname github.com --repo sajaddp/sonjoo-seo-audit \
+  --signer-workflow sajaddp/sonjoo-seo-audit/.github/workflows/release.yml \
+  --source-ref "refs/tags/v$version" --deny-self-hosted-runners
+~~~
 
 ## Download and run
 
