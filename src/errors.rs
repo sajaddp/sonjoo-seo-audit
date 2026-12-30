@@ -27,7 +27,7 @@ pub fn hint(code: &str) -> Option<&'static str> {
             "The address is loopback, private or link-local. From the CLI, dashboard or desktop app, a local or intranet site and the private hosts its start page redirects to are audited; other private hosts its pages point to are refused. Over MCP, every private host the run needs must be allowed: `sonjoo mcp --allow-private`, or one `--allow-host <host:port>` per host."
         }
         "playwright-missing" => {
-            "Run `npx playwright install chromium`, or audit without --cwv to skip the browser render."
+            "Install Google Chrome, Microsoft Edge or Chromium, or audit with --no-render."
         }
         "no-pages" => {
             "The crawl found nothing to audit. Check robots.txt, the include/exclude patterns and that the start URL links to other pages."

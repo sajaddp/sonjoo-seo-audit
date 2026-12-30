@@ -17,7 +17,8 @@ export async function api(path, options) {
 }
 
 let info;
-export function getInfo() {
+export function getInfo(refresh = false) {
+  if (refresh) info = undefined;
   info ??= api('/api/info').catch((error) => {
     info = undefined;
     throw error;

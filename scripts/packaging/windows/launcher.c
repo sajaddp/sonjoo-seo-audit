@@ -14,7 +14,7 @@ static int failure(const wchar_t *message, BOOL show_browser) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show) {
-    const wchar_t cli_name[] = L"sonjoo.exe";
+    const wchar_t cli_name[] = L"resources\\sonjoo.exe";
     wchar_t cli[MAX_PATH * 2], browser[5];
     wchar_t command[] = L"sonjoo.exe desktop";
     BOOL show_browser = GetEnvironmentVariableW(L"BROWSER", browser, ARRAYSIZE(browser)) != 4
@@ -27,11 +27,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
 
     DWORD length = GetModuleFileNameW(NULL, cli, ARRAYSIZE(cli));
     if (!length || length >= ARRAYSIZE(cli)) {
-        return failure(L"Could not locate the Sonjoo installation.", show_browser);
+        return failure(L"Could not locate the Sonjoo folder.", show_browser);
     }
     wchar_t *name = wcsrchr(cli, L'\\');
     if (!name || ARRAYSIZE(cli) - (size_t)(name + 1 - cli) < ARRAYSIZE(cli_name)) {
-        return failure(L"Could not locate the Sonjoo installation.", show_browser);
+        return failure(L"Could not locate the Sonjoo folder.", show_browser);
     }
     memcpy(name + 1, cli_name, sizeof(cli_name));
 
@@ -65,7 +65,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
         if (read_output) {
             CloseHandle(read_output);
         }
-        return failure(L"Could not start Sonjoo. Reinstall it and try again.", show_browser);
+        return failure(L"Could not start Sonjoo. Extract the entire ZIP and keep Sonjoo.exe next to the resources folder.", show_browser);
     }
 
     DWORD exit_code = 1;

@@ -252,44 +252,98 @@ pub(crate) const MAX_CAPTURED_ASSETS: usize = 500;
 pub(crate) const MAX_CAPTURED_FAILED_REQUESTS: usize = 50;
 pub(crate) const MAX_BROWSER_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
 
+fn executable(path: &Path) -> bool {
+    let Ok(meta) = path.metadata() else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    meta.is_file()
+}
+
+fn browser_in(dir: &Path, names: &[&str]) -> Option<PathBuf> {
+    dir.is_absolute().then_some(())?;
+    names
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|p| executable(p))
+}
+
 pub fn discover_executable() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("SONJOO_CHROMIUM") {
         let p = PathBuf::from(p);
-        if p.is_file() {
+        if executable(&p) {
             return Ok(p);
         }
-        bail!("The configured Chromium executable does not exist")
+        bail!("Check SONJOO_CHROMIUM. The configured browser is missing or not executable.")
     }
-    for p in [
-        "/usr/bin/chromium-headless-shell",
-        "/usr/bin/chromium",
-        "/usr/bin/chromium-browser",
-        "/usr/bin/google-chrome",
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    #[cfg(windows)]
+    for root in [
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "LOCALAPPDATA",
+        "ProgramW6432",
     ] {
-        let p = PathBuf::from(p);
-        if p.is_file() {
-            return Ok(p);
+        if let Some(dir) = std::env::var_os(root)
+            && let Some(browser) = browser_in(
+                Path::new(&dir),
+                &[
+                    r"Google\Chrome\Application\chrome.exe",
+                    r"Microsoft\Edge\Application\msedge.exe",
+                    r"Chromium\Application\chrome.exe",
+                ],
+            )
+        {
+            return Ok(browser);
         }
     }
-    if let Some(path) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path) {
-            for name in [
-                "chromium-headless-shell",
-                "chromium",
-                "google-chrome",
-                "chrome",
-                "msedge",
-            ] {
-                let p = dir.join(name);
-                if p.is_file() {
-                    return Ok(p);
-                }
-            }
+    #[cfg(target_os = "macos")]
+    for dir in std::iter::once(PathBuf::from("/Applications"))
+        .chain(std::env::home_dir().map(|home| home.join("Applications")))
+    {
+        if let Some(browser) = browser_in(
+            &dir,
+            &[
+                "Google Chrome.app/Contents/MacOS/Google Chrome",
+                "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                "Chromium.app/Contents/MacOS/Chromium",
+            ],
+        ) {
+            return Ok(browser);
         }
+    }
+    #[cfg(windows)]
+    let names = &["chrome.exe", "msedge.exe", "chromium.exe"];
+    #[cfg(not(windows))]
+    let names = &[
+        "chromium-headless-shell",
+        "chromium",
+        "chromium-browser",
+        "google-chrome",
+        "google-chrome-stable",
+        "microsoft-edge",
+        "microsoft-edge-stable",
+        "chrome",
+        "msedge",
+    ];
+    #[cfg(target_os = "linux")]
+    for dir in ["/usr/bin", "/snap/bin"] {
+        if let Some(browser) = browser_in(Path::new(dir), names) {
+            return Ok(browser);
+        }
+    }
+    if let Some(path) = std::env::var_os("PATH")
+        && let Some(browser) = std::env::split_paths(&path).find_map(|dir| browser_in(&dir, names))
+    {
+        return Ok(browser);
     }
     bail!(
-        "playwright-missing: Chromium is required for --render; install Chromium or set SONJOO_CHROMIUM"
+        "playwright-missing: Install Google Chrome, Microsoft Edge or Chromium for browser checks, or use --no-render."
     )
 }
 pub fn available() -> bool {
@@ -1880,7 +1934,7 @@ pub(crate) fn print_local_html(
 ) -> Result<()> {
     cancelled(&cancel)?;
     let executable = discover_executable().map_err(|_| {
-        anyhow!("PDF export requires local Chromium. Install Chromium or set SONJOO_CHROMIUM.")
+        anyhow!("Install Google Chrome, Microsoft Edge or Chromium to export a PDF, or set SONJOO_CHROMIUM.")
     })?;
     let options = BrowserOptions {
         executable: Some(executable),
@@ -2668,6 +2722,22 @@ fn unused_css(total: usize, mut ranges: Vec<(usize, usize)>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_discovery_skips_missing_paths_directories_and_relative_search_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let browser = dir.path().join("msedge.exe");
+        fs::create_dir(dir.path().join("chrome.exe")).unwrap();
+        fs::write(&browser, b"test").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&browser, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let names = ["missing", "chrome.exe", "msedge.exe"];
+        assert_eq!(browser_in(dir.path(), &names), Some(browser));
+        assert_eq!(browser_in(Path::new("."), &names), None);
+    }
 
     #[test]
     fn mobile_major_comes_from_chromium_product() {

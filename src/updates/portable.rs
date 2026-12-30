@@ -1,4 +1,4 @@
-//! Only portable archives are self-managed. Installers own their copies.
+//! Verify and replace the entire portable package, never an extracted helper.
 use anyhow::{Context, Result, ensure};
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -6,27 +6,44 @@ use std::{
     env, fs,
     io::{self, Read},
     os::unix::fs::{MetadataExt, PermissionsExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
 };
 
-pub(super) fn target(exe: &Path) -> Option<&'static str> {
-    let target = match (env::consts::OS, env::consts::ARCH) {
-        ("linux", "x86_64") => "x86_64-unknown-linux-gnu",
-        ("linux", "aarch64") => "aarch64-unknown-linux-gnu",
-        ("macos", "aarch64") => "aarch64-apple-darwin",
-        _ => return None,
-    };
-    let dir = exe.parent()?;
-    (option_env!("SONJOO_RELEASE_TARGET") == Some(target)
-        && exe.ends_with("sonjoo")
-        && !exe.ends_with("Sonjoo.app/Contents/Helpers/sonjoo")
-        && !exe.ends_with(".cargo/bin/sonjoo")
-        && exe != Path::new("/usr/bin/sonjoo")
-        && dir.join("RUST-DEPENDENCIES.txt").is_file()
-        && dir.join("rust-licenses").is_dir())
-    .then_some(target)
+pub(super) fn target(exe: &Path) -> Option<(PathBuf, &'static str)> {
+    let target = option_env!("SONJOO_RELEASE_TARGET")?;
+    match target {
+        "aarch64-apple-darwin" if exe.ends_with("Sonjoo.app/Contents/Helpers/sonjoo") => {
+            let app = exe.ancestors().nth(3)?;
+            app.join("Contents/Resources/Notices.zip")
+                .is_file()
+                .then(|| (app.to_owned(), "macOS-arm64.zip"))
+        }
+        "x86_64-unknown-linux-gnu" | "aarch64-unknown-linux-gnu" => {
+            let dir = PathBuf::from(env::var_os("APPDIR")?);
+            let image = PathBuf::from(env::var_os("APPIMAGE")?);
+            let suffix = if target.starts_with("x86_64") {
+                "Linux-x64.AppImage"
+            } else {
+                "Linux-arm64.AppImage"
+            };
+            // An in-place update keeps the original filename across subsequent upgrades.
+            let name = image.file_name()?.to_str()?.strip_prefix("Sonjoo-v")?;
+            let (version, variant) = name.split_once('-')?;
+            if variant != suffix
+                || Version::parse(version).is_err()
+                || !image.is_absolute()
+                || !image.symlink_metadata().ok()?.is_file()
+                || dir.canonicalize().ok()?.join("sonjoo") != exe
+                || !dir.join("Notices.zip").is_file()
+            {
+                return None;
+            }
+            Some((image, suffix))
+        }
+        _ => None,
+    }
 }
 
 fn download(version: &Version, path: &Path, limit: u64) -> Result<()> {
@@ -105,8 +122,8 @@ fn replace(
     let before = original.metadata()?;
     let parent = dir.metadata()?;
     ensure!(
-        before.is_file()
-            && before.nlink() == 1
+        ((before.is_file() && before.nlink() == 1)
+            || (before.is_dir() && target == "macOS-arm64.zip"))
             && before.uid() == parent.uid()
             && (before.mode() | parent.mode()) & 0o022 == 0
             && before.mode() & 0o6000 == 0,
@@ -123,7 +140,7 @@ fn replace(
     let sums = stage.path().join("SHA256SUMS");
     fetch(&sums, 64 * 1024).context("Could not download release checksums.")?;
     verify(&sums)?;
-    let name = format!("sonjoo-v{version}-{target}.tar.gz");
+    let name = format!("Sonjoo-v{version}-{target}");
     let manifest = fs::read_to_string(sums)?;
     let suffix = format!("  {name}");
     let mut hashes = manifest
@@ -145,29 +162,60 @@ fn replace(
         "CLI archive checksum mismatch."
     );
 
-    // Only the verified executable is staged. No user files or skills are unpacked.
-    let extracted = Command::new("/usr/bin/tar")
-        .current_dir(stage.path())
-        .env_clear()
-        .args(["-xzf", &name, "sonjoo"])
+    // Never unpack or execute a file until both checks have passed.
+    let (new, cli) = if target == "macOS-arm64.zip" {
+        let extracted = Command::new("/usr/bin/ditto")
+            .args(["-x", "-k"])
+            .arg(&archive)
+            .arg(stage.path())
+            .env_clear()
+            .status()?;
+        let app = stage.path().join("Sonjoo.app");
+        ensure!(
+            extracted.success() && app.symlink_metadata()?.is_dir(),
+            "Cannot extract Sonjoo.app."
+        );
+        ensure!(
+            Command::new("/usr/bin/codesign")
+                .args(["--verify", "--deep", "--strict"])
+                .arg(&app)
+                .status()?
+                .success(),
+            "Invalid app signature."
+        );
+        let helper = app.join("Contents/Helpers/sonjoo");
+        (app, helper)
+    } else {
+        fs::set_permissions(&archive, fs::Permissions::from_mode(0o755))?;
+        (archive.clone(), archive)
+    };
+    let probe = Command::new(&cli)
+        .env("APPIMAGE_EXTRACT_AND_RUN", "1")
+        .arg("--version")
         .output()?;
-    let new = stage.path().join("sonjoo");
-    ensure!(
-        extracted.status.success() && new.symlink_metadata()?.is_file(),
-        "Cannot extract the CLI."
-    );
-    let probe = Command::new(&new).arg("--version").output()?;
     ensure!(
         probe.status.success() && probe.stdout == format!("sonjoo {version}\n").as_bytes(),
         "The staged CLI failed its version check."
     );
-    fs::File::open(&new)?.sync_all()?;
+    fs::File::open(&cli)?.sync_all()?;
     let current = exe.symlink_metadata()?;
     ensure!(
         (current.dev(), current.ino()) == (before.dev(), before.ino()),
         "Installation changed during update."
     );
-    fs::rename(new, exe).context("Could not replace the installed CLI.")?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let from = CString::new(new.as_os_str().as_bytes())?;
+        let to = CString::new(exe.as_os_str().as_bytes())?;
+        // SAFETY: Both paths remain valid C strings for this atomic directory swap.
+        // The old app is removed with the private staging directory.
+        if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_SWAP) } != 0 {
+            return Err(io::Error::last_os_error()).context("Could not replace Sonjoo.app.");
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    fs::rename(new, exe).context("Could not replace the AppImage.")?;
     // The rename is already committed even on filesystems without directory sync.
     let _ = fs::File::open(dir).and_then(|directory| directory.sync_all());
     Ok(())
@@ -192,13 +240,9 @@ mod tests {
         stub(&exe, "1.0.0")?;
         let source = tempfile::tempdir()?;
         stub(&source.path().join("sonjoo"), "2.0.0")?;
-        let tar = Command::new("/usr/bin/tar")
-            .current_dir(source.path())
-            .args(["-czf", "-", "sonjoo"])
-            .output()?;
-        assert!(tar.status.success());
-        let hash = hex::encode(Sha256::digest(&tar.stdout));
-        let target = "x86_64-unknown-linux-gnu";
+        let image = fs::read(source.path().join("sonjoo"))?;
+        let hash = hex::encode(Sha256::digest(&image));
+        let target = "Linux-x64.AppImage";
         for case in [
             "untrusted",
             "wrong-target",
@@ -214,7 +258,7 @@ mod tests {
             } else {
                 target
             };
-            let sums = format!("{hash}  sonjoo-v{version}-{platform}.tar.gz\n");
+            let sums = format!("{hash}  Sonjoo-v{version}-{platform}\n");
             let result = replace(
                 &exe,
                 &version,
@@ -230,10 +274,10 @@ mod tests {
                             stub(&exe, "1.0.0")?;
                         }
                         if matches!(case, "interrupted" | "corrupt") {
-                            fs::write(path, &tar.stdout[..10])?;
+                            fs::write(path, &image[..10])?;
                             ensure!(case != "interrupted", "connection dropped");
                         } else {
-                            fs::write(path, &tar.stdout)?;
+                            fs::write(path, &image)?;
                         }
                     }
                     Ok(())

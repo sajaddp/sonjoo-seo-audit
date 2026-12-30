@@ -1,13 +1,11 @@
 """Package Sonjoo release binaries and generate SHA-256 checksums."""
 
 import argparse
-import gzip
 import hashlib
 import json
 import re
 import shutil
 import stat
-import tarfile
 import tempfile
 import tomllib
 import zipfile
@@ -17,19 +15,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
-    "aarch64-apple-darwin": ("sonjoo", "tar.gz"),
-    "x86_64-unknown-linux-gnu": ("sonjoo", "tar.gz"),
-    "aarch64-unknown-linux-gnu": ("sonjoo", "tar.gz"),
-}
-INSTALLERS = {
-    "aarch64-apple-darwin": "dmg",
-    "x86_64-unknown-linux-gnu": "deb",
-    "aarch64-unknown-linux-gnu": "deb",
-    "x86_64-pc-windows-msvc": "msi",
-    "aarch64-pc-windows-msvc": "msi",
+    "x86_64-pc-windows-msvc": "Windows-x64.zip",
+    "aarch64-pc-windows-msvc": "Windows-arm64.zip",
+    "aarch64-apple-darwin": "macOS-arm64.zip",
+    "x86_64-unknown-linux-gnu": "Linux-x64.AppImage",
+    "aarch64-unknown-linux-gnu": "Linux-arm64.AppImage",
 }
 NOTICES = (
     "LICENSE",
+    "LICENSES/appimage-runtime.txt",
     "LICENSES/tailwindcss.txt",
     "LICENSES/svelte.txt",
     "LICENSES/upstream-mit.txt",
@@ -54,7 +48,7 @@ def release_version(tag):
 
 
 def archive_name(version, target):
-    return f"sonjoo-v{version}-{target}.{TARGETS[target][1]}"
+    return f"Sonjoo-v{version}-{TARGETS[target]}"
 
 
 @contextmanager
@@ -68,18 +62,6 @@ def atomic_output(path):
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
-
-
-def write_tarball(path, entries):
-    with path.open("wb") as output:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
-            with tarfile.open(fileobj=compressed, mode="w") as archive:
-                for name, source, mode in entries:
-                    info = tarfile.TarInfo(name)
-                    info.mode = mode
-                    info.size = source.stat().st_size
-                    with source.open("rb") as file:
-                        archive.addfile(info, file)
 
 
 def write_zip(path, entries, *, compress_level=None):
@@ -161,21 +143,27 @@ def cargo_notices(path, scratch):
 
 def release_notices(metadata, scratch):
     entries = [(name, ROOT / name, 0o644) for name in sorted(NOTICES)]
-    if metadata is not None:
-        entries.extend(cargo_notices(metadata, scratch))
+    entries.extend(cargo_notices(metadata, scratch))
     return entries
 
 
 def package(version, target, binary, output, metadata):
-    filename, _ = TARGETS[target]
+    if target.endswith("-windows-msvc"):
+        from package_windows import build
+    elif target.endswith("-apple-darwin"):
+        from package_macos import build
+    else:
+        from package_linux import build
+
     path = output / archive_name(version, target)
     if not binary.is_file() or binary.stat().st_size == 0:
         raise ValueError(f"Missing or empty Sonjoo binary at {binary}")
     if binary.resolve() == path.resolve():
         raise ValueError("The archive cannot overwrite its input binary")
     with tempfile.TemporaryDirectory() as scratch, atomic_output(path) as temporary:
-        entries = [(filename, binary, 0o755), *release_notices(metadata, Path(scratch))]
-        write_tarball(temporary, entries)
+        notices = Path(scratch) / "Notices.zip"
+        write_zip(notices, release_notices(metadata, Path(scratch)))
+        build(target, version, binary.resolve(), notices, temporary.resolve())
     return path
 
 
@@ -183,7 +171,6 @@ def checksums(version, directory):
     bundle = f"sonjoo-v{version}.mcpb"
     names = sorted([
         *(archive_name(version, target) for target in TARGETS),
-        *(f"sonjoo-v{version}-{target}.{suffix}" for target, suffix in INSTALLERS.items()),
         bundle, f"{bundle}.sha256",
     ])
     allowed = {*names, "SHA256SUMS"}
@@ -216,7 +203,7 @@ def main():
     pack.add_argument("--target", choices=TARGETS, required=True)
     pack.add_argument("--binary", type=Path, required=True)
     pack.add_argument("--output", type=Path, required=True)
-    pack.add_argument("--cargo-metadata", type=Path, help="Include license notices from target-filtered Cargo metadata")
+    pack.add_argument("--cargo-metadata", type=Path, required=True, help="Include license notices from target-filtered Cargo metadata")
     checksum = commands.add_parser("checksums", help="Write checksums for the complete release set")
     checksum.add_argument("--directory", type=Path, required=True)
     args = parser.parse_args()

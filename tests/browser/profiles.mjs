@@ -174,8 +174,12 @@ try {
   const depth = setup.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true });
   assert.equal(await depth.inputValue(), '2');
   assert.equal(await setup.getByRole('spinbutton', { name: 'Concurrent requests', exact: true }).inputValue(), '2');
-  await setup.locator('#audit-render:enabled').waitFor();
-  assert.equal(await setup.getByText(/^Chromium is unavailable/).isVisible(), !(await json('/api/info')).capabilities.browserRender);
+  const { capabilities } = await json('/api/info');
+  const browserHelp = setup.getByText(/^No compatible browser found/);
+  if (capabilities.browserRender) await setup.locator('#audit-render:enabled').waitFor();
+  else await browserHelp.waitFor();
+  assert.equal(await browserHelp.isVisible(), !capabilities.browserRender);
+  assert.equal(await setup.locator('#audit-render:enabled').isVisible(), capabilities.browserRender);
   await setup.locator('#audit-text').check();
   const baseline = await audit();
   assert.equal(settings(baseline.report).effectiveConfig.crawler.record_text, true);
@@ -351,6 +355,25 @@ try {
   assert.equal(await selectedProfile.inputValue(), String(sparse.id));
   assert(await setup.getByRole('radio', { name: 'Single page', exact: true }).isChecked(),
     'A profile with an unspecified scope uses the engine defaults');
+  // Simulate installing a browser while preparing an audit.
+  let installed = false;
+  await page.route('**/api/info', async route => {
+    const response = await route.fetch();
+    const info = await response.json();
+    Object.assign(info.capabilities, { browserRender: installed, chromiumOnly: false });
+    await route.fulfill({ response, json: info });
+  });
+  await page.goto(base + '/run');
+  await browserHelp.waitFor();
+  assert.equal(await setup.getByRole('link', { name: 'Download Google Chrome' }).getAttribute('href'), 'https://www.google.com/chrome/');
+  assert.equal(await setup.getByRole('link', { name: 'Download Microsoft Edge' }).getAttribute('href'), 'https://www.microsoft.com/edge/download');
+  await setup.locator('#audit-address').fill(site);
+  await setup.locator('#run-audit:enabled').waitFor();
+  installed = true;
+  await setup.getByRole('button', { name: 'Check again' }).press('Enter');
+  await setup.locator('#audit-render:enabled').waitFor();
+  assert.equal(await setup.locator('#audit-address').inputValue(), site);
+  assert.equal(await browserHelp.isVisible(), false);
   assert.deepEqual(errors, [], 'No uncaught errors across the crawl profile workflow');
   console.log('Crawl profiles: exact-origin isolation, saved and temporary settings, frozen replay, actual named/default scheduler runs, keyboard and axe');
 } finally {

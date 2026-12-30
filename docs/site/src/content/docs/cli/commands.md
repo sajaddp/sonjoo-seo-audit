@@ -106,7 +106,7 @@ Run `sonjoo self doctor` from your project. It reports each discovered skill's p
 
 Run `sonjoo self doctor` to see the installed version, the last known stable version and the time of the last successful check. It reads the local cache without contacting GitHub. Missing or expired data never confirms that you are current and does not fail local diagnostics.
 
-Run `sonjoo self update --check` to refresh the cache explicitly. It can report a current, older, newer or withdrawn build. Follow the suggested steps for your installer or package manager. The command never replaces files in your installation. [Check exit codes](../exit-codes/).
+Run `sonjoo self update --check` to refresh the cache explicitly. It can report a current, older, newer or withdrawn build. Follow the suggested steps for your installation. The command never replaces files in your installation. [Check exit codes](../exit-codes/).
 
 In an interactive terminal, `audit`, `crawl` and `analyze` can check for updates in the background. Sonjoo limits automatic requests and notices to once each per 24 hours across terminals sharing the same Sonjoo home. A check that is still running never delays the command. A notice appears on standard error only when there is an update or a withdrawal. CI, piped commands, file exports, structured output, the dashboard and MCP skip these checks.
 
@@ -116,10 +116,10 @@ Sonjoo requests `GET https://api.github.com/repos/sajaddp/sonjoo-seo-audit/relea
 
 ## Update a portable CLI
 
-Keep the extracted Linux x64, Linux ARM64 or Apple silicon archive together in a private directory you own. Install a current [GitHub CLI](https://cli.github.com/) with attestation support, run `gh auth login`, then run `./sonjoo self update`. The update also needs `/usr/bin/tar`. Do not use sudo.
+Keep the Linux AppImage or Apple silicon app in a private directory you own. Install a current [GitHub CLI](https://cli.github.com/) with attestation support and run `gh auth login`. Stop the dashboard, then run the AppImage or the Mac app’s `Contents/Helpers/sonjoo` with `self update`. Do not use sudo.
 
-Sonjoo checks GitHub again. It verifies the signature on the release checksums with GitHub CLI, matches the archive to your version and platform, and runs the staged binary with `--version` before replacing just the executable. A missing signature, interrupted download or failed check leaves the installed CLI in place. Restart running sessions after updating. Review the agent skill compatibility results separately. Your skills are never overwritten.
+Sonjoo verifies GitHub’s attestation for the release checksums, checks the platform download and runs the new CLI with `--version` before replacing the package. Failed checks leave the original in place. Restart running sessions after updating. Skills are never overwritten.
 
-The command never downgrades a newer build, even if withdrawn. Use the [installation guide](../../start/install/) for an older CLI without this command, a copied executable, a source build or an installation managed by Cargo, DEB, MSI or DMG.
+Sonjoo never downgrades a newer build, even if withdrawn. On Windows extract the new ZIP into a fresh folder. For copied helpers, source builds and other installations, follow the [installation guide](../../start/install/).
 
 Add `--json` to either command for a single result with the version, action, status and next step. [Exit codes](../exit-codes/) distinguish an available manual update from a failed check or installation.

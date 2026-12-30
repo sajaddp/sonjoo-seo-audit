@@ -94,7 +94,8 @@
   const linked = $derived(mode === 'crawl');
   const upload = $derived(listing && files?.[0]);
   const privateRun = $derived(linked && fields.signIn);
-  const rendering = $derived(!privateRun && !!defaults && fields.measureCwv);
+  const missingBrowser = $derived(capabilities?.browserRender === false);
+  const rendering = $derived(!privateRun && !missingBrowser && !!defaults && fields.measureCwv);
   const mobile = $derived(capabilities?.mobileParity === true);
   const interaction = $derived(!crawling && capabilities?.simulateInteraction === true);
   const mobileBudget = $derived(crawling && rendering && mobile && fields.mobile);
@@ -182,8 +183,6 @@
       fields.all = values.mobileBudget === 'all';
       fields.count = fields.all ? 25 : values.mobileBudget ?? 25;
     }
-    if (!findingInfo && defaults) settingsError = fields.measureCwv && capabilities?.browserRender === false
-      ? t('Chromium rendering is unavailable. This audit will use HTTP responses.') : '';
     if (fields.maxDepth != null && fields.maxDepth !== '') optionsOpen = networkOpen = true;
   }
 
@@ -478,10 +477,10 @@
     questionOpen = Boolean(fields.question);
   }
 
-  async function loadOptions() {
+  async function loadOptions(refresh = false) {
     findingInfo = true;
     try {
-      const info = await getInfo();
+      const info = await getInfo(refresh);
       capabilities = info.capabilities ?? {};
       defaults = info.auditDefaults;
       if (!restoreRun && !restoreAudit) {
@@ -490,7 +489,7 @@
         if (!manual.has('discoverSitemaps')) fields.discoverSitemaps = values.discoverSitemaps ?? defaults.discoverSitemaps;
         if (!manual.has('measureCwv')) fields.measureCwv = profileRendering(values, defaults.measureCwv);
       }
-      settingsError = fields.measureCwv && capabilities.browserRender === false ? t('Chromium rendering is unavailable.') : '';
+      settingsError = '';
     } catch {
       settingsError = t('Audit defaults could not be loaded.');
     } finally { findingInfo = false; }
@@ -559,7 +558,9 @@
 <header class="page-header">
   <div class="page-heading">
     <h1 class="text-balance">{t(welcome ? 'What would you like to audit?' : 'New audit')}</h1>
-    <p class="page-description">{t('Only audit sites you have permission to check.')}</p>
+    <p class="page-description">{welcome && linked
+      ? t('Enter a website you have permission to check, then select “Run audit”.')
+      : t('Only audit sites you have permission to check.')}</p>
   </div>
 </header>
 {#if activeRun}
@@ -571,7 +572,7 @@
 {#if settingsError}
   <div class="run-feedback run-notice" role="status">
     <p>{settingsError}</p>
-    {#if !defaults}<button type="button" class="button" disabled={findingInfo} onclick={loadOptions}>{t('Retry loading settings')}</button>{/if}
+    <button type="button" class="button" disabled={findingInfo} onclick={() => loadOptions(true)}>{t('Retry loading settings')}</button>
   </div>
 {/if}
 {#if restoreError}<div class="run-feedback run-notice" role="status"><p>{restoreError}</p></div>{/if}
@@ -640,13 +641,24 @@
           {/if}
         </p>
       </div>
-      <div class="run-browser">
-        {@render toggle('measureCwv', 'audit-render', 'Render with Chromium', linked
-          ? 'Follow JavaScript links and measure browser performance.' : 'Include JavaScript content and browser measurements.', privateRun, !defaults)}
-        <p class="run-hint" role="status" hidden={privateRun || capabilities?.browserRender === true}>
-          {t(findingInfo ? 'Checking Chromium availability…' : !defaults ? 'Chromium availability could not be determined.'
-            : 'Chromium is unavailable. HTTP checks can still run; browser evidence will be unavailable.')}
-        </p>
+      <div class="run-browser" hidden={privateRun}>
+        {#if missingBrowser}
+          <p class="run-hint" role="status">{t('No compatible browser found. Install one for JavaScript and speed checks, or run a basic audit now.')}</p>
+          {#if capabilities.chromiumOnly}
+            <p class="run-hint">{t('Install Chromium from your Linux software manager, then check again.')}</p>
+          {/if}
+          <div class="row text-sm">
+            {#if !capabilities.chromiumOnly}
+              <a href="https://www.google.com/chrome/" target="_blank" rel="noopener noreferrer">{t('Download Google Chrome')}</a>
+              <a href="https://www.microsoft.com/edge/download" target="_blank" rel="noopener noreferrer">{t('Download Microsoft Edge')}</a>
+            {/if}
+            <button type="button" class="button lib-small-button" disabled={findingInfo} onclick={() => loadOptions(true)}>{t('Check again')}</button>
+          </div>
+        {:else}
+          {@render toggle('measureCwv', 'audit-render', 'Render with Chromium', linked
+            ? 'Follow JavaScript links and measure browser performance.' : 'Include JavaScript content and browser measurements.', privateRun, !defaults)}
+          {#if !defaults}<p class="run-hint" role="status">{t(findingInfo ? 'Checking Chromium availability…' : 'Chromium availability could not be determined.')}</p>{/if}
+        {/if}
       </div>
       <div class="run-browser" hidden={privateRun || !crawling}>
         {@render toggle('recordText', 'audit-text', 'Save text for content analysis',
@@ -675,7 +687,7 @@
           'Saves same-origin GET responses, redirects and rendered resources within the same budget. Treat archives as sensitive.', !evidence)}
       </div>
       <div class="run-browser" hidden={!linked}>
-        {@render toggle('signIn', 'audit-sign-in', 'Sign in for this crawl', 'Only for sites you are authorized to access. Uses a new Chromium window for one origin.')}
+        {@render toggle('signIn', 'audit-sign-in', 'Sign in for this crawl', 'Only for sites you are authorized to access. Uses a new Chromium window for one origin.', false, missingBrowser)}
         <div class="stack" hidden={!privateRun}>
           <label class="field run-field">
             <span class="label">{t('Signed-in element')}</span>

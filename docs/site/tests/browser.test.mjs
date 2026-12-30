@@ -269,8 +269,8 @@ test('homepage installation actions and API use descriptions fit even at 320 CSS
     assert.ok(callToAction.height >= 44);
     await download.click();
     await page.waitForURL((url) => url.hash === '#download-sonjoo');
-    for (const installer of await page.locator('.installer-files a').all()) {
-      const box = await installer.boundingBox();
+    for (const file of await page.locator('.package-files a, .download-panel p a').all()) {
+      const box = await file.boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= 700 && box.height >= 44);
     }
     assert.equal(await page.getByRole('navigation', { name: 'On this page' }).count(), 0);
@@ -408,10 +408,21 @@ test('the homepage keeps audit evidence and all manual installation paths availa
     await report.locator('details[data-finding] > summary').filter({ hasText: 'Missing meta description' }).click();
     assert.match(await report.locator('details[data-finding][open]').innerText(), /core-description-present.*http:\/\/127\.0\.0\.1:18765\/broken/s);
     const download = page.getByRole('region', { name: 'Download Sonjoo', exact: true });
+    const portable = await download.locator('.package-files a').count();
+    if (!portable) {
+      const latest = download.getByRole('link', { name: /^Download v.* from GitHub$/ });
+      assert.ok(await latest.isVisible());
+      assert.match(await latest.getAttribute('href'), /\/releases\/latest$/);
+    }
     for (const [label, slug] of [['macOS', 'macos'], ['Windows', 'windows'], ['Linux', 'linux']]) {
-      const file = download.getByRole('link', { name: new RegExp('^Download ' + label + ' for ') }).first();
-      assert.ok(await file.isVisible(), label);
-      assert.match(await file.getAttribute('href'), /\/releases\/download\/v.+\.(dmg|msi|deb)$/);
+      if (portable) {
+        const files = download.getByRole('link', { name: new RegExp('^Download ' + label + ' for ') });
+        assert.equal(await files.count(), label === 'macOS' ? 1 : 2);
+        for (const file of await files.all()) {
+          assert.ok(await file.isVisible(), label);
+          assert.match(await file.getAttribute('href'), /\/releases\/download\/v.+\.(zip|AppImage)$/);
+        }
+      }
       const link = download.getByRole('link', { name: label + ' install guide', exact: true });
       assert.ok(await link.isVisible(), label);
       assert.equal(await link.getAttribute('href'), base + '/start/install/#' + slug);
