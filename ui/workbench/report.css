@@ -129,11 +129,13 @@
 
 .report-issue-details .report-downloads { width: fit-content; }
 .report-issue-details .report-download-menu { inset-inline: 0 auto; }
-.report-branding { width: min(29rem, calc(100vw - 32px)); padding: 24px; color: var(--ink); }
+.report-branding { width: min(35rem, calc(100vw - 32px)); padding: clamp(14px, 3vw, 24px); color: var(--ink); }
 .report-branding::backdrop { background: rgb(9 26 45 / .55); }
 .report-branding-form { display: grid; gap: 12px; margin-block-start: 10px; }
 .report-branding-form :is(h2, p) { margin: 0; }
-.report-branding-form .report-feedback:empty { display: none; }
+.brand-names { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 12px; }
+.report-branding-form summary { cursor: pointer; font-weight: 600; padding-block: 6px; }
+.report-branding-form .muted { font-size: .875rem; }
 .report-branding-form input[type='file'] { width: 100%; }
 
 .report-body :is(a, button, input, select, summary, [tabindex='-1']) {
@@ -934,10 +936,15 @@
   cursor: pointer;
 }
 .pdf-sections p { font-size: .875rem; }
+.pdf-sections details[open] + .filter-note { display: none; }
+@media (pointer: coarse) {
+  .pdf-sections label, .pdf-choice, .report-branding-form summary { min-block-size: 44px; }
+}
 .pdf-distribution {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
+  min-block-size: 36px;
   gap: 0 12px;
 }
 @media (max-width: 430px) {

@@ -17,7 +17,10 @@
   const graph = $derived(!!data?.coverage.graphAvailable);
   const folders = $derived(data?.groups ?? []);
   const distances = $derived((distance ? data?.linkDistances : data?.depths) ?? []);
-  const levels = $derived(distances.slice(0, 8));
+  const groupCount = $derived(distance ? data?.linkDistanceCount : data?.depthCount);
+  const farthest = $derived(groupCount === distances.length && distances.length > 8
+    ? distances.findLast(entry => entry.depth != null) : null);
+  const levels = $derived(farthest ? [...distances.slice(0, 7), farthest] : distances.slice(0, 8));
   const maximum = $derived(Math.max(1, ...levels.map(entry => entry.count)));
   const label = $derived(t(distance ? 'URLs by link distance' : 'URLs by recorded depth'));
   const active = $derived(Object.values(fields).filter(Boolean).length);
@@ -53,18 +56,18 @@
     {/each}
   </div>
   <div class="architecture-depth" role="group" aria-label={label} hidden={!levels.length}>
-    <span>{label}<small>{t(distances.length > 8 ? 'First 8 groups' : 'Entire audit')}</small></span>
+    <span>{label}<small>{t(farthest ? 'First 7 groups and deepest level' : groupCount > 8 ? 'First 8 groups' : 'Entire audit')}</small></span>
     <div>
       {#each levels as entry (entry.depth)}
         {const key = $derived(String(entry.depth ?? 'unknown'))}
         {const total = $derived(quantity(entry.count))}
         {const unit = $derived(entry.count === 1 ? 'URL' : t('URLs'))}
         {const value = $derived(entry.depth == null ? t('Unknown') : distance
-          ? t(entry.depth === 1 ? '{count} click' : '{count} clicks', { count: entry.depth }) : t('Depth ') + quantity(entry.depth))}
+          ? t(entry.depth === 1 ? '{count} click' : '{count} clicks', { count: quantity(entry.depth) }) : t('Depth ') + quantity(entry.depth))}
         <button type="button" aria-pressed={fields.depth === key} title={total + ' ' + unit + ' · ' + value} data-depth={key}
           onclick={() => setFilter('depth', fields.depth === key ? '' : key)}>
           <strong>{total}</strong><span class="sr-only">{unit}</span>
-          <span class="bucket-track" aria-hidden="true"><span class="bucket-line" style:height={100 * entry.count / maximum + '%'}></span></span>
+          <span class="bucket-track" aria-hidden="true"><span class="bucket-line" style:height={entry.count ? 'max(1px, ' + 100 * entry.count / maximum + '%)' : '0'}></span></span>
           <span>{value}</span>
         </button>
       {/each}
@@ -87,8 +90,8 @@
       {@render dropdown('group', 'architecture-group', t('URL folder'), [['', t('All folders')],
         ...folders.map(({ key, label, count }) => [key, label + ' (' + quantity(count) + ')'])])}
       {@render dropdown('depth', 'architecture-depth', depthLabel, [['', t(distance ? 'Any distance' : 'Any recorded depth')],
-        ...distances.map(({ depth, count }) => [String(depth ?? 'unknown'), (depth ?? t('Unknown')) + ' (' + quantity(count) + ')'])])}
-      <div class="field" hidden={!((distance ? data?.linkDistanceCount : data?.depthCount) > distances.length)}>
+        ...distances.map(({ depth, count }) => [String(depth ?? 'unknown'), (depth == null ? t('Unknown') : quantity(depth)) + ' (' + quantity(count) + ')'])])}
+      <div class="field" hidden={!(groupCount > distances.length)}>
         <label for="architecture-other-depth">{t(distance ? 'Enter another distance' : 'Enter another recorded depth')}</label>
         <input id="architecture-other-depth" type="number" min="0" step="1" inputmode="numeric" bind:this={custom} onchange={customDepth}/>
       </div>

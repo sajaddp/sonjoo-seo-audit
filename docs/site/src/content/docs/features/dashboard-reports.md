@@ -156,6 +156,7 @@ Select a result, then a group to review its matching URLs. Check the HTML and HT
 
 - Title, description and heading lengths use characters. Main text uses Unicode words. Band labels include the lower bound and exclude the upper bound. Flesch reading ease is limited to eligible English text.
 - Image counts refer to occurrences. A page may occur in multiple alternative-text groups. Explicit presentation or hidden markup is reported separately for empty alternatives. Examples show up to three occurrences per category and page with queries hidden. Several hreflang values can also describe one page.
+- Open **URL distribution by depth** in Pages for a histogram of all filtered URLs, independent of link scores. Each seed starts at scheduling depth zero. Switch to shortest observed link distance from the entry when available. List and sitemap crawls may lack that graph. A disconnected branch or orphan candidate has no observed path. Missing evidence stays unmeasured. Select a level to inspect or export its URLs (up to 2,000 per batch). The 10+ group preserves exact levels in the export.
 - Link scores are plotted against shortest observed link distance. Repeated followed links and distinct referring pages answer different questions. A missing measurement is unknown.
 - Canonical states are exclusive. Another destination may be intentional. Target status comes from recorded inventory responses. Redacted queries and unobserved destinations have unknown status.
 
@@ -183,7 +184,7 @@ Segments may overlap. The same URL can count in several segments, so their total
 
 - In **Page distributions**, compare recorded HTML and rendered robots tags, canonical links, titles, descriptions, internal links and external links. Missing, failed and incomplete captures are outside the comparable count. A change to links can include additions and removals together. Select a band to review examples or export the selection.
 - Open **Page budgets · bytes** to set optional limits on decoded response bodies. The total includes the final document, captured frame documents and observed subresource responses, including repeats and redirect bodies. It excludes headers and cache hits with no request. A partial sum can prove an overrun but cannot establish a pass.
-- **Performance, Google data and local files → Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, choose the source and select up to five URLs or 50 for PageSpeed. Confirm the device and request estimate before sending to Google. Retry after a quota pause with refresh off to reuse cached results. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
+- **Performance** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, choose the source and select up to five URLs or 50 for PageSpeed. Confirm the device and request estimate before sending to Google. Retry after a quota pause with refresh off to reuse cached results. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
 - **Redirecting links and rules** shows observed source and destination pairs. Update links at the source where possible. Review mappings, choose a server and status and preview rules before download. Test in staging. Sonjoo never changes the server.
 - Open a URL and choose **Keyphrases** for English or Persian text recorded during the crawl. Suggestions use up to 16 KiB and 2,048 words. Repeated two- and three-word phrases rank by frequency and length. **JSON-LD editor** prepares an editable draft from available evidence. Verify facts before publishing. Validation cannot guarantee a rich result.
 
@@ -193,13 +194,13 @@ Open **Score and coverage history** in a saved summary or **Affected page histor
 
 For a keyword check, open **Summary → Google rank history**. Enter the keyword, location and device. Each lookup uses SerpApi quota and checks the first organic results page for the site's host. If the host is absent, its position is unknown. This browser retains the latest 200 observations per site. Use **Clear site history** to remove them.
 
-In **Performance, Google data and local files → URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
+In **Google data and local files → URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
 
 Review [Google access by feature](../../api/evidence-and-exports/#google-access) and [optional measurement setup](../../api/evidence-and-exports/#optional-measurements) for provider credentials, quotas and local Lighthouse installation.
 
 ### Google Analytics 4
 
-Use **Pages → Performance, Google data and local files → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
+Use **Pages → Google data and local files → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
 
 1. Enable **Google Analytics Data API** in the project that owns your Desktop OAuth client. You can reuse the [Search Console client JSON](#connect-to-google-search-console). Choose the file under **Desktop OAuth client**, select **Authorize Google Analytics**, grant read-only access and return to **Check access**.
 2. In Google Analytics, select the property and open **Admin → Property settings → Property details**. Copy the numeric **Property ID**. A stream ID can also be numeric. Use the ID from Property details, never a stream ID, measurement ID (`G-…`) or Tag Manager container ID (`GTM-…`).
@@ -211,12 +212,13 @@ Sonjoo compares up to 20,000 landing rows ordered by sessions with up to 20,000 
 
 ### Find orphan pages
 
-Open **Pages → Performance, Google data and local files → Find orphan pages**. Preview the saved Search Console results and GA4 snapshot, select same-origin URLs and set a page budget. Unmatched Search Console URLs appear first. A missing match alone does not establish that a page is an orphan. Preview does not contact Google. **Start linked crawl** starts a new saved audit and applies robots rules and crawl exclusions.
+Open **Pages → Google data and local files → Find orphan pages**. Preview the saved Search Console results and GA4 snapshot, select same-origin URLs and set a page budget. Unmatched Search Console URLs appear first. A missing match alone does not establish that a page is an orphan. Preview does not contact Google. **Start linked crawl** starts a new saved audit and applies robots rules and crawl exclusions.
 
 Filter the new inventory by discovery source. A landing URL can have both sources. Neither source counts as an incoming link. Check fetch status and inlinks in the inventory or export. An indexable landing page with no observed links is only an orphan candidate when link coverage is complete.
 
 ### Review content and links
 
+The shortcuts above the URL list open Performance, Links (link occurrences by page region), Depth and Page distributions for the current filters. Use More tools for other analyses and Back to URL list to return to search.
 From **Pages**, [compare social meta tags](../content-links-schema/#compare-social-meta-tags) or expand **Content, links and segment findings**. Use the filtered pages to [review anchors](../content-links-schema/#review-anchor-text-and-findings), [find internal link suggestions](../content-links-schema/#find-internal-link-suggestions) or [analyze phrases, spelling and semantic similarity](../content-links-schema/#analyze-content-in-a-segment).
 
 ### Review page content with an optional model
@@ -227,7 +229,7 @@ In **Pages → AI content review**, compare how selected pages answer a visitor�
 
 ### Import local URL evidence
 
-In a saved crawl report, open **Pages → Performance, Google data and local files → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved crawl report, open **Pages → Google data and local files → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders
@@ -283,7 +285,7 @@ Select Compare with an earlier period before the audit to enable Query changes. 
 
 For **URL Inspection**, open **Settings → Google Search Console**. If needed, select **Refresh properties**. Open **Inspect a URL from a saved crawl**, choose a property and a saved crawl, then paste an exact URL from its inventory. Check for private query parameters before you select **Inspect URL**. That action sends the selected property and full URL to Google. It costs one [URL Inspection request](https://developers.google.com/webmaster-tools/limits). Sonjoo does not retry automatically.
 
-For a batch, filter **Pages** in a saved audit, then open **Performance, Google data and local files → URL inspection**. Load your verified properties and select **Preview inspections**. Preview checks the first 100 filtered rows locally, removes duplicates and excludes URLs outside the property. Check the property and full URLs, including query parameters, before sending. Adjust **Request limit per run** and choose **Send to Google**.
+For a batch, filter **Pages** in a saved audit, then open **Google data and local files → URL inspection**. Load your verified properties and select **Preview inspections**. Preview checks the first 100 filtered rows locally, removes duplicates and excludes URLs outside the property. Check the property and full URLs, including query parameters, before sending. Adjust **Request limit per run** and choose **Send to Google**.
 
 Requests run one at a time. Cancel stops after the current request. **Resume inspections** continues pending URLs with a new request budget. If Google reports a quota limit, wait for the quota to reset before resuming. After reopening the report, preview again to reuse successful lookups from the same audit and property. **Download results** saves JSON with one row per URL. Retained snapshots show their original lookup time. Pending, excluded, denied, unavailable and failed lookups do not establish indexing status.
 
@@ -293,7 +295,7 @@ Each successful lookup creates a dated local snapshot. **View inspection results
 
 ## Explore site architecture
 
-Open **Architecture** in a crawl report or choose **Open Site Architecture** in **Pages**. **Link distance** shows the shortest observed path from the starting URL. When link evidence is missing, the view can show **Recorded crawl depth** instead. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or select **Jump to URL table** to inspect the same selection with the keyboard. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
+Open **Architecture** in a crawl report or choose **Open Site Architecture** in **Pages**. The default **Site overview** groups matching URLs. Choose **Internal links**, **Crawl structure** or **Directories** for other layouts. **Internal links → Link distance** shows the shortest observed path from the starting URL. When link evidence is missing, the view can show **Recorded crawl depth** instead. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or select **Jump to URL table** to inspect the same selection with the keyboard. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
 
 Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in **Issues → Prioritized fixes** when one was recorded. **Orphan candidates** have no recorded incoming links from the pages checked. A group can have internal links while no path connects it to the entry in the recorded graph. Exclusions, limits, and gaps in measurements affect which relationships Sonjoo can verify. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
 
@@ -305,9 +307,15 @@ Choose **Start here** to trace followed links from a different URL in this windo
 
 **Directory tree** groups URL path prefixes into virtual folders. **Force diagram** positions linked pages together. Use a saved segment alongside depth, indexability and issue filters. Missing edges can reflect filters, incomplete collection or pagination.
 
+Choose **Directory map** to group up to 36 visible URLs by origin and path. Dashed boxes are virtual folders. Arrows show containment only. The map uses the same six folder levels as **Directory tree** and counts each recorded query variant separately. Select a folder on the map or in **Virtual folder** to narrow the URL table and exports to that branch. **Reset** restores the window without clearing your filters. The counts apply to this window, even when more URLs match. SVG and offline HTML exports distinguish folders from recorded pages.
+
 Choose **Sunburst** to explore the current window of up to 36 filtered URLs. Each URL contributes the same angle. Select a folder in the chart or its list, then choose **Browse matching URLs**. Use the breadcrumb or **Reset** to move back. **Export SVG** and **Export HTML** preserve the displayed scope. The standalone HTML file supports offline zoom and keyboard inspection. Expand the list to see the URLs and links in that scope. Choose **Fit map** to restore the full width after zooming. Check for sensitive addresses and filter values before sharing.
 
-Large audits show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
+**Site overview** groups all matching URLs by the first path segment across hosts. Select a bar to zoom into its URLs and select it again to return. After the first 39 groups in path order, **Other paths** collects any remaining groups when there are more than 40. Distances use recorded shortest paths. Missing links can reflect crawl limits.
+
+**Color map by** highlights indexability, the first recorded HTTP status class, scheduling depth or internal link score on the visible map. **Indexability** highlights non-indexable URLs without filtering out neighbors. **Review indexing** covers alternate canonicals and non-HTML or empty responses. A robots block is shown separately because it does not prove exclusion from the index. The legend applies to the map and its export. **Mixed** means a branch contains different bands, including unknown values. Section counts above the map cover the full selection.
+
+Detailed maps show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
 
 ## Keep private captures
 
@@ -377,7 +385,11 @@ Open **Custom summary or repair plan** and use **Insert evidence** to cite this 
 
 Sonjoo checks bracketed citations locally before preview and download. A contradiction shows the recorded value. An unknown repair ID, unsupported unit or uncited number needs review. Correct the text or acknowledge the warnings. Review other prose and forecasts yourself. The client report includes your notes with the citations. Remove sensitive information before exporting.
 
-For either branded format, select at least one section. For **Rule coverage** and **Check outcomes**, choose **Chart**, **Table** or both independently. Coverage includes rules that do not apply, so its total can differ from the outcome count. The summary, scope and measurement limits stay in the report. For a branded PDF, choose **Preview PDF → Open PDF preview** and check the names, page breaks and evidence before downloading. Changes apply only to this copy.
+To download both formats with local Chromium, select **Keep settings for a PDF copy** or **Keep settings for an HTML copy** before downloading. Check the second format and download it separately. Closing the dialog clears the names, logo and notes. Report headings are in English.
+
+For either branded format, select at least one section. Open **Charts and tables** and choose **Chart**, **Table**, both or neither for each analysis. **Rule coverage** and **Check outcomes** use the whole audit. Coverage includes rules that do not apply, so its total can differ from the outcome count. The summary, scope and measurement limits stay in the report. For a branded PDF, choose **Preview PDF → Open PDF preview** and check the names, page breaks and evidence before downloading. Changes apply only to this copy.
+
+Under **Page distributions**, choose HTTP status class, indexability, followed incoming occurrences or distinct referring pages. Apply filters in **Pages** before opening the export dialog to limit these distributions. Each matching URL counts once, including URLs missing evidence. The report shows the selected and total URL counts without printing private filter values. An unavailable inventory is explained in the selected section. Link bands count occurrences or referring pages per target URL. A zero referring-page count without measured incoming links stays unmeasured. To focus on one distribution, clear the other sections.
 
 In **URL inventory**, Excel and PDF downloads use the current search, filters and sort across the full selection, including rows on other pages. Choose Excel for the complete analysis columns or PDF for the primary page columns. **Export issue** includes recorded affected URL evidence for a non-advisory failure or warning. **Export evidence** includes recorded observations for an advisory finding, including unmeasured rows. Both label gaps or historical samples. Professional downloads exclude private configuration and redact recognizable secrets in recorded evidence. Review client-facing files before sharing. [Professional download routes](../../api/evidence-and-exports/#professional-downloads)
 

@@ -21,13 +21,17 @@
   // Each selection mounts one immutable snapshot. The route owns the abort signal for all page reads.
   let { payload, options } = $props();
   const { evidence } = untrack(() => payload);
-  const { context, coverage } = untrack(() => options);
+  const { context, coverage, reason, topic, indexFilter, from } = untrack(() => options);
   const response = evidence?.response;
   const row = untrack(() => ({
     ...payload.row,
     status: payload.row.status ?? response?.redirects?.[0]?.status,
     indexability: response?.redirectLoop ? 'redirect-loop' : payload.row.indexability,
   }));
+  const links = topic === 'links' || from?.startsWith('site-architecture');
+  const indexing = topic === 'index' || (!topic && indexFilter);
+  const canonical = ['Canonical URL', row.canonicalState === 'missing' ? t('Missing') : row.canonical, row.canonicalState === 'missing' ? null : 'link'];
+  const robots = ['Robots directives', Array.isArray(row.robotsDirectives) ? row.robotsDirectives.join(', ') || t('None observed') : null];
   const open = safeAddress(row.url);
   const documentSource = evidence?.documentSourceUrl;
   const markupState = row.measurement && row.measurement !== 'measured' && row.h1Count == null ? 'unmeasured' : 'unavailable';
@@ -173,6 +177,24 @@
     </div>
     <span role="status">{copied}</span>
   </header>
+  {#if reason}<p data-analysis><strong><bdi>{reason}</bdi></strong></p>{/if}
+  {#if links}
+    {const incoming = $derived(observation(payload.inlinks))}
+    {@render facts([
+      ['Shortest observed link distance', count(row.linkDistance)],
+      ['Recorded URLs linking in', count(row.inlinkCount)],
+      ['Internal link score', Number.isFinite(row.linkScore) ? decimals.format(row.linkScore) : null],
+    ])}
+    {#if incoming.items?.length}
+      <p class="url-detail-note">{t('Example referring page')} · {@render address(incoming.items[0].sourceUrl)}</p>
+    {/if}
+    {#if row.linkDistance > 3 && row.indexability === 'indexable'}
+      <p>{t('If this page is important, link to it from a relevant page closer to the starting URL.')}</p>
+    {/if}
+  {/if}
+  {#if indexing}
+    {@render facts([['Indexability', null, 'index'], canonical, robots])}
+  {/if}
   {#if row.orphanCandidate === null}
     <p class="investigation-notice">{t('Incomplete link coverage')}</p>
   {:else if row.orphanCandidate}
@@ -201,12 +223,11 @@
   {@render facts([
     ...(!row.title ? [['Title', measurement(row.title)]] : []), ['Meta description', measurement(row.metaDescription)],
     ['Final URL', row.finalUrl === row.url ? t('Same as requested') : row.finalUrl, row.finalUrl === row.url ? null : 'link'],
-    ['Canonical URL', row.canonicalState === 'missing' ? t('Missing') : row.canonical, row.canonicalState === 'missing' ? null : 'link'],
+    ...(!indexing ? [canonical] : []),
     ['Discovery source', row.sources?.map(value => discoveryNames[value] ?? value).join(', ') || null],
-    ['Shortest observed link distance', count(row.linkDistance)],
+    ...(!links ? [['Shortest observed link distance', count(row.linkDistance)], ['Recorded URLs linking in', count(row.inlinkCount)]] : []),
     ['Crawl scheduling depth', count(recordedCrawlDepth(row))],
     ['Link reachability', crawlReachability[row.reachability] ?? (row.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
-    ['Recorded URLs linking in', count(row.inlinkCount)],
     ['Discovery measurement', discoveryMeasurements[row.measurement] ?? row.measurement],
   ], 'url-detail-summary')}
   <Disclosure label={t('Search result preview')}>
@@ -258,7 +279,7 @@
       {@render facts([
         ['Indexability', null, 'index'], ['Canonical status', canonicalStates[row.canonicalState]],
         ...(row.canonicalEvidence?.sources || []).map(s => [s.source + ' canonical', (s.destination || t('Invalid')) + (s.queryRedacted ? t(' (query hidden)') : '')]),
-        ['Robots directives', Array.isArray(row.robotsDirectives) ? row.robotsDirectives.join(', ') || t('None observed') : null],
+        robots,
         ...(coverage?.mobilePageLimit ? [['Mobile layout', row.mobileLayout ?
           'Viewport ' + row.mobileLayout.viewportWidth + ' px · document ' + row.mobileLayout.documentWidth + ' px' :
           t('Not measured')]] : []),

@@ -40,9 +40,7 @@ export function status(node) {
   return finalStatus && finalStatus !== status ? isolateLtr(`HTTP ${status} → ${finalStatus}`) : `HTTP ${status}`;
 }
 
-export function address(node) {
-  return node.displayUrl || node.url;
-}
+export { mapLabel as address } from '../../../workbench/architecture-graph.js';
 
 export function linkedFixes(context, node) {
   const matches = [];
@@ -65,7 +63,7 @@ export function linkedFixes(context, node) {
 export function describeNode(data, node, observedDistances) {
   const measured = measurementNames[node.measurement] ?? t('Unavailable');
   const count = (value) => data.coverage.graphAvailable ? quantity(value) : t('Unavailable');
-  const score = Number.isFinite(node.linkScore) ? isolateLtr(`${quantity(node.linkScore)}/100`) : t('Unavailable');
+  const score = Number.isFinite(node.linkScore) ? isolateLtr(`${quantity(node.linkScore)}/${quantity(100)}`) : t('Unavailable');
   const facts = [
     [t('HTTP status'), status(node)], [t('Indexability'), indexabilityNames[node.indexability] ?? t('Unavailable')],
     [t('Shortest observed link distance'), quantity(node.linkDistance)],
@@ -99,7 +97,7 @@ export function scopeNotes(data, mode, distance, pathTitle, issue) {
   const unknown = !data.coverage.graphAvailable;
   const notes = [];
   if (pathTitle) notes.push(pathTitle + '.', t('Only visible URLs are linked. Missing paths do not prove a URL is unreachable.'));
-  if (mode === 'directory') notes.push(t('Folders group visible URLs by path up to six levels. Branches show containment only.'));
+  if (mode === 'directory' || mode === 'directory-map') notes.push(t('Folders group visible URLs by path up to six levels. Branches show containment only.'));
   if (mode === 'force') notes.push(t('Spacing reflects the visible links only. It is not a measure of page importance.'));
   if (unknown) notes.push(t('No internal-link graph was recorded for this audit. Recorded URL and HTTP data are still available.'));
   else if (data.coverage.limited) notes.push(t('Crawl coverage is incomplete. Orphan candidates reflect only checked pages.'));

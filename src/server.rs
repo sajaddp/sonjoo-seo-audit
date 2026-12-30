@@ -1309,6 +1309,24 @@ async fn professional_download(
             ) => ExportInventory::Omit,
             None => ExportInventory::All,
         };
+        // Read optional counts first. If a saved audit disappears, professional()
+        // below must report it as missing rather than printing an empty inventory.
+        let mut branding = branding;
+        if branding.needs_pages() && !is_inventory {
+            let filters = crate::explorer::InventoryQuery::parse(|key| field(&query, key))
+                .map_err(|error| Box::new(option_error(error)))?;
+            let failure = |_| Box::new(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "export-error",
+                "The recorded page evidence could not be read.",
+            ));
+            if let Some(pages) = source
+                .inventory_source(&store, false, &|| cancel.load(Ordering::Relaxed))
+                .map_err(failure)?
+            {
+                branding.collect_pages(&pages, &filters, &cancel).map_err(failure)?;
+            }
+        }
         let report = source
             .professional(&store, rule.as_deref(), scope)
             .map_err(|error| {

@@ -15,9 +15,10 @@ RUNTIME = frozenset({"rust", "browser", "rules", "examples", "mcp"})
 MARKDOWN_ONLY = {
     "README.md", "SECURITY.md",
     "docs/sentence-embeddings.md", "docs/RELEASING.md", "docs/todo.md",
+    "docs/SCORING_RULE_EVIDENCE.md", "docs/crawl-benchmark.csv", "docs/inventory-benchmark.csv",
 }
 SYNCED_DOCS = {"SUPPORT.md", "docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md",
-               "docs/INVENTORY_BENCHMARK.md", "docs/SCORING.md"}
+               "docs/INVENTORY_BENCHMARK.md", "docs/METHODOLOGY.md", "docs/SCORING.md"}
 # These are read by the CLI, API, and AI documentation verifiers.
 EXAMPLE_DOCS = {
     "ai/mcp.md", "ai/review-reports.md", "api/quickstart.md", "api/reference.md",
@@ -45,8 +46,11 @@ DRAFT_JOBS = frozenset({"markdown", "lean", "rust", "docs"})
 RULE_CHECKS = {"scripts/verify_rule_validation.py", "scripts/test_verify_rule_validation.py", "tests/rule_validation.rs"}
 CHROMIUM_INPUTS = {"tests/browser/package.json", "tests/browser/package-lock.json", "tests/fixtures/browser_sites.py"}
 BROWSER_CHECKS = {
-    "scripts/verify_entry_responses.py", "scripts/verify_signal_cleanup.py",
-    "tests/browser_live.rs",
+    "scripts/verify_crawl_profiles.py", "scripts/verify_entry_responses.py", "scripts/verify_signal_cleanup.py",
+    "scripts/verify_log_analysis.py", "scripts/verify_log_counts.py", "scripts/verify_log_formats.py",
+    "scripts/verify_log_identity.py", "scripts/verify_log_inventories.py", "scripts/verify_log_reports.py",
+    "scripts/verify_log_transfer.py", "tests/browser_live.rs", "tests/fixtures/entry-responses.json",
+    "tests/fixtures/model11_site.py", "tests/tools.mjs", "tests/report-planning.mjs", "tests/search-insights.mjs",
 }
 BENCHMARK_CHECKS = {
     "scripts/compare_crawl_benchmarks.py", "scripts/test_compare_crawl_benchmarks.py",
@@ -60,13 +64,18 @@ def jobs_for_path(path):
         return {"lean"}
     if path == "src/resource.rs" or path.startswith("src/resource/"):
         return RUNTIME | {"lean"}
-    if path in MARKDOWN_ONLY or path.startswith(("docs/examples/", "docs/images/")):
+    if (path in MARKDOWN_ONLY or path.startswith(("docs/examples/", "docs/images/"))
+            or re.fullmatch(r"docs/releases/[^/]+\.md", path)):
         return {"markdown"}
+    if path == "docs/CUSTOM_EXTRACTION.md":
+        return {"markdown", "rust"}  # Included by tests/config_custom.rs.
     if path in SYNCED_DOCS:
         return {"markdown", "docs"}
     if path == "scripts/donation_assets.rs" or path.startswith("docs/site/public/donations/"):
         return {"docs", "rust", "browser"}
     if path.startswith("docs/site/"):
+        if path == "docs/site/src/content/docs/resources/troubleshooting.md":
+            return {"markdown", "docs", "rust"}  # Included by src/server.rs.
         if path.startswith("docs/site/examples/mcp/"):
             return {"mcp"}
         if path.startswith("docs/site/examples/"):
@@ -103,6 +112,9 @@ def jobs_for_path(path):
         return {"rust", "browser"}
     if path in BENCHMARK_CHECKS or path.startswith("tests/fixtures/crawl_benchmark/"):
         return {"rust", "browser"}
+    if re.fullmatch(r"tests/[^/]+\.rs", path):
+        # Standalone Cargo integration tests, after the special targets above.
+        return {"rust"}
     if path.startswith("tests/"):
         return RUNTIME
     if path.startswith((".agents/", ".claude/", ".claude-plugin/", "plugins/sonjoo/")):

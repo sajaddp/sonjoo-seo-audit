@@ -22,6 +22,11 @@
   const limit = 25;
   let panel;
   let view = $state('anchors');
+  let clearPlacement = $state();
+  const regionHeaders = ['Scope', 'Page region', 'Occurrences', 'Distinct destinations', 'HTML', 'Rendered additions'];
+  let placement = $state(null);
+  const scopeName = value => t(value === 'internal' ? 'Internal links' : 'External links');
+  const regionName = value => t(value === 'Other' ? 'Other area' : value);
   let quality = $state(''), kind = $state(''), search = $state('');
   let source = $state('body'), size = $state('2'), section = $state('body');
   let terms = $state(''), skipped = $state([]);
@@ -34,6 +39,7 @@
   const editorial = $derived(view === 'editorial');
   const semantic = $derived(view === 'semantic');
   const ideas = $derived(view === 'link-ideas');
+  const stacked = $derived(editorial || semantic || ideas || view === 'links');
   const headers = $derived(editorial ? result?.columns.slice(0, 6) : result?.columns);
 
   function stop() {
@@ -57,6 +63,16 @@
     status = t('Select Review selection to apply these changes.');
   }
 
+  export function showLinks() {
+    if (active && (semantic || ideas || editorial)) return panel;
+    if (view !== 'links') {
+      view = 'links';
+      placement = null;
+      if (panel.open) refresh();
+    }
+    return panel;
+  }
+
   export function refresh() {
     ignored.clear();
     space = topic = undefined;
@@ -72,6 +88,17 @@
         ? t('Analyze up to 4,096 saved body samples in English, Persian or Portuguese. Requires local MiniLM files.')
         : t('Compare saved body samples using your local word-vector index.');
     } else load();
+  }
+
+  async function selectRegion(row) {
+    const previous = placement;
+    placement = row;
+    await load();
+    await tick();
+    if (view !== 'links' || document.activeElement !== document.body) return;
+    if (row) clearPlacement?.focus();
+    else Array.from(panel.querySelectorAll('[data-placement]')).find(button =>
+      button.dataset.placement === previous.slice(0, 2).join(':'))?.focus();
   }
 
   function submit(event) {
@@ -101,6 +128,10 @@
     } else if (ideas) {
       if (includeQueries) query.set('queries', '1');
     } else if (view !== 'findings') {
+      if (view === 'links' && placement) {
+        query.set('linkScope', placement[0]);
+        query.set('linkRegion', placement[1]);
+      }
       if (quality) query.set('quality', quality);
       if (kind) query.set('linkType', kind);
       if (search) query.set('anchorSearch', search);
@@ -179,7 +210,7 @@
   <summary><span>{t('Content, links and segment findings')}</span><Icon name="chevronDown" size={15}/></summary>
   <div class="investigation-disclosure-body">
     <div class="investigation-stack">
-      <Choice label="Evidence for selected URLs" id="selection-view" options={views} bind:value={view} onchange={refresh}/>
+      <Choice label="Evidence for selected URLs" id="selection-view" options={views} bind:value={view} onchange={() => { placement = null; refresh(); }}/>
       {#if view === 'links' || view === 'anchors'}
         <form class="investigation-filter-fields" onsubmit={submit}>
           <div class="field investigation-field">
@@ -191,6 +222,11 @@
           <Choice label="Link type" id="selection-type" bind:value={kind} options={{ '': 'All links', follow: 'Follow', nofollow: 'Nofollow' }}/>
           <button type="submit">{t('Filter links')}</button>
         </form>
+        {#if view === 'links' && placement}
+          <div class="row"><strong>{scopeName(placement[0])} · {regionName(placement[1])}</strong>
+            <button type="button" bind:this={clearPlacement} onclick={() => selectRegion(null)}>{t('All regions')}</button>
+          </div>
+        {/if}
       {:else if view === 'phrases'}
         <div class="investigation-filter-fields">
           <Choice label="Text source" id="phrase-source" bind:value={source} onchange={refresh}
@@ -248,17 +284,47 @@
         {#if result && semantic && result.coverage.clusters}
           <Topics coverage={result.coverage} model={t(methods[method])} {topic} select={id => { topic = id; load(); }}/>
         {/if}
+        {#if view === 'links' && result?.coverage.regions?.length}
+          <h4>{t('Links by page region')}</h4>
+          <details>
+            <summary>{t('How links are counted')}</summary>
+            <p class="muted">{t('Each destination counts once per region. Rendered additions exclude matching HTML links. Unknown means placement was not recorded.')}</p>
+          </details>
+          <div class="content-evidence">
+          <DataTable label={t('Links by page region')} headers={regionHeaders}>
+            {#each result.coverage.regions as row}
+              <tr>
+                <td><span class="evidence-label" aria-hidden="true">{t('Scope')}</span>{scopeName(row[0])}</td>
+                <td><span class="evidence-label" aria-hidden="true">{t('Page region')}</span>
+                  {#if placement}{regionName(row[1])}
+                  {:else}<button type="button" class="inline-action" data-placement={row.slice(0, 2).join(':')} onclick={() => selectRegion(row)}
+                    aria-label={regionName(row[1]) + ' · ' + scopeName(row[0])}>{regionName(row[1])}</button>{/if}
+                </td>
+                {#each row.slice(2) as count, i}
+                  <td><span class="evidence-label" aria-hidden="true">{t(regionHeaders[i+2])}</span>{quantity(count)}</td>
+                {/each}
+              </tr>
+            {/each}
+          </DataTable>
+          </div>
+        {/if}
         {#if result?.total}
-          <div class={{ 'content-evidence': editorial || semantic || ideas }}>
+          <div class={{ 'content-evidence': stacked }}>
             <DataTable {headers} label={t(views[view])}>
               {#each result.rows as row}
                 <tr>
                   {#each headers as label, index}
                     {const cell = $derived(row[index])}
                     <td>
-                      {#if editorial || semantic || ideas}<span class="evidence-label" aria-hidden="true">{t(label)}</span>{/if}
+                      {#if stacked}<span class="evidence-label" aria-hidden="true">{t(label)}</span>{/if}
                       {#if (ideas && index < 2) || (!index && (semantic || editorial))}
                         <InventoryLink url={cell}/>
+                      {:else if (view === 'links' || view === 'anchors') && index === 1}
+                        {t(cell.charAt(0).toUpperCase() + cell.slice(1))}
+                      {:else if view === 'links' && (index === 2 || index === 3)}
+                        <bdi dir="ltr">{cell}</bdi>
+                      {:else if view === 'links' && index >= 6}
+                        {index === 6 ? scopeName(cell) : index === 7 ? cell === 'html' ? 'HTML' : t('Rendered') : regionName(cell)}
                       {:else if ideas}
                         <bdi>{index === 4 || index >= 6 ? t(cell) : cell}</bdi>
                       {:else if editorial && index === 5}

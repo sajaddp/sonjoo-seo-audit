@@ -4,7 +4,10 @@
   import { counted } from '../../../workbench/core.js';
   import { post, selectionRows } from '../../../workbench/enrichment.js';
   import { clearFieldCache, download, fieldAddress, fieldObservation } from '../../../workbench/tools.js';
-  import { metrics, performanceBand } from '../../../workbench/performance.js';
+  import Icon from '../Icon.svelte';
+  import { measurementValue, quantity, share, thresholds } from './coverage.js';
+  import Bands from './Bands.svelte';
+  import { performanceMeasures, metrics, recordedBand, performanceRanges } from '../../../workbench/performance.js';
   import DataTable from '../start/DataTable.svelte';
   import InventoryLink from './InventoryLink.svelte';
 
@@ -25,7 +28,9 @@
     crux: 'Send URLs without queries to Google. Query variants count once. Origin fallback is separate from page measurements.',
   };
   const storage = untrack(() => 'sonjoo.lab.' + context.id);
-  let cache = [];
+  let overview = $state(false);
+  let recent = $state.raw([]);
+  let cache = $state.raw([]);
   try {
     const saved = JSON.parse(sessionStorage.getItem(storage));
     if (Array.isArray(saved)) cache = saved.slice(0, 50);
@@ -50,17 +55,21 @@
   let inventory = $state.raw([]);
   let records = $state.raw([]);
   let band = $state(null);
+  function resultBand(row) {
+    return row.state || (row.error ? 'Unavailable' : row.unavailableRequests ? 'Partial local run'
+      : row.scope === 'origin' ? 'Origin fallback' : recordedBand(metric, row.metrics?.[metric], row.syntheticInpMs));
+  }
   let groups = $derived.by(() => {
     const map = new Map();
     for (const row of records) {
-      const label = row.state || (row.error ? 'Unavailable' : row.unavailableRequests ? 'Partial local run'
-        : row.scope === 'origin' ? 'Origin fallback' : performanceBand(metric, row.metrics?.[metric]));
+      const label = resultBand(row);
       if (!map.has(label)) map.set(label, []);
       map.get(label).push(row);
     }
     return map;
   });
-  let measured = $derived(records.filter(r => !r.error && !r.unavailableRequests && r.scope !== 'origin' && Number.isFinite(r.metrics?.[metric])).length);
+  const ranges = $derived(performanceRanges(metric));
+  const measured = $derived(ranges.reduce((n, name) => n + (groups.get(name)?.length ?? 0), 0));
 
   onDestroy(() => { controller?.abort(); checking?.abort(); });
 
@@ -77,6 +86,8 @@
     const { url } = row;
     if (source === 'browser') return {
       source, url, device: 'Recorded profile', version: context.audit?.engineVersion, at: context.result.timestamp,
+      state: row.measurement === 'fetch-failed' || row.domChanges === 'Failed' ? 'Failed' : undefined,
+      syntheticInpMs: row.syntheticInpMs,
       metrics: { 'largest-contentful-paint': row.lcpMs, 'cumulative-layout-shift': row.cls, 'interaction-to-next-paint': row.inpMs },
     };
     if (source === 'crux') {
@@ -136,8 +147,12 @@
         } catch (error) {
           if (signal.aborted) break;
           batch[index] = { url: row.url, source, device, error: error.message, at: new Date().toISOString() };
-          if (psi && error.status === 429) { paused = true; break; }
+          if (psi && error.status === 429) paused = true;
         }
+        if (source !== 'browser') {
+          recent = [batch[index], ...recent.filter(r => r.url !== row.url || r.device !== device || r.source !== source)].slice(0, 100);
+        }
+        if (paused) break;
         records = batch.slice();
       }
       if (controller !== task) return;
@@ -149,6 +164,7 @@
   }
 
   function reset() {
+    overview = false;
     checking?.abort();
     checking = null;
     records = [];
@@ -180,7 +196,7 @@
       if (task.signal.aborted) return;
       filters = [...query];
       inventory = data.rows;
-      scope = t('{count} of {total} URLs. Filter Pages to narrow the selection.', { count: inventory.length, total: data.total });
+      scope = t('{count} of {total} URLs. Filter Pages to narrow the selection.', { count: quantity(inventory.length), total: quantity(data.total) });
     } catch (failure) {
       if (task.signal.aborted) return;
       scope = '';
@@ -202,11 +218,17 @@
   }
 
   function clear() {
+    recent = [];
     cache = [];
     clearFieldCache();
     reset();
     notice = t('Cached results cleared.');
     persist();
+  }
+
+  export function showOverview() {
+    if (!running) overview = true;
+    return root;
   }
 
   export function close() {
@@ -221,61 +243,82 @@
 </script>
 
 <details class="investigation-disclosure" bind:this={root} ontoggle={event => { if (!event.currentTarget.open) close(); }}>
-  <summary>{t('Performance lab and field data')}</summary>
+  <summary><span>{t('Performance lab and field data')}</span><Icon name="chevronDown" size={15}/></summary>
   <div class="stack investigation-disclosure-body">
-    <button type="button" disabled={running || loading} onclick={load}>{t('Load filtered URLs')}</button>
-    <p>{scope}</p>
-    <label class="field">{t(source === 'psi' ? 'Select up to 50 URLs' : 'Select up to five URLs')}
-      <select multiple size="6" class="measurement-urls" bind:value={selected} disabled={running} onchange={reset}>
-        {#each inventory as row, index}
-          <option value={index} disabled={!eligible(row)} dir="ltr">{row.url}</option>
-        {/each}
-      </select>
-    </label>
     <div class="row">
       <label class="field">{t('Source')}
         <select value={source} onchange={changeSource} disabled={running}>
           {#each Object.entries(sources) as [value, label]}<option {value}>{t(label)}</option>{/each}
         </select>
       </label>
+      {#if source !== 'browser'}
       <label class="field">{t('Device')}
-        <select bind:value={device} onchange={reset} disabled={running || source === 'browser'}>
+        <select bind:value={device} onchange={reset} disabled={running}>
           <option value="mobile">{t('Mobile')}</option><option value="desktop">{t('Desktop')}</option>
         </select>
       </label>
-      <label class="field">{t('Metric')}
-        <select bind:value={metric} onchange={() => band = null}>
-          {#each names as key}<option value={key}>{t(metrics[key][0])}</option>{/each}
+      {/if}
+      <button type="button" disabled={running} onclick={() => overview = !overview} aria-expanded={overview}>{t('Performance overview')}</button>
+    </div>
+    {#if overview}
+      <p class="muted">{t('All filtered URLs. Uses recorded data and recent results in this tab only. No new tests.')}</p>
+      <Bands endpoint={context.base + '/crawl'} {selection} label={t(sources[source]) + ' · ' + t(source === 'browser' ? 'Recorded profile' : device === 'mobile' ? 'Mobile' : 'Desktop')}
+        measures={performanceMeasures(source, device, [...recent, ...cache])}/>
+    {/if}
+    <hr/>
+    <div class="row">
+      <button type="button" disabled={running || loading} onclick={load}>{t('Load filtered URLs')}</button>
+      {#if inventory.length}
+        <label class="field">{t('Metric')}
+          <select bind:value={metric} onchange={() => band = null}>
+            {#each names as key}<option value={key}>{t(metrics[key][0])}</option>{/each}
+          </select>
+        </label>
+      {/if}
+    </div>
+    {#if scope}<p role="status">{scope}</p>{/if}
+    {#if inventory.length}
+      <label class="field">{t(source === 'psi' ? 'Select up to 50 URLs' : 'Select up to five URLs')}
+        <select multiple size="6" class="measurement-urls" bind:value={selected} disabled={running} onchange={reset}>
+          {#each inventory as row, index}
+            <option value={index} disabled={!eligible(row)} dir="ltr">{row.url}</option>
+          {/each}
         </select>
       </label>
-    </div>
+    {/if}
     <p>{t(help[source])}</p>
     <details hidden={source !== 'local'} bind:open={setup}>
       <summary>{t('Set up Local Lighthouse')}</summary>
       <p>{t('Install Chromium or Chrome and Node.js 24. Install lighthouse@13 and puppeteer-core@26 in a trusted folder. Set SONJOO_LIGHTHOUSE_ROOT to its absolute path and restart Sonjoo. No API key is needed.')}</p>
       <a href="https://sajaddehshiri.ir/sonjoo-seo-audit/api/evidence-and-exports/#local-lighthouse" target="_blank" rel="noopener noreferrer">{t('Installation commands')}</a>
     </details>
-    <label><input type="checkbox" bind:checked={reload} disabled={running}/> {t('Refresh results cached for one hour in this tab')}</label>
+    <label hidden={source === 'browser'}><input type="checkbox" bind:checked={reload} disabled={running}/> {t('Refresh results cached for one hour in this tab')}</label>
     <div class="row">
       <button type="button" hidden={source !== 'local'} disabled={running || !!checking} onclick={check}>{t('Check local runner')}</button>
-      <button type="button" disabled={running || !selected.length} onclick={run}>{t('Measure selected URLs')}</button>
+      {#if inventory.length}
+        <button type="button" disabled={running || !selected.length} onclick={run}>{t(source === 'browser' ? 'Show recorded results' : 'Measure selected URLs')}</button>
+      {/if}
       <button type="button" hidden={!running} onclick={() => controller.abort()}>{t('Cancel measurements')}</button>
-      <button type="button" disabled={running} onclick={clear}>{t('Clear cached results')}</button>
+      <button type="button" hidden={source === 'browser'} disabled={running} onclick={clear}>{t('Clear cached results')}</button>
     </div>
     <p role="status">{notice}</p>
     {#if records.length}
       {const [label, good, poor] = $derived(metrics[metric])}
       <div class="stack measurement-bands">
         <strong>{t(sources[source])} · {t(records[0].device)}</strong>
-        <p>{good == null ? t('Illustrative ranges in milliseconds') :
-          t('{label} · Good ≤ {good} · Needs improvement ≤ {poor} · Poor > {poor} (web.dev)', { label, good, poor })}</p>
+        {#if measured}
+          <p>{good == null ? t('Illustrative ranges in milliseconds') :
+          t(label) + ' · ' + thresholds(good, poor) + ' (web.dev)'}</p>
+        {:else if metric === 'interaction-to-next-paint' && (groups.has('Missing') || groups.has('Synthetic interaction'))}
+          <p>{t('INP requires user interactions. Synthetic tests do not count as real interactions.')}</p>
+        {/if}
         <p>{t(source === 'crux' ? '{measured} of {count} distinct page addresses measured. Query variants count once. Origin data is excluded from page results.'
-          : '{measured} of {count} selected pages measured. Shares use all selected URLs. Lab timings are diagnostic.', { measured, count: records.length })}</p>
+          : 'Pages measured ({measured}/{count}). Shares use all selected URLs. Lab timings are diagnostic.', { measured: quantity(measured), count: quantity(records.length) })}</p>
         <DataTable label={t('Performance bands')} headers={[label, 'URLs', 'Share']}>
           {#each [...groups] as [name, rows] (name)}
             <tr>
-              <td><button type="button" onclick={() => band = name}>{t(name)}</button></td><td>{rows.length}</td>
-              <td><div class="row"><meter min="0" max={records.length} value={rows.length} aria-label={t(name)}></meter> {(100 * rows.length / records.length).toFixed(1)}%</div></td>
+              <td><button type="button" aria-pressed={band === name} onclick={() => band = band === name ? null : name}>{t(name)}</button></td><td>{quantity(rows.length)}</td>
+              <td><bdi dir="ltr">{share(rows.length, records.length)}</bdi>{#if ranges.includes(name)}<progress aria-hidden="true" max={records.length} value={rows.length}></progress>{/if}</td>
             </tr>
           {/each}
         </DataTable>
@@ -286,9 +329,12 @@
         <DataTable label={t(label)} headers={['Page', label, 'Scope', 'Time / version', 'Diagnostics']}>
           {#each groups.get(band) ?? records as row}
             {const address = $derived(row.address || row.final)}
+            {const state = $derived(resultBand(row))}
+            {const value = $derived(state === 'Synthetic interaction' ? row.syntheticInpMs : row.metrics?.[metric])}
             <tr>
-              <td><InventoryLink url={row.url}/>{#if address && address !== row.url}<p>{t('Measured at ')}<bdi>{address}</bdi></p>{/if}</td>
-              <td>{row.metrics?.[metric] ?? '—'}</td>
+              <td><InventoryLink url={row.url} topic="performance"
+                reason={[t(sources[row.source]), row.device && t(row.device), t(label), measurementValue(value), t(state)].filter(Boolean).join(' · ')}/>{#if address && address !== row.url}<p>{t('Measured at ')}<bdi>{address}</bdi></p>{/if}</td>
+              <td>{measurementValue(value)}{#if state === 'Synthetic interaction'}{' · '}{t(state)}{/if}</td>
               <td>{row.unavailableRequests ? t('Partial local run') + ' · ' + counted(row.unavailableRequests, 'unavailable request') : row.scope || t(sources[row.source])}</td>
               <td>{row.state ? '—' : (row.at || t('Unknown')) + ' · ' + (row.version || t('Version unavailable'))}</td>
               <td>{#if row.state || row.error}{t(row.state) || row.error}

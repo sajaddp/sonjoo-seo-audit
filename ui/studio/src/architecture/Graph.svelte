@@ -2,14 +2,17 @@
   import { flushSync, onMount } from 'svelte';
   import { isolateLtr, t } from '../../../workbench/locale.js';
   import { architectureDepth, architectureLayout, clamp, depthLabel, drawEdge, height,
-    nodeEvidence, pathLabel, scoreNumber, width } from '../../../workbench/architecture-graph.js';
+    nodeEvidence, mapLabel, scoreNumber, width } from '../../../workbench/architecture-graph.js';
 
-  let { circular, onSelect } = $props();
+  import { quantity } from './model.js';
+  import { band } from './colors.js';
+
+  let { branches, color, circular, openFolder, onSelect } = $props();
   let canvas, edgeSample, activeSample, brokenSample, viewport, world, layer;
   const minZoom = .16, maxZoom = 1.65;
   let floor = $state(minZoom);
   let nodes = $state.raw([]);
-  const tree = $derived(route === 'crawl' || route === 'directory');
+  const tree = $derived(route === 'crawl' || route === 'directory' || route === 'directory-map');
   let graph = $state.raw(architectureLayout('hierarchy', [], [], null));
   let connections = [];
   let route = $state('hierarchy');
@@ -17,6 +20,7 @@
   let selection = $state(null);
   let tabStop = $state(null);
   let scale = $state(1);
+  let autoFit = true;
   let pending = null;
   let drag = null;
   const nodeButtons = new Map();
@@ -51,6 +55,7 @@
         || (Math.min(entry.source.y, entry.target.y) - 32) * scale > scrollTop + clientHeight) continue;
       const active = entry.edge.sourceUrl === selection || entry.edge.targetUrl === selection;
       const color = entry.broken ? broken : active ? selected : ordinary;
+      context.globalAlpha = active || entry.broken || !selection ? 1 : .35;
       drawEdge(context, entry.source, entry.target, entry.edge, color, active, entry.reciprocated);
     }
   }
@@ -75,6 +80,7 @@
   }
 
   function setZoom(next, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
+    autoFit = false;
     const original = scale;
     const pointX = (viewport.scrollLeft + x) / original;
     const pointY = (viewport.scrollTop + y) / original;
@@ -113,16 +119,18 @@
     reveal(url);
   }
 
-  export function select(url, { focus = false } = {}) {
+  export function select(url, { focus = false, scroll = false } = {}) {
     selection = url;
     if (nodeButtons.has(url)) tabStop = url;
     if (focus) focusNode(url);
+    else if (scroll) reveal(url);
     queuePaint();
   }
 
   export function update({ mode, nodes: nextNodes, edges, focusUrl, selectedUrl }) {
     const oldFocus = layer.contains(document.activeElement) ? document.activeElement.dataset.architectureUrl : null;
     const recenter = mode !== route || (mode === 'network' && focusUrl !== anchor);
+    if (autoFit && graph.branches && mode !== route) scale = 1;
     nodes = nextNodes;
     route = mode;
     anchor = focusUrl;
@@ -143,7 +151,17 @@
     if (!nodeButtons.has(tabStop) || recenter) tabStop = nodeButtons.has(focusUrl) ? focusUrl : nodes[0]?.url;
     select(selectedUrl);
     setWorldSize();
-    if (recenter && mode === 'network') reveal(focusUrl, true);
+    if (graph.branches && autoFit && nodes.length && viewport.clientWidth) {
+      // Frame the selected URL and its parent. Fit remains available for the whole map.
+      const parent = graph.edges.find(edge => edge.targetUrl === selectedUrl).sourceUrl;
+      const a = graph.points.get(parent), b = graph.points.get(selectedUrl);
+      scale = Math.min(1, viewport.clientWidth / (Math.abs(a.x - b.x) + width + 24),
+        viewport.clientHeight / (Math.abs(a.y - b.y) + height + 24));
+      setWorldSize();
+      reveal(selectedUrl, true);
+      reveal(parent);
+    } else if (graph.branches) reveal(selectedUrl, true);
+    else if (recenter && mode === 'network') reveal(focusUrl, true);
     else if (recenter) viewport.scrollTo(0, 0);
     if (oldFocus) focusNode(nodeButtons.has(oldFocus) ? oldFocus : tabStop);
   }
@@ -220,9 +238,9 @@
 
 <div class="architecture-map panel" hidden={circular || !nodes.length}>
   <div class="architecture-map-toolbar">
-    <div class="architecture-map-legend" role="group" aria-label={t('Link legend')}>
+    <div class="architecture-map-legend" role="group" aria-label={t(graph.branches ? 'Folder hierarchy' : 'Link legend')}>
       {#if tree}
-        <span class="architecture-link-marker">{t(route === 'crawl' ? 'Parent to child' : 'Folder hierarchy')}</span>
+        <span class="architecture-link-marker">{t(graph.branches ? 'Contains' : route === 'crawl' ? 'Parent to child' : 'Folder hierarchy')}</span>
       {:else}
         <span class="architecture-link-marker">{t('Followed link')}</span>
         <span class="architecture-link-marker is-dashed">{t('Nofollow only')}</span>
@@ -232,7 +250,7 @@
     </div>
     <div class="architecture-map-zoom" role="group" aria-label={t('Map zoom controls')}>
       <button type="button" aria-label={t('Zoom out')} disabled={scale <= floor} onclick={() => setZoom(scale / 1.25)}>−</button>
-      <output class="architecture-map-scale" aria-label={t('Map zoom')} aria-live="off">{Math.round(scale * 100)}%</output>
+      <output class="architecture-map-scale" aria-label={t('Map zoom')} aria-live="off">{quantity(Math.round(scale * 100))}%</output>
       <button type="button" aria-label={t('Zoom in')} disabled={scale >= maxZoom} onclick={() => setZoom(scale * 1.25)}>+</button>
       <button type="button" aria-label={t('Fit map to view')} onclick={() => { setZoom(fitScale(), 0, 0); viewport.scrollTo(0, 0); }}>{t('Fit')}</button>
     </div>
@@ -249,23 +267,33 @@
     <section bind:this={viewport} class="architecture-map-viewport" dir="ltr" aria-label={t('Site architecture map')}
       aria-describedby="architecture-map-help" onscroll={queuePaint} tabindex="0">
       <div bind:this={world} class="architecture-map-world">
-        <div bind:this={layer} class="architecture-map-layer">
+        <div bind:this={layer} class={['architecture-map-layer', { compact: scale < .75 }]}>
           {#each graph.lanes as lane}
             <span class="architecture-map-lane" dir="auto" aria-hidden="true" style:left={lane.x+'px'} style:top={lane.y+'px'} style:width={lane.width+'px'}>{lane.label}</span>
           {/each}
+          {#each graph.branches ?? [] as [id, branch] (id)}
+            {const point = $derived(graph.points.get(id))}
+            {const total = $derived(branches?.get(id)?.urls.length)}
+            <button type="button" class="architecture-folder" title={id.slice(7)}
+              style:left={point.x+'px'} style:top={point.y+'px'} tabindex="-1" onclick={() => openFolder(id)}>
+              <span class="architecture-node-path">{branch.label}</span>
+              <span class="architecture-node-evidence" dir="auto">{t('Virtual folder')} · <bdi dir="ltr">{quantity(branch.urls.length)}{#if total > branch.urls.length} / {quantity(total)}{/if}</bdi></span>
+            </button>
+          {/each}
           {#each nodes as node, index (node.url)}
             {const point = $derived(graph.points.get(node.url))}
-            {const evidence = $derived(nodeEvidence(node, true))}
-            {const displayed = $derived(node.displayUrl || node.url)}
-            {const score = $derived(Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/100` : null)}
-            <button type="button" class="architecture-map-node" data-architecture-url={node.url} data-tone={evidence.tone}
+            {const mark = $derived(band(color, node))}
+            {const evidence = $derived(mark ? { text: mark[0] } : nodeEvidence(node, true))}
+            {const displayed = $derived(mapLabel(node))}
+            {const score = $derived(Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/${quantity(100)}` : null)}
+            <button type="button" class={['architecture-map-node', { colored: !!mark }]} data-architecture-url={node.url} data-tone={evidence.tone} style:--mark={mark?.[1]}
               style:left={point.x+'px'} style:top={point.y+'px'} title={displayed} aria-pressed={node.url === selection}
               tabindex={node.url === tabStop ? 0 : -1} onclick={() => { select(node.url); onSelect(node.url); }}
               {@attach button => { const url = node.url; nodeButtons.set(url, button); return () => nodeButtons.delete(url); }}
               aria-describedby={'map-description-' + index}>
               <span hidden id={'map-description-' + index}>{t('Inspect {url}, {evidence}, {depth}', { url: isolateLtr(displayed), evidence: evidence.text,
                 depth: depthLabel(architectureDepth(node), Object.hasOwn(node, 'linkDistance')) })}</span>
-              <span class="architecture-node-path">{pathLabel(displayed)}</span>
+              <span class="architecture-node-path">{mapLabel(node, true)}</span>
               <span class="architecture-node-evidence" dir="auto">
                 <span title={evidence.text}>{evidence.text.includes(' · ') ? evidence.text.replace(/^HTTP /, '') : evidence.text}</span>
                 {#if score}<small dir="ltr" class="architecture-node-strength" title={t('Internal link score ') + score}>

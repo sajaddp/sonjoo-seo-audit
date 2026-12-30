@@ -1,7 +1,22 @@
-import { t } from '../../../workbench/locale.js';
+import { isolateLtr, language, t } from '../../../workbench/locale.js';
 
-const counts = new Intl.NumberFormat();
+const counts = new Intl.NumberFormat(language);
 export const quantity = value => Number.isFinite(value) ? counts.format(value) : '—';
+
+const precise = new Intl.NumberFormat(language, { maximumFractionDigits: 20, useGrouping: false });
+export const measurementValue = value => Number.isFinite(value) ? precise.format(value) : '—';
+export function thresholds(good, poor) {
+  return [t('Good') + ' ' + isolateLtr('≤ ' + measurementValue(good)),
+    t('Needs improvement') + ' ' + isolateLtr('≤ ' + measurementValue(poor)),
+    t('Poor') + ' ' + isolateLtr('> ' + measurementValue(poor))].join(' · ');
+}
+const percent = new Intl.NumberFormat(language, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export function share(count, total) {
+  const ratio = count / total;
+  if (ratio > 0 && ratio < 0.0005) return '<' + percent.format(0.001);
+  if (ratio < 1 && ratio >= 0.9995) return '>' + percent.format(0.999);
+  return percent.format(ratio);
+}
 
 export function coverageNote(view, data, includeQueries) {
   const c = data.coverage;

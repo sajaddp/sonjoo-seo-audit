@@ -49,6 +49,12 @@ The [external link rule](../rules/links/#links-external-valid) checks distinct o
 
 Expand **Content, links and segment findings**. **Anchor totals** groups recorded text by assessment and counts occurrences, distinct sources, destinations and nofollow links. **Link occurrences** includes the source URL, destination, relationship, scope and discovery method. Filter by text, URL, assessment or link type. Download the matching rows as CSV.
 
+In **Link occurrences**, select a region to inspect its internal or external links and download matching occurrences. Each distinct inventory destination counts once in each region where it occurs. Do not sum those counts for a site-wide unique total.
+
+The closest ancestor wins. Sonjoo recognizes `header`, `nav`, `main` and `footer`. On the same element, the first role token takes priority when it is `banner`, `navigation`, `main` or `contentinfo`. Presentational elements are skipped. **Other area** means no recognized landmark. **Unknown** means placement evidence was unavailable, including in older reports.
+
+HTML occurrences include links inside crawl exclusions. When a rendered document is available, Sonjoo matches the resolved URL, anchor excerpt, relationship and region one occurrence at a time. Only additional or changed placements appear as rendered additions. This measures observations across snapshots, not the size of the final DOM.
+
 The segment selects source pages. A destination can be outside the segment or the site. Counts cover recorded HTTP(S) anchors and any recorded JavaScript links. Earlier reports may lack external links or language evidence. Text includes image alternatives when used as labels and is limited to 200 characters. The generic-label check uses the existing English rule. Empty text is reported for all languages.
 
 **Findings by rule** counts distinct selected URLs with each recorded warning or failure, separating advisory evidence. Aggregate reports without exact page results cannot supply these counts.

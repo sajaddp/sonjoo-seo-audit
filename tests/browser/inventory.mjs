@@ -388,7 +388,7 @@ try {
   await enabled.uncheck();
   await review.locator('summary').first().click();
   await page.unroute('**/api/measurements');
-  await main.getByText('Performance, Google data and local files', { exact: true }).click();
+  await main.getByText('Google data and local files', { exact: true }).click();
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
   await analytics.click();
   const ga = analytics.locator('..').locator('form');
@@ -557,10 +557,64 @@ try {
   await page.unroute('**/api/search-console');
   await inspections.locator('summary').click();
   const lab = main.locator('details').filter({ has: page.locator('summary').filter({hasText:'Performance lab and field data'}) }).last();
-  await lab.locator('summary').first().click();
+  assert.equal(await lab.evaluate(node => node.open), false);
+  const overviewButton = lab.getByRole('button', { name: 'Performance overview' });
+  const panels = lab.locator('.band-charts section');
+  assert(await lab.locator('.measurement-urls').isHidden());
+  assert(await lab.getByText('Refresh results cached for one hour in this tab').isHidden());
+  const providers = [];
+  const trackProvider = request => {
+    if (/\/api\/(crux|measurements)$/.test(request.url())) providers.push(request.url());
+  };
+  page.on('request', trackProvider);
+  await page.route(mockCrawl, route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    const rows = Array.from({ length: Math.min(200, 225 - offset) }, (_, index) => ({
+      url: 'https://example.org/' + (offset + index), lcpMs: 1800, syntheticInpMs: offset + index >= 155 ? 320 : null,
+    }));
+    return route.fulfill({ json: { total: 225, rows } });
+  });
+  const shortcuts = main.getByRole('group', {name:'Page tools', exact:true});
+  await shortcuts.getByRole('button', {name:'Performance', exact:true}).click();
+  await lab.locator('summary:focus').waitFor();
+  assert.equal(await overviewButton.getAttribute('aria-expanded'), 'true');
+  await panels.first().getByText('225 of 225 measured').waitFor();
+  await panels.first().getByRole('button', { name: 'Good · LCP · ms', exact: true }).waitFor();
+  assert.equal(await panels.first().locator('progress').count(), 1);
+  await panels.nth(1).getByText('100.0%', { exact: true }).waitFor();
+  assert.equal(await panels.nth(1).locator('progress').count(), 0);
+  await panels.last().getByText(/INP requires user interactions/).waitFor();
+  assert.equal(await panels.last().locator('progress').count(), 0);
+  await panels.last().getByRole('button', { name: 'Synthetic interaction' }).click();
+  const syntheticDownload = page.waitForEvent('download');
+  await lab.getByRole('button', { name: /Export JSON · 1–70/ }).click();
+  const synthetic = JSON.parse(await readFile(await (await syntheticDownload).path(), 'utf8'));
+  assert.equal(synthetic.rows.length, 70);
+  assert.equal(synthetic.rows.at(-1).url, 'https://example.org/224');
+  assert.deepEqual(providers, []);
+  page.off('request', trackProvider);
+  await overviewButton.click();
+  await page.unroute(mockCrawl);
+  await page.route(mockCrawl, route => route.fulfill({ json: { total: 3, rows:
+    [{ inpMs: 120 }, { syntheticInpMs: 310 }, {}].map((row, i) => ({ ...row, url: 'https://example.org/' + i })) } }));
+  await overviewButton.click();
+  await panels.last().getByText('1 of 3 measured').waitFor();
+  assert.equal(await panels.last().locator('progress').count(), 1);
+  await overviewButton.click();
   await lab.getByText('Load filtered URLs').click();
   const urls = lab.locator('select[multiple]');
+  await urls.selectOption(['0','1','2']);
+  const measure = lab.getByRole('combobox', { name: 'Metric', exact: true });
+  await measure.selectOption('interaction-to-next-paint');
+  await lab.getByRole('button', { name: 'Show recorded results' }).click();
+  await lab.getByText('310 · Synthetic interaction').waitFor();
+  assert.equal(await lab.locator('.measurement-bands progress').count(), 1);
+  assert.equal(await lab.locator('.measurement-bands').getByText('33.3%').count(), 3);
+  await measure.selectOption('largest-contentful-paint');
+  await page.unroute(mockCrawl);
+  await lab.getByText('Load filtered URLs').click();
   await urls.locator('option').nth(1).waitFor({state:'attached'});
+  assert(await lab.getByRole('button', { name: 'Show recorded results' }).isDisabled());
   await lab.getByRole('combobox', { name: 'Source', exact: true }).selectOption('local');
   await lab.getByText(/requires a saved crawl of a public domain/).waitFor();
   assert.equal(await urls.locator('option:enabled').count(), 0);
@@ -613,6 +667,9 @@ try {
     await lab.getByText('Measure selected URLs').click();
     await lab.getByText(result).waitFor();
   }
+  await overviewButton.click();
+  await panels.first().getByText('6 of 6 measured').waitFor();
+  await overviewButton.click();
   assert.equal(psiCalls.length, 7);
   assert.equal(new Set(psiCalls).size, 6);
   await page.unroute(mockCrawl);
@@ -689,12 +746,25 @@ try {
   const evidence = main.locator('#selection-evidence');
   await evidence.locator(':scope > summary').click();
   await evidence.getByRole('region', { name: 'Anchor totals' }).waitFor();
-  await evidence.locator('#selection-view').selectOption('links');
+  await evidence.locator(':scope > summary').click();
+  await shortcuts.getByRole('button', { name: 'Links', exact: true }).click();
   await evidence.getByRole('region', { name: 'Link occurrences' }).waitFor();
   const exportUrl = await evidence.getByRole('link', { name: 'Download evidence CSV' }).getAttribute('href');
   const links = await page.request.get(new URL(exportUrl, base).href);
   assert(links.ok());
-  assert((await links.text()).includes(alpha));
+  const linkCsv = await links.text();
+  assert(linkCsv.includes(alpha) && linkCsv.includes('Page region'));
+  const regions = evidence.getByRole('region', { name: 'Links by page region' });
+  const firstRegion = regions.locator('tbody tr').first();
+  const occurrences = Number(await firstRegion.locator('td').nth(2).innerText());
+  await firstRegion.getByRole('button').click();
+  const regional = evidence.locator('a[href*="linkRegion="][href*="linkScope="]');
+  await regional.waitFor();
+  const regionalCsv = await page.request.get(new URL(await regional.getAttribute('href'), base).href);
+  assert.equal((await regionalCsv.text()).trim().split(/\r?\n/).length, occurrences + 1);
+  await evidence.getByRole('button', { name: 'All regions' }).click();
+  await firstRegion.getByRole('button').waitFor();
+  await checkAccessibility('link regions');
   await evidence.locator('#selection-view').selectOption('link-ideas');
   await evidence.getByLabel('Include saved Search Console queries').check();
   await evidence.getByRole('button', { name: 'Find link suggestions' }).click();
@@ -920,12 +990,58 @@ try {
   await pageSize.selectOption('50');
   await matchResult('Showing 1–50 of 68 URLs');
   assert.equal(await table.locator('tbody tr').count(), 50);
+  await shortcuts.getByRole('button', { name: 'Page distributions' }).press('Enter');
+  const chartSummary = main.locator('details[open] > summary:focus').filter({ hasText: 'Page distributions' });
+  await chartSummary.waitFor();
+  await chartSummary.press('Enter');
+  await main.getByRole('button', {name:'Back to URL list'}).click();
+  assert(await search.evaluate(node => node === document.activeElement));
+  const depthToggle = main.locator('summary').filter({ hasText: 'URL distribution by depth' });
+  const histogram = depthToggle.locator('..');
+  await shortcuts.getByRole('button', { name: 'Depth', exact: true }).click();
+  const depthTotal = async expected => {
+    await histogram.getByText('Shares use all ' + expected + ' filtered URLs.', { exact: false }).waitFor();
+    assert.equal(await histogram.locator('.band-charts td:nth-child(2)').evaluateAll(cells =>
+      cells.reduce((sum, cell) => sum + Number(cell.textContent), 0)), expected);
+  };
+  await depthTotal(68);
+  await histogram.getByRole('combobox').selectOption({ label: 'Shortest observed link distance' });
+  await histogram.getByRole('button', { name: '0', exact: true }).click();
+  await histogram.getByRole('button', { name: /Export JSON · 1–1/ }).waitFor();
+  const depthResult = histogram.locator('[data-crawl-url]').first();
+  await depthResult.press('Enter');
+  const drawer = main.locator('#crawl-url-view');
+  await drawer.locator('[data-analysis]').filter({ hasText: 'Shortest observed link distance · 0' }).waitFor();
+  await drawer.getByRole('link', { name: 'Back to analysis' }).click();
+  await depthResult.and(page.locator(':focus')).waitFor();
   await pageNumber.fill('2');
   await pageNumber.press('Enter');
   await matchResult('Showing 51–68 of 68 URLs');
+  await depthTotal(68);
+  assert(await histogram.getByRole('button', { name: /Export JSON · 1–1/ }).isVisible());
   assert.equal(await table.locator('tbody tr').count(), 18);
   assert.match(await table.locator('tbody td[data-column="title"]').first().innerText(), /Not measured/);
   await main.getByRole('button', { name: 'Previous URLs' }).click();
+  await matchResult('Showing 1–50 of 68 URLs');
+
+  await search.fill('SKU-482');
+  await matchResult('Showing 1–3 of 3 URLs');
+  await depthTotal(3);
+  assert.equal(await histogram.locator('option:checked').innerText(), 'Shortest observed link distance');
+  await histogram.locator('.band-charts button').first().click();
+  const depthExport = page.waitForEvent('download');
+  await histogram.getByRole('button', { name: /Export JSON/ }).click();
+  const depthData = JSON.parse(await readFile(await (await depthExport).path(), 'utf8'));
+  assert.equal(depthData.metric, 'Shortest observed link distance');
+  assert.equal(depthData.total, 3);
+  const filtered = await table.locator('tbody a').evaluateAll(nodes => nodes.map(n => n.dataset.crawlUrl));
+  assert(depthData.rows.length && depthData.rows.every(row => filtered.includes(row.url)));
+  const bandLink = histogram.locator('a[data-crawl-url]').first();
+  await bandLink.press('Enter');
+  await main.locator('#crawl-return').click();
+  await bandLink.and(page.locator(':focus')).waitFor();
+  await depthToggle.click();
+  await search.fill('');
   await matchResult('Showing 1–50 of 68 URLs');
 
   await columns.click();
@@ -1007,6 +1123,16 @@ try {
   assert.equal(await table.locator('tbody a').last().getAttribute('data-crawl-url'), fixture('/scale-10000'));
   assert(requests.every(({ limit }) => limit <= 100), JSON.stringify(requests));
   assert(requests.some(({ limit, offset }) => limit === 100 && offset === 9900));
+  await page.route(mockCrawl, route => route.fulfill({ json: { total: 1, rows:
+    [{ url: alpha, status: 200, cls: 0.1001 }], scope: { mode: 'linked' }, coverage: { measured: 1 } } }));
+  await page.evaluate(() => localStorage.setItem('sonjoo-language', 'fa'));
+  await page.reload();
+  await main.getByRole('button', { name: 'عملکرد', exact: true }).click();
+  await main.locator('.band-charts section').nth(1).getByRole('button').click();
+  await main.getByText('۰٫۱۰۰۱', { exact: true }).waitFor();
+  await main.getByRole('button', { name: /خروجی JSON · ۱–۱/ }).waitFor();
+  assert.equal(await main.locator('.band-charts').evaluate(n => getComputedStyle(n).direction), 'rtl');
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, [], 'No dashboard JavaScript errors');
   await context.close();
 } finally {

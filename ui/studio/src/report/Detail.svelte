@@ -124,7 +124,7 @@ const briefCount = (count, label) => Number.isFinite(count)
   {#if safeAddress(value)}
     <a href={safeAddress(value)} dir="ltr" rel="noopener noreferrer" target="_blank">{value}</a>
     {#if inspect && context.architectureAvailable}
-      <a href={urlDetailHref(value,from)} class="report-inspect-url" aria-label={t('Inspect URL')+' '+isolateLtr(value)}>{t('Inspect URL')}</a>
+      <a href={urlDetailHref(value, from, entry.id === 'links-broken-internal' ? entry.id : undefined)} class="report-inspect-url" aria-label={t('Inspect URL')+' '+isolateLtr(value)}>{t('Inspect URL')}</a>
     {/if}
   {:else}<span>{value || '—'}</span>{/if}
 {/snippet}
@@ -154,7 +154,7 @@ const briefCount = (count, label) => Number.isFinite(count)
     {:else}<span class="report-chip" data-tone={entry.status}>{t(statusLabels[entry.status]) ?? entry.status ?? '—'}</span>{/if}
     {#if entry.classification && entry.classification !== defaultClass[entry.status]}<span>{t('Classified as ')}{classificationLabels[entry.classification]}</span>{/if}
     <span class="muted">{entry.categoryName}</span><code>{entry.id}</code>
-    {#if fix && !issueAction(fix) && entry.name !== fix.ruleName}<span class="muted">{fix.ruleName}</span>{/if}
+    {#if fix && !issueAction(fix) && entry.name !== t(fix.ruleName)}<span class="muted">{t(fix.ruleName)}</span>{/if}
     {#if fix && priorityLabels[fix.priority]}<span class="muted">{priorityLabels[fix.priority]}</span>{/if}
     {#if role}<span class="muted">{role}</span>{/if}
   </div>

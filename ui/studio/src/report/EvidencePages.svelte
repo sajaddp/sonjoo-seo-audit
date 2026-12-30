@@ -76,7 +76,7 @@
               {:else}<span>{page.pageUrl}</span>{/if}
               <span class="report-chip" data-tone={outcome}>{t(statusLabels[outcome]) ?? outcome ?? '—'}</span>
               {#if context.architectureAvailable && safeAddress(page.pageUrl)}
-                <a href={urlDetailHref(page.pageUrl,from)} class="report-inspect-url" aria-label={t('Inspect URL')+' '+isolateLtr(page.pageUrl)}>{t('Inspect URL')}</a>
+                <a href={urlDetailHref(page.pageUrl, from, entry.id === 'links-broken-internal' ? entry.id : undefined)} class="report-inspect-url" aria-label={t('Inspect URL')+' '+isolateLtr(page.pageUrl)}>{t('Inspect URL')}</a>
               {/if}
             </div>
             {#if scoringRoleLabels[page.scoringRole]}<span class="muted">{scoringRoleLabels[page.scoringRole]}</span>{/if}

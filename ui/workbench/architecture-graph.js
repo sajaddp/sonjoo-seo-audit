@@ -1,4 +1,5 @@
-import { isolateLtr, t } from './locale.js';
+import { isolateLtr, language, t } from './locale.js';
+import { band, colorModes, legend } from '../studio/src/architecture/colors.js';
 import { el } from './core.js';
 
 const width = 186;
@@ -12,17 +13,22 @@ const indexabilityIssues = {
   noindex: 'Noindex', 'canonical-elsewhere': 'Canonical elsewhere', 'robots-blocked': 'Robots blocked',
   redirect: 'Redirect', 'redirect-loop': 'Redirect loop', 'non-html': 'Non-HTML',
 };
-const scoreNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const scoreNumber = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
 
 const clamp = (number, low, high) => Math.min(high, Math.max(low, number));
 
 function depthLabel(depth, observed) {
-  if (!observed) return Number.isInteger(depth) ? t('Recorded crawl depth {depth}', { depth }) : t('Unknown recorded crawl depth');
+  if (!observed) return Number.isInteger(depth) ? t('Recorded crawl depth {depth}', { depth: scoreNumber.format(depth) }) : t('Unknown recorded crawl depth');
   if (depth === 0) return t('Starting URL');
-  return Number.isInteger(depth) ? t(depth === 1 ? '{count} click' : '{count} clicks', { count: depth }) : t('Unknown link distance');
+  return Number.isInteger(depth) ? t(depth === 1 ? '{count} click' : '{count} clicks', { count: scoreNumber.format(depth) }) : t('Unknown link distance');
 }
 
 const architectureDepth = (node) => Object.hasOwn(node, 'linkDistance') ? node.linkDistance : node.depth;
+
+export function mapLabel(node, short = false) {
+  const url = node.displayUrl || node.url;
+  return (node.variant ? '#' + node.variant + ' · ' : '') + (short ? pathLabel(url) : url);
+}
 
 function pathLabel(url) {
   try {
@@ -56,7 +62,7 @@ function nodeEvidence(node, localized = false) {
   const issue = Object.hasOwn(indexabilityIssues, indexability) ? indexabilityIssues[indexability] : null;
   if (issue) return { text: prefix + label(issue), tone: 'warning' };
   if (Number.isInteger(inlinkCount)) {
-    const links = localized ? t('{count} inlinks', { count: inlinkCount }) : `${inlinkCount} inlinks`;
+    const links = localized ? t('{count} inlinks', { count: scoreNumber.format(inlinkCount) }) : `${inlinkCount} inlinks`;
     return { text: prefix + links, tone: 'muted' };
   }
   return { text: http || label('No measurement'), tone: 'muted' };
@@ -118,7 +124,7 @@ export function discoveryWindow(nodes, edges, start) {
 
 export function directoryWindow(nodes) {
   const branch = (label, parent) => ({ label, parent, children: new Map(), urls: [] });
-  const root = branch('All folders');
+  const root = branch(t('All folders'));
   const hosts = new Set(nodes.map(node => new URL(node.url).origin));
   for (const { url } of nodes) {
     const address = new URL(url);
@@ -126,7 +132,7 @@ export function directoryWindow(nodes) {
     if (hosts.size > 1) path.unshift(address.origin);
     let current = root;
     current.urls.push(url);
-    for (const name of [...path, 'Pages here']) {
+    for (const name of [...path, t('Pages here')]) {
       if (!current.children.has(name)) current.children.set(name, branch(name, current));
       current = current.children.get(name);
       current.urls.push(url);
@@ -138,7 +144,7 @@ export function directoryWindow(nodes) {
 export function crawlBranches(nodes) {
   const root = { label: t('Discovery roots'), children: new Map(), urls: [] };
   const parts = new Map(nodes.map(node => [node.url, {
-    label: (node.displayUrl || node.url) + ' · ' + node.pathSource, children: new Map(), urls: [],
+    label: mapLabel(node) + ' · ' + node.pathSource, children: new Map(), urls: [],
   }]));
   for (const { url, pathParent } of nodes) {
     const part = parts.get(url);
@@ -161,25 +167,32 @@ function svgNode(name, attributes, text) {
   return node;
 }
 
-function treeLayout(layout, nodes, directory) {
+export function directoryHierarchy(nodes) {
   const parent = new Map();
-  const labels = new Map();
-  const byUrl = new Map(nodes.map((n) => [n.url, n]));
-  if (directory) {
-    for (const { url } of nodes) {
-      const address = new URL(url);
-      const parts = folders(address);
-      let folder = address.origin + '/';
-      labels.set(folder, address.host);
-      for (const part of parts) {
-        const child = folder + part + '/';
-        labels.set(child, part + '/');
-        parent.set('folder:' + child, { sourceUrl: 'folder:' + folder, targetUrl: 'folder:' + child });
-        folder = child;
+  const branches = new Map();
+  for (const { url } of nodes) {
+    const address = new URL(url);
+    let id = 'folder:' + address.origin + '/';
+    if (!branches.has(id)) branches.set(id, { label: address.host, urls: [] });
+    branches.get(id).urls.push(url);
+    for (const part of folders(address)) {
+      const child = id + part + '/';
+      if (!branches.has(child)) {
+        branches.set(child, { label: part + '/', urls: [] });
+        parent.set(child, { sourceUrl: id, targetUrl: child });
       }
-      parent.set(url, { sourceUrl: 'folder:' + folder, targetUrl: url });
+      branches.get(child).urls.push(url);
+      id = child;
     }
-  } else {
+    parent.set(url, { sourceUrl: id, targetUrl: url });
+  }
+  return { parent, branches };
+}
+
+function treeLayout(layout, nodes, directory) {
+  const { parent, branches } = directoryHierarchy(directory ? nodes : []);
+  const byUrl = new Map(nodes.map((n) => [n.url, n]));
+  if (!directory) {
     for (const { url, pathParent } of nodes) {
       if (byUrl.has(pathParent)) parent.set(url, { sourceUrl: pathParent, targetUrl: url });
     }
@@ -198,9 +211,9 @@ function treeLayout(layout, nodes, directory) {
     const x = margin + level * column;
     const y = header + (start + row - 1) * spacing / 2;
     layout.points.set(id, { x, y });
-    if (!byUrl.has(id)) layout.lanes.push({ x, y: y + 18, width, label: labels.get(id.slice(7)) });
+    if (!byUrl.has(id)) layout.lanes.push({ x, y: y + 18, width, label: branches.get(id).label });
   }
-  for (const key of labels.keys()) if (!parent.has('folder:' + key)) place('folder:' + key, 0);
+  for (const key of branches.keys()) if (!parent.has(key)) place(key, 0);
   for (const { url } of nodes) if (!parent.has(url)) place(url, 0);
   layout.edges = [...parent.values()];
 }
@@ -242,7 +255,12 @@ function forceLayout(layout, nodes, edges) {
 export function architectureLayout(mode, nodes, edges, focusUrl) {
   const layout = { points: new Map(), lanes: [] };
   if (mode === 'force') forceLayout(layout, nodes, edges);
-  else if (mode === 'crawl' || mode === 'directory') treeLayout(layout, nodes, mode === 'directory');
+  else if (mode === 'directory-map') {
+    const { parent, branches } = directoryHierarchy(nodes);
+    layout.branches = branches;
+    layout.edges = [...parent.values()];
+    forceLayout(layout, [...branches.keys()].map(url => ({ url })).concat(nodes), layout.edges);
+  } else if (mode === 'crawl' || mode === 'directory') treeLayout(layout, nodes, mode === 'directory');
   else if (mode === 'network' && nodes.some((node) => node.url === focusUrl)) {
     const incoming = new Set();
     const outgoing = new Set();
@@ -329,34 +347,47 @@ function drawEdge(context, source, target, type, color, selected, reciprocated) 
 
 // Use the same positions and curves as the canvas. Only generated SVG nodes
 // and text go into downloads, never the surrounding report or its credentials.
-function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption }, names) {
-  const layout = architectureLayout(mode, nodes, edges, focusUrl);
+function containment(edge, names) {
+  return 'Virtual folder ' + names.get(edge.sourceUrl) + ' contains '
+    + (edge.targetUrl.startsWith('folder:') ? 'virtual folder ' : 'URL ') + names.get(edge.targetUrl);
+}
+
+function vectorMap({ mode, color, nodes, edges, selectedUrl, radial, caption }, names, layout) {
   const circle = radial?.querySelector('svg');
-  const w = Math.max(840, circle ? 840 : layout.width + 80);
+  const keysForMap = legend(color, !!circle);
+  const w = Math.max(840, circle ? (keysForMap.length ? 1100 : 840) : layout.width + 80, keysForMap.length * 226);
+  const top = keysForMap.length ? 156 : 96;
   const h = circle ? Math.max(620, 60 + radial.querySelectorAll('.sunburst-list button').length * 16) : layout.height;
-  const svg = svgNode('svg', { viewBox: `0 0 ${w} ${h + 96}`, width: w, height: h + 96,
+  const svg = svgNode('svg', { viewBox: `0 0 ${w} ${h + top}`, width: w, height: h + top,
     'font-family': 'Vazirmatn, system-ui, sans-serif', 'font-size': 14, fill: '#172c36' });
   svg.append(svgNode('title', {}, caption), svgNode('rect', { width: '100%', height: '100%', fill: '#fff' }));
   const label = (x, y, text, size = 14) => svgNode('text', { x, y, 'font-size': size }, text);
-  svg.append(label(20, 30, 'Site architecture · ' + mode, 20),
+  svg.append(label(20, 30, layout.branches ? 'Directory map · Virtual folders · Containment only' : 'Site architecture · ' + mode, 20),
     label(20, 55, caption.slice(0, Math.floor(w / 9))),
     label(20, 77, ('Selected URL · ' + (names.get(selectedUrl) ?? '—')).slice(0, Math.floor(w / 9))));
+  if (keysForMap.length) {
+    svg.append(label(20, 101, colorModes[color] + (circle ? ' · ' + t('Mixed branches contain several color bands.') : '')));
+    keysForMap.forEach(([text, fill], i) => {
+      const x = 20 + i * w / keysForMap.length;
+      svg.append(svgNode('rect', { x, y: 118, width: 10, height: 10, fill }), label(x + 15, 128, text, 12));
+    });
+  }
   if (circle) {
     const copy = circle.cloneNode(true);
     copy.removeAttribute('aria-hidden');
-    for (const [key, value] of Object.entries({ x: 10, y: 100, width: 580, height: 580 })) copy.setAttribute(key, value);
+    for (const [key, value] of Object.entries({ x: 10, y: top + 4, width: 580, height: 580 })) copy.setAttribute(key, value);
     svg.append(copy);
     for (const [index, control] of [...radial.querySelectorAll('.sunburst-list button')].entries()) {
       const folder = control.dataset.folder;
       const name = [...folder];
       const short = name.length > 16 ? name.slice(0, 11).join('') + '…' + name.slice(-4).join('') : folder;
-      const line = label(600, 125 + index * 16, short + control.textContent.slice(folder.length), 12);
+      const line = label(600, top + 29 + index * 16, short + control.textContent.slice(folder.length), 12);
       line.append(svgNode('title', {}, control.textContent));
       svg.append(line);
     }
     return svg;
   }
-  const group = svgNode('g', { transform: 'translate(0 96)' });
+  const group = svgNode('g', { transform: 'translate(0 ' + top + ')' });
   const marker = svgNode('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto' });
   marker.append(svgNode('path', { d: 'M0 0L10 5L0 10Z', fill: '#475569' }));
   svg.append(marker, group);
@@ -372,25 +403,38 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
     const path = svgNode('path', { d: `M${start.x} ${start.y} C${from.x} ${from.y} ${to.x} ${to.y} ${end.x} ${end.y}`,
       stroke: edge.broken ? '#b53037' : '#557585', 'stroke-width': 2, 'stroke-dasharray': edge.followed === 0 ? '4 4' : 'none',
       fill: 'none', 'marker-end': 'url(#arrow)' });
-    path.append(svgNode('title', {}, names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '')));
+    path.append(svgNode('title', {}, layout.branches ? containment(edge, names) : names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '')));
     group.append(path);
+  }
+  for (const [id, branch] of layout.branches ?? []) {
+    const { x, y } = layout.points.get(id);
+    const item = svgNode('g', { transform: `translate(${x} ${y})` });
+    const text = 'Virtual folder · ' + branch.urls.length + (branch.urls.length === 1 ? ' URL' : ' URLs');
+    item.append(svgNode('title', {}, names.get(id) + ' · ' + text),
+      svgNode('rect', { width, height, rx: 8, fill: '#fff', stroke: '#557585', 'stroke-dasharray': '5 3' }),
+      label(9, 25, branch.label.slice(0, 20)), label(9, 49, text, 12));
+    group.append(item);
   }
   for (const lane of layout.lanes) group.append(label(lane.x, lane.y + 16, lane.label.slice(0, 27)));
   for (const node of nodes) {
     const { x, y } = layout.points.get(node.url);
     const active = selectedUrl === node.url;
     const item = svgNode('g', { transform: `translate(${x} ${y})` });
-    item.append(svgNode('title', {}, names.get(node.url) + ' · ' + nodeEvidence(node).text),
+    const mark = band(color, node);
+    const text = mark?.[0] ?? nodeEvidence(node).text;
+    item.append(svgNode('title', {}, names.get(node.url) + ' · ' + text),
       svgNode('rect', { width, height, rx: 8, fill: active ? '#d9f3f0' : '#f5f8fa', stroke: active ? '#136e75' : '#94a3b8' }),
-      label(9, 25, pathLabel(names.get(node.url)).slice(0, 22)), label(9, 49, nodeEvidence(node).text.slice(0, 26), 12));
+      label(9, 25, mapLabel(node, true).slice(0, 22)), label(9, 49, text.slice(0, 26), 12));
+    if (mark) item.append(svgNode('rect', {x: 0, y: 7, width: 5, height: height - 14, fill: mark[1]}));
     group.append(item);
   }
   return svg;
 }
 
 export async function exportMap(options, format) {
-  const names = new Map(options.nodes.map(n => [n.url, n.displayUrl || n.url]));
-  const svg = vectorMap(options, names);
+  const names = new Map(options.nodes.map(n => [n.url, mapLabel(n)]));
+  const layout = architectureLayout(options.mode, options.nodes, options.edges, options.focusUrl);
+  const svg = vectorMap(options, names, layout);
   // Keep the map usable with system fonts if the dashboard has been stopped.
   const font = await fetch('/workbench/export-font.css').then(r => r.ok ? r.text() : '').catch(() => '');
   if (font) svg.append(svgNode('style', {}, font));
@@ -398,14 +442,14 @@ export async function exportMap(options, format) {
   // Include only the bounded, filtered branch. Build text nodes before
   // serialization so addresses and titles cannot become active HTML.
   const scope = new Set(options.nodes.map(node => node.url));
-  const links = options.edges.filter(edge => scope.has(edge.sourceUrl) && scope.has(edge.targetUrl));
+  const links = layout.branches ? layout.edges : options.edges.filter(edge => scope.has(edge.sourceUrl) && scope.has(edge.targetUrl));
   const inventory = el('details', {},
-    el('summary', {}, `${scope.size} URLs and ${links.length} links in this view`),
+    el('summary', {}, layout.branches ? `${scope.size} URLs in ${layout.branches.size} virtual folders` : `${scope.size} URLs and ${links.length} links in this view`),
     el('h2', {}, t('URLs')),
-    el('ul', {}, options.nodes.map(node => el('li', {}, names.get(node.url) + ' · ' + nodeEvidence(node).text))),
-    el('h2', {}, 'Links within this view'),
+    el('ul', {}, options.nodes.map(node => el('li', {}, names.get(node.url) + ' · ' + (band(options.color, node)?.[0] ?? nodeEvidence(node).text)))),
+    el('h2', {}, layout.branches ? 'Folder containment' : 'Links within this view'),
     links.length ? el('ul', {}, links.map(edge => el('li', {},
-      names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))
+      layout.branches ? containment(edge, names) : names.get(edge.sourceUrl) + ' → ' + names.get(edge.targetUrl) + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))
       : el('p', {}, 'No links were recorded between these URLs.'));
   const html = `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>Site architecture</title>
@@ -455,4 +499,4 @@ export async function exportMap(options, format) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-export { architectureDepth, clamp, depthLabel, drawEdge, height, nodeEvidence, pathLabel, scoreNumber, width };
+export { architectureDepth, clamp, depthLabel, drawEdge, height, nodeEvidence, scoreNumber, width };

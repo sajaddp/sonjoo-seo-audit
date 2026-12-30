@@ -2,6 +2,17 @@ import { t } from './locale.js';
 import { api } from './core.js';
 
 const unknown = 'Unmeasured';
+export const depthMeasures = mode => ['Recorded crawl depth', 'Shortest observed link distance'].map((label, index) => ({
+  label,
+  order: [...Array.from({ length: 10 }, (_, n) => String(n)), '10+'],
+  read(row) {
+    const value = index ? row.linkDistance : Object.hasOwn(row, 'crawlDepth') ? row.crawlDepth : row.depth;
+    if (Number.isSafeInteger(value) && value >= 0) return { value, band: value >= 10 ? '10+' : String(value) };
+    const disconnected = index && mode === 'linked' && ['orphan-candidate', 'unreachable-linked'].includes(row.reachability);
+    return { band: disconnected ? 'No observed path' : unknown };
+  },
+}));
+
 function languages(tags, region = false, html = false) {
   if (!tags) return [unknown];
   if (!tags.length) return ['Absent'];
@@ -128,10 +139,13 @@ export function summarize(limits=[]) {
 
 // Retain at most one drill-down batch for a small inventory. Larger inventories
 // are rescanned in bounded chunks using exactly the filters of the summary.
-export async function distributionSummary(endpoint, selection, limits, signal, progress) {
+export function distributionSummary(endpoint, selection, limits, signal, progress) {
+  return scanSummary(endpoint, selection, summarize(limits), signal, progress);
+}
+
+export async function scanSummary(endpoint, selection, summary, signal, progress) {
   const params = new URLSearchParams(selection);
   params.set('limit', 200);
-  const summary = summarize(limits);
   const cache = [];
   let total;
   async function* scan(offset, localSignal) {

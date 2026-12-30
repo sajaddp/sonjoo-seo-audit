@@ -81,7 +81,7 @@ Use `view=social` to compare social tags for selected URLs. Optional `platform` 
 
 Use `?view=reach&ruleId=core-title-present` for the distinct source pages affected by a rule. The denominator (`coverage.measured`) includes pages with a measured pass, warning or failure in the selected inventory. The optional `reachGroup` filter (`all`, `indexable`, `non-indexable` or `unknown`) narrows the evidence and CSV without changing the denominator. Blocked or missing observations stay unknown. Site-wide targets and grouped fixes have a different scope. In the report, expand **Affected pages by indexability** to inspect a group or download its CSV.
 
-Set `view=anchors` for totals, `view=links` for occurrences or `view=findings` for exact page findings. Each response includes `columns`, `rows`, `total` and `coverage`. Use `limit` (1–100, default 25) and `offset` or `export=csv` for all matching rows. The link views accept `anchorSearch` (text or either URL), `quality` (`empty`, `generic`, `other`, `unassessed`) and `linkType` (`follow`, `nofollow`). For example, `?view=links&path=/shop/&quality=empty` lists empty anchors on matching source pages.
+Set `view=anchors` for totals, `view=links` for occurrences or `view=findings` for exact page findings. Each response includes `columns`, `rows`, `total` and `coverage`. Use `limit` (1–100, default 25) and `offset` or `export=csv` for all matching rows. The link views accept `anchorSearch` (text or either URL), `quality` (`empty`, `generic`, `other`, `unassessed`) and `linkType` (`follow`, `nofollow`). Use `linkScope` (`internal` or `external`) and `linkRegion` (`Header`, `Navigation`, `Main content`, `Footer`, `Other` or `Unknown`) to narrow the link evidence. For example, `?view=links&path=/shop/&quality=empty` lists empty anchors on matching source pages.
 
 Use `view=phrases` with `n=1` through `5` and `textSource=body`, `title`, `headings` or `anchors`. The default is two words from body text. Set `config.crawler.record_text` to true before crawling to save body, heading and JSON-LD samples. For [local embeddings](../../features/content-links-schema/#analyze-content-in-a-segment), use `view=semantic`, an optional selected `reference` URL and a cosine `threshold` between 0 and 1 (default 0.7). Both views support the inventory filters and `export=csv`.
 
@@ -102,6 +102,8 @@ Use `GET /api/audits/:id/compare?against=:baseline&view=findings` with optional 
 Use `GET /api/audits/:id/crawl?against=:baseline&view=content` for [matched content](../../features/history-scheduling/#compare-content-by-url). It respects the same inventory filters and URL mapping as the crawl comparison. Set `contentSort` to `url`, `gain`, `loss` or `text` and optionally set `contentFilter` to `gained`, `lost`, `unmeasured` (word counts), `text`, `incomplete` (body text), `schema` or `unverified` (JSON-LD). Both comparison views return `total` and up to 25 `rows`. Use `offset` to page.
 
 ## Explore site architecture
+
+Add `overview=1` to include up to 40 ordered clusters covering the entire filtered selection. Use `cluster=0` through `cluster=39` with the same filters to page through one cluster. A null section combines the remaining paths. Cluster totals stay fixed while `matches` counts the selected cluster.
 
 Use `GET /api/audits/:id/crawl?view=architecture` for a saved crawl or `GET /api/runs/:runId/crawl?view=architecture` for a retained one. The response provides scope and coverage, structural counts, folder and depth groups, and a bounded set of URL nodes and recorded directed edges.
 

@@ -24,7 +24,94 @@ pub(crate) enum Section {
     CoverageTable,
     OutcomesChart,
     OutcomesTable,
+    HttpChart,
+    HttpTable,
+    IndexabilityChart,
+    IndexabilityTable,
+    IncomingChart,
+    IncomingTable,
+    ReferrersChart,
+    ReferrersTable,
 }
+
+const PAGE_SECTIONS: [(Section, Section, &str); 4] = [
+    (Section::HttpChart, Section::HttpTable, "HTTP status class"),
+    (
+        Section::IndexabilityChart,
+        Section::IndexabilityTable,
+        "Indexability",
+    ),
+    (
+        Section::IncomingChart,
+        Section::IncomingTable,
+        "Followed incoming occurrences",
+    ),
+    (
+        Section::ReferrersChart,
+        Section::ReferrersTable,
+        "Distinct referring pages · all link types",
+    ),
+];
+
+#[derive(Default)]
+struct PageCounts {
+    population: u64,
+    selected: u64,
+    filtered: bool,
+    http: [u64; 6],
+    index: [u64; 10],
+    incoming: [u64; 7],
+    referrers: [u64; 7],
+}
+
+impl PageCounts {
+    fn record(&mut self, row: &Value) {
+        use crate::explorer::{recorded_status, status_class};
+        self.selected += 1;
+        let class = status_class(recorded_status(&row["status"]));
+        self.http[HTTP.iter().position(|&name| name == class).unwrap_or(5)] += 1;
+        self.index[INDEX
+            .iter()
+            .position(|&(key, _)| row["indexability"] == key)
+            .unwrap_or(9)] += 1;
+        let band = |count: Option<u64>| -> usize {
+            match count {
+                Some(0) => 0,
+                Some(1..=4) => 1,
+                Some(5..=9) => 2,
+                Some(10..=24) => 3,
+                Some(25..=99) => 4,
+                Some(_) => 5,
+                None => 6,
+            }
+        };
+        let count = |key: &str| {
+            row[key]
+                .as_f64()
+                .filter(|n| n.fract() == 0. && *n >= 0.)
+                .map(|n| n as u64)
+        };
+        let followed = count("followedOccurrences");
+        self.incoming[band(followed)] += 1;
+        let referring = count("inlinkCount").filter(|n| *n > 0 || followed.is_some());
+        self.referrers[band(referring)] += 1;
+    }
+}
+
+const HTTP: [&str; 6] = ["1xx", "2xx", "3xx", "4xx", "5xx", "No page crawl status"];
+const INDEX: [(&str, &str); 10] = [
+    ("indexable", "Indexable"),
+    ("noindex", "Noindex"),
+    ("robots-blocked", "Blocked by robots.txt"),
+    ("canonical-elsewhere", "Canonical elsewhere"),
+    ("redirect", "Redirect"),
+    ("redirect-loop", "Redirect loop"),
+    ("http-status", "HTTP status"),
+    ("non-html", "Non-HTML or empty"),
+    ("not-fetched", "Not fetched"),
+    ("unknown", "Unmeasured"),
+];
+const INCOMING: [&str; 7] = ["0", "1–4", "5–9", "10–24", "25–99", "100+", "Unmeasured"];
 
 #[derive(Default)]
 pub(crate) struct Branding {
@@ -34,6 +121,7 @@ pub(crate) struct Branding {
     logo: Option<String>,
     white_label: bool,
     sections: Option<Vec<Section>>,
+    pages: Option<PageCounts>,
 }
 
 impl Branding {
@@ -85,6 +173,38 @@ impl Branding {
             self.narrative = Some(super::Redactions::default().text(&text));
         }
         Ok(self)
+    }
+
+    pub(crate) fn needs_pages(&self) -> bool {
+        self.sections.as_ref().is_some_and(|sections| {
+            PAGE_SECTIONS
+                .iter()
+                .any(|(chart, table, _)| sections.contains(chart) || sections.contains(table))
+        })
+    }
+
+    pub(crate) fn collect_pages(
+        &mut self,
+        source: &crate::explorer::Source<'_>,
+        selection: &crate::explorer::InventoryQuery<'_>,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
+        let mut pages = PageCounts {
+            filtered: selection.has_filters(),
+            ..Default::default()
+        };
+        source.visit("rows", |row| {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                bail!("Export cancelled");
+            }
+            pages.population += 1;
+            if selection.matches(row) {
+                pages.record(row);
+            }
+            Ok(())
+        })?;
+        self.pages = Some(pages);
+        Ok(())
     }
 
     fn includes(&self, section: Section) -> bool {
@@ -491,6 +611,7 @@ fn distribution(
     values: &[(&str, Option<u64>)],
     chart: bool,
     table: bool,
+    pages: Option<&PageCounts>,
 ) -> Result<()> {
     if !chart && !table {
         return Ok(());
@@ -503,10 +624,30 @@ fn distribution(
             "<p>No recorded counts for this distribution.</p></section>"
         )?);
     }
-    write!(
-        out,
-        "<p>Full audit · {total} recorded results. Missing counts are excluded.</p>"
-    )?;
+    if let Some(pages) = pages {
+        let scope = if pages.filtered {
+            "Filtered Pages"
+        } else {
+            "Full inventory"
+        };
+        if matches!(values, [("Unmeasured" | "No page crawl status", _)]) {
+            return Ok(write!(
+                out,
+                "<p>{scope} · {total} of {} URLs. No measurements were recorded for this metric in the selection.</p></section>",
+                pages.population
+            )?);
+        }
+        write!(
+            out,
+            "<p>{scope} · {total} of {} URLs. Shares include URLs with missing evidence.</p>",
+            pages.population
+        )?;
+    } else {
+        write!(
+            out,
+            "<p>Full audit · {total} recorded results. Missing counts are excluded.</p>"
+        )?;
+    }
     if chart {
         for (label, value) in values {
             let width = 100.0 * value.unwrap_or_default() as f64 / total as f64;
@@ -628,6 +769,7 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
             &counts,
             sections.contains(&Section::CoverageChart),
             sections.contains(&Section::CoverageTable),
+            None,
         )?;
         let categories = array(metadata, "categoryResults");
         let outcomes = [
@@ -657,7 +799,41 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
             &outcomes,
             sections.contains(&Section::OutcomesChart),
             sections.contains(&Section::OutcomesTable),
+            None,
         )?;
+        for (i, (chart, table, title)) in PAGE_SECTIONS.into_iter().enumerate() {
+            let (chart, table) = (sections.contains(&chart), sections.contains(&table));
+            if !chart && !table {
+                continue;
+            }
+            let Some(pages) = &branding.pages else {
+                write!(
+                    out,
+                    "<h2>{title}</h2><p>No page inventory was recorded for this audit.</p>"
+                )?;
+                continue;
+            };
+            if pages.selected == 0 {
+                write!(
+                    out,
+                    "<h2>{title}</h2><p>No inventory URLs match this selection.</p>"
+                )?;
+                continue;
+            }
+            let (labels, counts): (&[&str], &[u64]) = match i {
+                0 => (&HTTP, &pages.http),
+                1 => (&INDEX.map(|(_, label)| label), &pages.index),
+                2 => (&INCOMING, &pages.incoming),
+                _ => (&INCOMING, &pages.referrers),
+            };
+            let rows: Vec<_> = labels
+                .iter()
+                .zip(counts)
+                .filter(|(_, count)| **count != 0)
+                .map(|(&label, &count)| (label, Some(count)))
+                .collect();
+            distribution(out, title, &rows, chart, table, Some(pages))?;
+        }
     }
     if branding.includes(Section::Findings) {
         write!(out, "<section><h2>Prioritized findings</h2>")?;
@@ -1042,6 +1218,72 @@ mod tests {
         let mut html = Vec::new();
         write_document(report, branding, &mut html).unwrap();
         String::from_utf8(html).unwrap()
+    }
+
+    #[test]
+    fn page_distributions_keep_missing_evidence_in_the_filtered_denominator() -> Result<()> {
+        let inventory = serde_json::json!({"rows":[
+            {"url":"https://example.test/selected/a","status":200,"indexability":"indexable","followedOccurrences":5.0,"inlinkCount":1.0},
+            {"url":"https://example.test/selected/b","status":0,"inlinkCount":0},
+            {"url":"https://example.test/private","status":404,"indexability":"http-status","followedOccurrences":0}
+        ]});
+        let mut branding = Branding::default().customize(
+            true,
+            Some(vec![
+                Section::HttpChart,
+                Section::IndexabilityTable,
+                Section::IncomingTable,
+                Section::IncomingChart,
+                Section::ReferrersTable,
+            ]),
+        )?;
+        let mut out = Vec::new();
+        write_report(&mut out, &serde_json::json!({}), &branding)?;
+        assert!(String::from_utf8(out)?.contains("No page inventory was recorded"));
+        let query =
+            crate::explorer::InventoryQuery::parse(|key| (key == "path").then_some("/selected/"))?;
+        branding.collect_pages(
+            &crate::explorer::Source::borrowed(&inventory).unwrap(),
+            &query,
+            &AtomicBool::new(false),
+        )?;
+        let mut out = Vec::new();
+        write_report(&mut out, &serde_json::json!({}), &branding)?;
+        let report = String::from_utf8(out)?;
+        assert_eq!(report.matches("Filtered Pages · 2 of 3 URLs").count(), 4);
+        for expected in [
+            "2xx · 1",
+            "No page crawl status · 1",
+            "<td>Indexable</td><td>1</td><td>50.0%",
+            "5–9 · 1",
+            "<td>5–9</td><td>1",
+            "<td>1–4</td><td>1",
+            "<td>Unmeasured</td><td>1",
+        ] {
+            assert!(report.contains(expected), "{expected}");
+        }
+        for hidden in [
+            "4xx",
+            "<td>2xx</td>",
+            "Indexable · 1",
+            "/selected/",
+            "Prioritized findings",
+        ] {
+            assert!(!report.contains(hidden), "{hidden}");
+        }
+        let missing =
+            crate::explorer::InventoryQuery::parse(|key| (key == "path").then_some("/selected/b"))?;
+        branding.collect_pages(
+            &crate::explorer::Source::borrowed(&inventory).unwrap(),
+            &missing,
+            &AtomicBool::new(false),
+        )?;
+        let mut out = Vec::new();
+        write_report(&mut out, &serde_json::json!({}), &branding)?;
+        let report = String::from_utf8(out)?;
+        assert_eq!(report.matches("No measurements were recorded").count(), 4);
+        assert!(!report.contains("width:100.00%"));
+        Ok(())
     }
 
     #[test]

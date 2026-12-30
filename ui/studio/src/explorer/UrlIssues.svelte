@@ -40,7 +40,7 @@
           <h4>{name}</h4>
           <span class="pill {advisory ? '' : failed ? 'danger' : 'warning'}">{t(advisory ? 'Advisory' : failed ? 'Failed' : issue.status === 'warn' ? 'Warning' : 'Finding')}</span>
         </div>
-        {#if issue.message}<p dir="auto">{issue.message}</p>{/if}
+        {#if issue.message}<p dir="auto">{t(issue.message)}</p>{/if}
         {#if advice}<p class="url-detail-recommendation"><strong>{t('Suggested fix')}</strong> <bdi>{advice}</bdi></p>{/if}
         {#if resources.length}
           <div class="url-detail-issue-resources">
