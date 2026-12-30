@@ -388,7 +388,7 @@ try {
   await enabled.uncheck();
   await review.locator('summary').first().click();
   await page.unroute('**/api/measurements');
-  await main.getByText('Performance, Google data and local files', { exact: true }).click();
+  await main.getByText('Google data and local files', { exact: true }).click();
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
   await analytics.click();
   const ga = analytics.locator('..').locator('form');
@@ -557,7 +557,7 @@ try {
   await page.unroute('**/api/search-console');
   await inspections.locator('summary').click();
   const lab = main.locator('details').filter({ has: page.locator('summary').filter({hasText:'Performance lab and field data'}) }).last();
-  await lab.locator('summary').first().click();
+  assert.equal(await lab.evaluate(node => node.open), false);
   const overviewButton = lab.getByRole('button', { name: 'Performance overview' });
   const panels = lab.locator('.band-charts section');
   assert(await lab.locator('.measurement-urls').isHidden());
@@ -574,7 +574,10 @@ try {
     }));
     return route.fulfill({ json: { total: 225, rows } });
   });
-  await overviewButton.click();
+  const shortcuts = main.getByRole('group', {name:'Page tools', exact:true});
+  await shortcuts.getByRole('button', {name:'Performance', exact:true}).click();
+  await lab.locator('summary:focus').waitFor();
+  assert.equal(await overviewButton.getAttribute('aria-expanded'), 'true');
   await panels.first().getByText('225 of 225 measured').waitFor();
   await panels.first().getByRole('button', { name: 'Good · LCP · ms', exact: true }).waitFor();
   await panels.last().getByRole('button', { name: 'Synthetic interaction' }).click();
@@ -722,7 +725,8 @@ try {
   const evidence = main.locator('#selection-evidence');
   await evidence.locator(':scope > summary').click();
   await evidence.getByRole('region', { name: 'Anchor totals' }).waitFor();
-  await evidence.locator('#selection-view').selectOption('links');
+  await evidence.locator(':scope > summary').click();
+  await shortcuts.getByRole('button', { name: 'Links', exact: true }).click();
   await evidence.getByRole('region', { name: 'Link occurrences' }).waitFor();
   const exportUrl = await evidence.getByRole('link', { name: 'Download evidence CSV' }).getAttribute('href');
   const links = await page.request.get(new URL(exportUrl, base).href);
@@ -965,9 +969,15 @@ try {
   await pageSize.selectOption('50');
   await matchResult('Showing 1–50 of 68 URLs');
   assert.equal(await table.locator('tbody tr').count(), 50);
+  await shortcuts.getByRole('button', { name: 'Page distributions' }).press('Enter');
+  const chartSummary = main.locator('details[open] > summary:focus').filter({ hasText: 'Page distributions' });
+  await chartSummary.waitFor();
+  await chartSummary.press('Enter');
+  await main.getByRole('button', {name:'Back to URL list'}).click();
+  assert(await search.evaluate(node => node === document.activeElement));
   const depthToggle = main.locator('summary').filter({ hasText: 'URL distribution by depth' });
   const histogram = depthToggle.locator('..');
-  await depthToggle.click();
+  await shortcuts.getByRole('button', { name: 'Depth', exact: true }).click();
   const depthTotal = async expected => {
     await histogram.getByText('Shares use all ' + expected + ' filtered URLs.', { exact: false }).waitFor();
     assert.equal(await histogram.locator('.band-charts td:nth-child(2)').evaluateAll(cells =>

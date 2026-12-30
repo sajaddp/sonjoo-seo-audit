@@ -14,7 +14,12 @@
   gap: 5px 16px;
 }
 #crawl-list-view .investigation-heading { justify-content: space-between; }
-.inventory-links button.inventory-tools-jump:not(.icon-button) { padding: 4px; background: transparent; border: 0; font-size: .84rem; }
+.inventory-shortcuts { gap: 4px 8px; }
+.inventory-shortcuts button:not(.icon-button) { font-size: .84rem; min-height: 32px; }
+#crawl-list-view :is(summary, h3) { scroll-margin-block-start: 72px; }
+@media (pointer: coarse) {
+  .inventory-shortcuts button:not(.icon-button) { min-height: 44px; }
+}
 .inventory-links a { gap: 6px; min-height: 28px; font-size: .84rem; text-decoration: none; font-weight: 650; }
 .inventory-links a:hover { text-decoration: underline; }
 .inventory-range { gap: 3px 12px; }
@@ -456,7 +461,7 @@ button.investigation-filter-tag:not(.icon-button) {
     height: 9px;
   }
   .inventory-table .pill { padding-inline: 4px; font-size: .75rem; }
-  .inventory-links a, .inventory-links button.inventory-tools-jump:not(.icon-button) { min-height: 44px; }
+  .inventory-links a, .inventory-shortcuts button:not(.icon-button) { min-height: 44px; }
   .inventory-table .investigation-url-link { min-height: 44px; font-size: .8125rem; }
   .inventory-column-choice { min-height: 38px; }
   .investigation-indexability { overflow-wrap: anywhere; }

@@ -26,6 +26,8 @@
   const endpoint = untrack(() => context.base + '/crawl');
   const address = untrack(() => context.result.url ?? context.audit?.startUrl);
   const site = safeAddress(address);
+  let depthPanel;
+  let loading = $state(true);
   let depthOpen = $state(false);
   let grid = $state(), inspector, prompts, charts, performance = $state(), social;
   const narrow = new MediaQuery('(max-width: 760px)');
@@ -93,6 +95,7 @@
   }
 
   function onloadstart(filtersChanged) {
+    loading = true;
     charts.close();
     performance?.close();
     share = false;
@@ -129,6 +132,12 @@
     if (!item?.isConnected || item.closest('[hidden]')) return;
     item.focus({ preventScroll: true });
     item.scrollIntoView({ block, inline: 'nearest' });
+  }
+
+  async function showPanel(panel) {
+    panel.open = true;
+    await tick();
+    focusItem(panel.querySelector('summary'), 'start');
   }
 
   function focusDetail() {
@@ -255,12 +264,21 @@
     <header class="report-section-heading investigation-heading">
       <h2 tabindex="-1">{t('Crawl Explorer')}</h2>
       <div class="inventory-links">
-        <button type="button" class="inventory-tools-jump" onclick={() => focusItem(toolsTitle, 'start')}><Icon name="settings" size={16}/> {t('Page tools')}</button>
         {#if !narrow.current}{@render relatedViews()}{/if}
       </div>
     </header>
-    <Inventory bind:this={grid} {endpoint} pdfAvailable={context.pdfAvailable} {onloaded} {onloadstart} {onlayout} onsettled={() => prompts.setBlocked(false)}/>
-    <h3 tabindex="-1" bind:this={toolsTitle}>{t('Page tools')}</h3>
+    <div class="inventory-links inventory-shortcuts" role="group" aria-label={t('Page tools')}>
+      {#if !context.retained}<button type="button" disabled={loading || !scope} onclick={() => showPanel(performance.showOverview())}>{t('Performance')}</button>{/if}
+      <button type="button" disabled={loading || !scope} onclick={() => showPanel(insights.showLinks())}>{t('Links')}</button>
+      <button type="button" disabled={loading || !scope} onclick={() => showPanel(depthPanel)}>{t('Depth')}</button>
+      <button type="button" disabled={loading || !scope} onclick={() => showPanel(charts.disclosure())}>{t('Page distributions')}</button>
+      <button type="button" onclick={() => focusItem(toolsTitle, 'start')}>{t('More tools')}</button>
+    </div>
+    <Inventory bind:this={grid} {endpoint} pdfAvailable={context.pdfAvailable} {onloaded} {onloadstart} {onlayout} onsettled={() => { loading = false; prompts.setBlocked(false); }}/>
+    <div class="row justify-between">
+      <h3 tabindex="-1" bind:this={toolsTitle}>{t('Page tools')}</h3>
+      <button type="button" class="inline-action" onclick={() => grid.focusSearch()}>{t('Back to URL list')}</button>
+    </div>
     {#if narrow.current}<div class="inventory-links">{@render relatedViews()}</div>{/if}
     <div class="inventory-tools">
       {#if site}<Segments {grid} {site} profile={context.result.run?.siteProfile}/>{/if}
@@ -272,10 +290,10 @@
       <SocialMetadata bind:this={social} {context} {endpoint} {selection} remember={rememberList}/>
       <Redirects bind:this={redirects} {endpoint} {selection} {address}/>
       {#if !context.retained}
+        <Performance bind:this={performance} {context} {selection}/>
         <details class="investigation-disclosure">
-          <summary><span>{t('Performance, Google data and local files')}</span><Icon name="chevronDown" size={15}/></summary>
+          <summary><span>{t('Google data and local files')}</span><Icon name="chevronDown" size={15}/></summary>
           <div class="investigation-disclosure-body">
-            <Performance bind:this={performance} {context} {selection}/>
             <details class="investigation-disclosure"><Analytics {endpoint} {selection}/></details>
             <details class="investigation-disclosure" id="inspection-batch">
               <summary><span>{t('URL inspection')}</span><Icon name="chevronDown" size={15}/></summary>
@@ -311,7 +329,7 @@
         </details>
       {/if}
     </div>
-    <details class="investigation-disclosure" bind:open={depthOpen}>
+    <details class="investigation-disclosure" bind:this={depthPanel} bind:open={depthOpen}>
       <summary>{t('URL distribution by depth')}</summary>
       {#if depthOpen}
         <div class="stack investigation-disclosure-body">

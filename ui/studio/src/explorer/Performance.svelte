@@ -4,6 +4,7 @@
   import { counted } from '../../../workbench/core.js';
   import { post, selectionRows } from '../../../workbench/enrichment.js';
   import { clearFieldCache, download, fieldAddress, fieldObservation } from '../../../workbench/tools.js';
+  import Icon from '../Icon.svelte';
   import Bands from './Bands.svelte';
   import { performanceMeasures, metrics, performanceBand } from '../../../workbench/performance.js';
   import DataTable from '../start/DataTable.svelte';
@@ -218,6 +219,11 @@
     persist();
   }
 
+  export function showOverview() {
+    if (!running) overview = true;
+    return root;
+  }
+
   export function close() {
     controller?.abort();
     controller = null;
@@ -230,7 +236,7 @@
 </script>
 
 <details class="investigation-disclosure" bind:this={root} ontoggle={event => { if (!event.currentTarget.open) close(); }}>
-  <summary>{t('Performance lab and field data')}</summary>
+  <summary><span>{t('Performance lab and field data')}</span><Icon name="chevronDown" size={15}/></summary>
   <div class="stack investigation-disclosure-body">
     <div class="row">
       <label class="field">{t('Source')}

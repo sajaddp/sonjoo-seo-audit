@@ -63,6 +63,16 @@
     status = t('Select Review selection to apply these changes.');
   }
 
+  export function showLinks() {
+    if (active && (semantic || ideas || editorial)) return panel;
+    if (view !== 'links') {
+      view = 'links';
+      placement = null;
+      if (panel.open) refresh();
+    }
+    return panel;
+  }
+
   export function refresh() {
     ignored.clear();
     space = topic = undefined;
@@ -276,7 +286,10 @@
         {/if}
         {#if view === 'links' && result?.coverage.regions?.length}
           <h4>{t('Links by page region')}</h4>
-          <p class="muted">{t('Each destination counts once per region. Rendered additions exclude matching HTML links. Unknown means placement was not recorded.')}</p>
+          <details>
+            <summary>{t('How links are counted')}</summary>
+            <p class="muted">{t('Each destination counts once per region. Rendered additions exclude matching HTML links. Unknown means placement was not recorded.')}</p>
+          </details>
           <div class="content-evidence">
           <DataTable label={t('Links by page region')} headers={regionHeaders}>
             {#each result.coverage.regions as row}

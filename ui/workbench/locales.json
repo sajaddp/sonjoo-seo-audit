@@ -9,6 +9,9 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "How links are counted": {"fa": "روش شمارش پیوندها", "ar": "كيفية احتساب الروابط", "zh-CN": "链接计数方式", "ru": "Как считаются ссылки", "tr": "Bağlantılar nasıl sayılır?"},
+    "Link type": {"fa": "نوع پیوند", "ar": "نوع الرابط", "zh-CN": "链接类型", "ru": "Тип ссылки", "tr": "Bağlantı türü"},
+    "More tools": {"fa": "ابزارهای بیشتر", "ar": "المزيد من الأدوات", "zh-CN": "更多工具", "ru": "Другие инструменты", "tr": "Diğer araçlar"},
     "First 7 groups and deepest level": {"fa": "۷ گروه اول و بیشترین عمق", "ar": "أول ٧ مجموعات وأعمق مستوى", "zh-CN": "前七组和最深层级", "ru": "Первые 7 групп и максимальная глубина", "tr": "İlk 7 grup ve en derin seviye"},
     "Crawl structure": {"fa": "ساختار خزش", "ar": "بنية الزحف", "zh-CN": "抓取结构", "ru": "Структура обхода", "tr": "Tarama yapısı"},
     "Directories": {"fa": "پوشه‌ها", "ar": "المجلدات", "zh-CN": "目录", "ru": "Каталоги", "tr": "Dizinler"},
@@ -567,7 +570,7 @@
     "Selected pages: {count}": {"fa": "صفحات انتخاب‌شده: {count}", "ar": "الصفحات المحددة: {count}", "zh-CN": "已选页面：{count}", "ru": "Выбрано страниц: {count}", "tr": "Seçili sayfa sayısı: {count}"},
     "Clear selection": {"fa": "پاک کردن انتخاب‌ها", "ar": "إلغاء تحديد الكل", "zh-CN": "清除选择", "ru": "Снять выделение", "tr": "Seçimi temizle"},
     "Maximum 10 pages per review.": {"fa": "در هر بررسی حداکثر ۱۰ صفحه انتخاب کنید.", "ar": "يمكن مراجعة ١٠ صفحات كحد أقصى في المرة الواحدة.", "zh-CN": "每次最多审核 10 个页面。", "ru": "За раз можно проверить до 10 страниц.", "tr": "Her incelemede en fazla 10 sayfa seçilebilir."},
-    "Performance, Google data and local files": {"fa": "عملکرد، داده‌های گوگل و فایل‌های محلی", "ar": "الأداء وبيانات Google والملفات المحلية", "zh-CN": "性能、Google 数据和本地文件", "ru": "Производительность, данные Google и локальные файлы", "tr": "Performans, Google verileri ve yerel dosyalar"},
+    "Google data and local files": {"fa": "داده‌های گوگل و فایل‌های محلی", "ar": "بيانات Google والملفات المحلية", "zh-CN": "Google 数据和本地文件", "ru": "Данные Google и локальные файлы", "tr": "Google verileri ve yerel dosyalar"},
     "Search Console match": {"fa": "تطبیق سرچ کنسول", "ar": "مطابقة Search Console", "zh-CN": "Search Console 匹配", "ru": "Совпадение Search Console", "tr": "Search Console eşleşmesi"},
     "Matched": {"fa": "مطابق", "ar": "مطابق", "zh-CN": "已匹配", "ru": "Совпадение", "tr": "Eşleşti"},
     "Unmatched": {"fa": "بدون تطبیق", "ar": "بلا تطابق", "zh-CN": "未匹配", "ru": "Нет совпадения", "tr": "Eşleşmedi"},

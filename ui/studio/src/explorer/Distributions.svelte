@@ -10,7 +10,9 @@
   import InventoryLink from './InventoryLink.svelte';
 
   let { endpoint, selection } = $props();
-  let panel, controller, loading, title = $state();
+  let panel;
+  export function disclosure() { return panel; }
+  let controller, loading, title = $state();
   let inputs = $state(budgetNames.map(() => undefined));
   let limits = [];
   let summary = $state.raw(null);

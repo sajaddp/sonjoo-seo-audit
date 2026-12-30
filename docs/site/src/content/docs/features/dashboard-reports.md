@@ -184,7 +184,7 @@ Segments may overlap. The same URL can count in several segments, so their total
 
 - In **Page distributions**, compare recorded HTML and rendered robots tags, canonical links, titles, descriptions, internal links and external links. Missing, failed and incomplete captures are outside the comparable count. A change to links can include additions and removals together. Select a band to review examples or export the selection.
 - Open **Page budgets · bytes** to set optional limits on decoded response bodies. The total includes the final document, captured frame documents and observed subresource responses, including repeats and redirect bodies. It excludes headers and cache hits with no request. A partial sum can prove an overrun but cannot establish a pass.
-- **Performance, Google data and local files → Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, choose the source and select up to five URLs or 50 for PageSpeed. Confirm the device and request estimate before sending to Google. Retry after a quota pause with refresh off to reuse cached results. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
+- **Performance** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, choose the source and select up to five URLs or 50 for PageSpeed. Confirm the device and request estimate before sending to Google. Retry after a quota pause with refresh off to reuse cached results. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
 - **Redirecting links and rules** shows observed source and destination pairs. Update links at the source where possible. Review mappings, choose a server and status and preview rules before download. Test in staging. Sonjoo never changes the server.
 - Open a URL and choose **Keyphrases** for English or Persian text recorded during the crawl. Suggestions use up to 16 KiB and 2,048 words. Repeated two- and three-word phrases rank by frequency and length. **JSON-LD editor** prepares an editable draft from available evidence. Verify facts before publishing. Validation cannot guarantee a rich result.
 
@@ -194,13 +194,13 @@ Open **Score and coverage history** in a saved summary or **Affected page histor
 
 For a keyword check, open **Summary → Google rank history**. Enter the keyword, location and device. Each lookup uses SerpApi quota and checks the first organic results page for the site's host. If the host is absent, its position is unknown. This browser retains the latest 200 observations per site. Use **Clear site history** to remove them.
 
-In **Performance, Google data and local files → URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
+In **Google data and local files → URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
 
 Review [Google access by feature](../../api/evidence-and-exports/#google-access) and [optional measurement setup](../../api/evidence-and-exports/#optional-measurements) for provider credentials, quotas and local Lighthouse installation.
 
 ### Google Analytics 4
 
-Use **Pages → Performance, Google data and local files → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
+Use **Pages → Google data and local files → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
 
 1. Enable **Google Analytics Data API** in the project that owns your Desktop OAuth client. You can reuse the [Search Console client JSON](#connect-to-google-search-console). Choose the file under **Desktop OAuth client**, select **Authorize Google Analytics**, grant read-only access and return to **Check access**.
 2. In Google Analytics, select the property and open **Admin → Property settings → Property details**. Copy the numeric **Property ID**. A stream ID can also be numeric. Use the ID from Property details, never a stream ID, measurement ID (`G-…`) or Tag Manager container ID (`GTM-…`).
@@ -212,11 +212,13 @@ Sonjoo compares up to 20,000 landing rows ordered by sessions with up to 20,000 
 
 ### Find orphan pages
 
-Open **Pages → Performance, Google data and local files → Find orphan pages**. Preview the saved Search Console results and GA4 snapshot, select same-origin URLs and set a page budget. Unmatched Search Console URLs appear first. A missing match alone does not establish that a page is an orphan. Preview does not contact Google. **Start linked crawl** starts a new saved audit and applies robots rules and crawl exclusions.
+Open **Pages → Google data and local files → Find orphan pages**. Preview the saved Search Console results and GA4 snapshot, select same-origin URLs and set a page budget. Unmatched Search Console URLs appear first. A missing match alone does not establish that a page is an orphan. Preview does not contact Google. **Start linked crawl** starts a new saved audit and applies robots rules and crawl exclusions.
 
 Filter the new inventory by discovery source. A landing URL can have both sources. Neither source counts as an incoming link. Check fetch status and inlinks in the inventory or export. An indexable landing page with no observed links is only an orphan candidate when link coverage is complete.
 
 ### Review content and links
+
+The shortcuts above the URL list open **Performance**, **Links** (link occurrences by page region), **Depth** and **Page distributions** for the current filters. Use **More tools** for other analyses and **Back to URL list** to return to search.
 
 From **Pages**, [compare social meta tags](../content-links-schema/#compare-social-meta-tags) or expand **Content, links and segment findings**. Use the filtered pages to [review anchors](../content-links-schema/#review-anchor-text-and-findings), [find internal link suggestions](../content-links-schema/#find-internal-link-suggestions) or [analyze phrases, spelling and semantic similarity](../content-links-schema/#analyze-content-in-a-segment).
 
@@ -228,7 +230,7 @@ In **Pages → AI content review**, compare how selected pages answer a visitor�
 
 ### Import local URL evidence
 
-In a saved crawl report, open **Pages → Performance, Google data and local files → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved crawl report, open **Pages → Google data and local files → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders
@@ -284,7 +286,7 @@ Select Compare with an earlier period before the audit to enable Query changes. 
 
 For **URL Inspection**, open **Settings → Google Search Console**. If needed, select **Refresh properties**. Open **Inspect a URL from a saved crawl**, choose a property and a saved crawl, then paste an exact URL from its inventory. Check for private query parameters before you select **Inspect URL**. That action sends the selected property and full URL to Google. It costs one [URL Inspection request](https://developers.google.com/webmaster-tools/limits). Sonjoo does not retry automatically.
 
-For a batch, filter **Pages** in a saved audit, then open **Performance, Google data and local files → URL inspection**. Load your verified properties and select **Preview inspections**. Preview checks the first 100 filtered rows locally, removes duplicates and excludes URLs outside the property. Check the property and full URLs, including query parameters, before sending. Adjust **Request limit per run** and choose **Send to Google**.
+For a batch, filter **Pages** in a saved audit, then open **Google data and local files → URL inspection**. Load your verified properties and select **Preview inspections**. Preview checks the first 100 filtered rows locally, removes duplicates and excludes URLs outside the property. Check the property and full URLs, including query parameters, before sending. Adjust **Request limit per run** and choose **Send to Google**.
 
 Requests run one at a time. Cancel stops after the current request. **Resume inspections** continues pending URLs with a new request budget. If Google reports a quota limit, wait for the quota to reset before resuming. After reopening the report, preview again to reuse successful lookups from the same audit and property. **Download results** saves JSON with one row per URL. Retained snapshots show their original lookup time. Pending, excluded, denied, unavailable and failed lookups do not establish indexing status.
 

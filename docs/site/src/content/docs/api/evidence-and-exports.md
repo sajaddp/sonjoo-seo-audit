@@ -154,7 +154,7 @@ Use authenticated `POST /api/measurements` with a JSON body. Run one action per 
 
 | Action | Setup and scope |
 | --- | --- |
-| `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Performance, Google data and local files → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. Use `offset` in steps of 1,000 from 0 to 19,000. The session is separate from Search Console. |
+| `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Google data and local files → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. Use `offset` in steps of 1,000 from 0 to 19,000. The session is separate from Search Console. |
 | `prompt-connect` | Supply `provider` (`ollama`, `lmstudio`, `openai`, `gemini` or `anthropic`) and an optional `apiKey` in the request body. Retrieves model names without submitting samples. External providers use a server key if the field is blank. Returns a `connectionId` and `models`. |
 | `prompt-accounts`, `prompt-connect` with `provider: "chatgpt"` | The first action returns the number of registered ChatGPT accounts. To connect, pass a zero-based `account` or `null` for a new registration. Open the returned `authorizationUrl` in the browser. After loopback sign-in, read `prompt-status` for the connection and model list. No API key is used. |
 | `prompt-connect` with `provider: "chatgpt"` and `accessToken` | Send a short-lived OAuth access token in the request body instead of `account`. Sonjoo verifies the OpenAI signature, issuer, audience, expiry and plan scopes before listing models. No refresh token is accepted. Use `provider: "openai"` with `apiKey` for separate API billing. |
@@ -178,7 +178,7 @@ export SONJOO_LIGHTHOUSE_ROOT="$HOME/.sonjoo-lighthouse"
 npm install --prefix "$SONJOO_LIGHTHOUSE_ROOT" --ignore-scripts lighthouse@13 puppeteer-core@26
 ```
 
-Open **Pages → Performance, Google data and local files → Performance lab and field data**, choose **Local Lighthouse** and click **Check local runner**. Choose measured public pages on the audit origin. Document navigation is limited to the selected URL and its recorded, unredacted redirect hops. Only same-origin GET requests are served through Sonjoo's restricted fetcher. A run allows up to 200 requests and 90 seconds per URL. Blocked requests, including third-party assets, can change timings and scores. Inspect the evidence before comparing with remote results.
+Open **Pages → Performance**, choose **Local Lighthouse** and click **Check local runner**. Choose measured public pages on the audit origin. Document navigation is limited to the selected URL and its recorded, unredacted redirect hops. Only same-origin GET requests are served through Sonjoo's restricted fetcher. A run allows up to 200 requests and 90 seconds per URL. Blocked requests, including third-party assets, can change timings and scores. Inspect the evidence before comparing with remote results.
 
 ### Scheduled Looker Studio delivery
 
