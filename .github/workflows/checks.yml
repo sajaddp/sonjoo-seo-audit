@@ -50,8 +50,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Tagged runs test the same bundle inputs during package assembly.
+      - if: github.ref_type != 'tag'
+        run: python3 -B scripts/test_package_mcpb.py
       - run: |
-          python3 -B scripts/test_package_mcpb.py
           python3 -B scripts/test_retry_runner.py
           python3 -B scripts/test_ci_changes.py
           python3 -B scripts/test_ci_workflow_selection.py
@@ -180,7 +182,9 @@ jobs:
           node-version: 24
           cache: npm
           package-manager-cache: false
-          cache-dependency-path: tests/browser/package-lock.json
+          cache-dependency-path: |
+            tests/browser/package-lock.json
+            ${{ matrix.group == 'dashboard' && 'ui/studio/package-lock.json' || '' }}
       - name: Install Playwright and Chromium
         working-directory: tests/browser
         run: |
@@ -196,12 +200,17 @@ jobs:
           npm run build
           git diff --exit-code -- dist
           test -z "$(git ls-files --others --exclude-standard dist)"
-      - name: Exercise browser transport and log integrations
+      - name: Run browser transport tests and build the CLI
+        if: matrix.group == 'reports'
+        env:
+          SONJOO_CHROMIUM_NO_SANDBOX: '1'
+        run: SONJOO_CHROMIUM="$CHROMIUM_PATH" cargo test --locked --test browser_live -- --ignored --test-threads=1
+      - name: Build the CLI and check entry responses and log integrations
         if: matrix.group == 'dashboard'
         env:
           SONJOO_CHROMIUM_NO_SANDBOX: '1'
         run: |
-          SONJOO_CHROMIUM="$CHROMIUM_PATH" cargo test --locked --test browser_live -- --ignored --test-threads=1
+          cargo build --locked --bin sonjoo
           python3 scripts/verify_entry_responses.py
           python3 scripts/verify_log_analysis.py
           python3 scripts/verify_log_counts.py
@@ -210,15 +219,12 @@ jobs:
           python3 scripts/verify_log_inventories.py
           python3 scripts/verify_log_reports.py
           python3 scripts/verify_log_transfer.py
-      - name: Build the CLI for report tests
-        if: matrix.group == 'reports'
-        run: cargo build --locked --bin sonjoo
       - name: Run Playwright suites
         env:
           SONJOO_CHROMIUM_NO_SANDBOX: '1'
         run: python3 scripts/verify_workflows.py --playwright --browser-group ${{ matrix.group }}
       - name: Check Chromium integration and signal cleanup
-        if: matrix.group == 'reports'
+        if: matrix.group == 'dashboard'
         env:
           SONJOO_CHROMIUM_NO_SANDBOX: '1'
         run: |

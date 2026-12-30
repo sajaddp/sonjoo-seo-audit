@@ -9,7 +9,8 @@ from verify_workflows import ROOT, verify_donation_docs
 def main():
     verify_donation_docs()
     failures = []
-    pages = [*ROOT.glob("*.md"), *ROOT.glob("docs/*.md"), *ROOT.glob("docs/examples/*.md")]
+    pages = [*ROOT.glob("*.md"), *ROOT.glob("docs/*.md"), *ROOT.glob("docs/examples/*.md"),
+             *ROOT.glob("docs/releases/*.md")]
     for page in sorted(pages):
         if page.name in {"CRAWL_BENCHMARK.md", "DEVELOPMENT.md", "RULE_VALIDATION.md"}:
             # These pages are also published and validated by the site build.

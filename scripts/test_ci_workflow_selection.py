@@ -14,6 +14,36 @@ from ci_rust_tests import deferred_targets
 
 
 class WorkflowRoutingTests(unittest.TestCase):
+    def test_documentation_selects_only_its_consumers(self):
+        for path, expected in (
+            ("docs/releases/v1.9.0.md", {"markdown"}),
+            ("docs/SCORING_RULE_EVIDENCE.md", {"markdown"}),
+            ("docs/crawl-benchmark.csv", {"markdown"}),
+            ("docs/inventory-benchmark.csv", {"markdown"}),
+            ("docs/METHODOLOGY.md", {"markdown", "docs"}),
+            ("docs/CUSTOM_EXTRACTION.md", {"markdown", "rust"}),
+            ("docs/site/src/content/docs/resources/troubleshooting.md", {"markdown", "docs", "rust"}),
+            ("docs/releases/generator.py", ALL),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(classify({path}, workflow_selection=True)[0], expected)
+
+    def test_standalone_tests_keep_special_targets_and_shared_inputs(self):
+        for path, expected in (
+            ("tests/transport_crawler.rs", {"rust"}),
+            ("tests/rule_validation.rs", {"rust", "rules"}),
+            ("tests/browser_live.rs", {"rust", "browser"}),
+            ("tests/crawl_benchmark.rs", {"rust", "browser"}),
+            ("tests/tools.mjs", {"rust", "browser"}),
+            ("tests/fixtures/model11_site.py", {"rust", "browser"}),
+            ("scripts/verify_log_reports.py", {"rust", "browser"}),
+            ("scripts/verify_crawl_profiles.py", {"rust", "browser"}),
+            ("tests/fixtures/sites.py", RUNTIME),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(classify({path}, workflow_selection=True)[0], expected)
+                self.assertEqual(classify({path, "src/server.rs"}, workflow_selection=True)[0], RUNTIME)
+
     def test_generated_rule_document_inputs_select_docs_in_workflows(self):
         for path in ("assets/audit/areas.tsv", "assets/audit/checks.tsv", "assets/audit/options.json"):
             with self.subTest(path=path):

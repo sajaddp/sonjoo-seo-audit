@@ -10,7 +10,7 @@ Draft pull requests select relevant Markdown, Rust, Lean, and site checks. Their
 | --- | --- |
 | Change classification and self-tests | Essential for substantive runs. Read the full Git range and check both the PR changes and GitHub's tested merge tree. Route registry and contract inputs to the generated docs and route the runs-and-findings page to its executable examples. |
 | Lean memory proof | Changes to `src/resource.rs`, `src/resource/` or `proofs/` require the proof and generated Rust comparison. Comprehensive fallback runs include Lean. Run **Lean memory proof** manually from Actions when needed. |
-| Markdown links and documentation assertions | Essential for affected documentation in draft, pre-merge, and full validation. Benchmark evidence-only changes select this route. |
+| Markdown links and documentation assertions | Essential for affected documentation in draft, pre-merge, and full validation. Release notes, the scoring evidence matrix and benchmark CSVs select this route. The published methodology also selects site checks. The custom extraction and troubleshooting guides select Rust checks because Rust tests include their text. |
 | Skill copies, Rust formatting, Clippy, and Cargo targets | Essential fast development and comprehensive checks. When selected, **Rust checks**, **Dashboard and browser checks**, and **Rule validation** start in parallel after change classification. |
 | Crawl benchmark smoke and fixture oracle | The native 100-page smoke test exercises the Python fixture oracle in the same invocation. |
 | Default and complete rule validation | When complete validation is selected, the rule target runs once with `--include-ignored` to cover the ordinary and opt-in tests. Other Rust targets still run, and unknown Cargo layouts fall back to `--all-targets`. |
@@ -31,9 +31,11 @@ Draft pull requests select relevant Markdown, Rust, Lean, and site checks. Their
 
 GitHub-managed Dependabot updates and dependency graph workflows retain their repository configuration.
 
+Standalone Rust integration test edits select Rust checks. The browser, benchmark and rule targets keep their additional suites. Browser fixtures and log verification scripts select Rust and browser checks. A mixed change uses the union of all affected checks.
+
 ## Build reuse and caching
 
-The dashboard and reports groups run on separate Linux runners with independent servers and audit databases. Both groups must pass. Run `python3 scripts/verify_workflows.py --playwright` locally for both groups or add `--browser-group dashboard` or `--browser-group reports` to run one. The reports job builds the CLI explicitly. The dashboard job gets it from the Rust integration tests.
+The dashboard and reports groups run on separate Linux runners with independent servers and audit databases. Both groups must pass. Run `python3 scripts/verify_workflows.py --playwright` locally for both groups or add `--browser-group dashboard` or `--browser-group reports` to run one. The dashboard job builds the CLI and runs the shared API and CLI scenarios once, along with log integration and Chromium cleanup checks. The reports job gets its CLI from the browser transport tests and creates its own audits. The dashboard npm cache key covers both the Playwright and Audit Studio lockfiles.
 
 The Linux jobs share a Rust dependency cache keyed by runner, toolchain and Cargo inputs. The Rust job can save that cache on pushes to `main`. Linux validation builds omit debug symbols and keep debug assertions enabled. Their cache excludes installed Cargo tools. The standalone MCP jobs omit symbols only for Sonjoo so they can reuse existing dependency builds. Each browser and rule job installs Chromium independently. The Linux MCP checks cache npm and Python dependencies separately.
 
@@ -49,7 +51,7 @@ Pull requests, merge groups and pushes to `main` run development checks only. Th
 | Manual **Run workflow** in **Sonjoo release packages** | Version check only | Yes | No |
 | Push a matching `vX.Y.Z` tag | Full | Yes | After both pass |
 
-A tag starts validation and packaging in parallel after the version check. Publishing uses the verified bundle from that run. See [release preparation](RELEASING.md#prepare-a-release).
+A tag starts validation and packaging in parallel after the version check. Package assembly runs the MCPB input and checksum self-tests once on tags. Development runs check them during classification. Publishing uses the verified bundle from that run. See [release preparation](RELEASING.md#prepare-a-release).
 
 **Retry unavailable hosted runners** retries failed jobs at most twice when GitHub explicitly reports that a hosted runner could not acquire a job. It accepts only the resulting aggregate gate failures alongside those unassigned jobs. Test failures, manual cancellations, fork PRs and superseded PR heads do not qualify. The workflow loads its policy from the default branch and reads only GitHub metadata.
 
