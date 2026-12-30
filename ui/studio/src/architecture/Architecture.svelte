@@ -43,6 +43,7 @@
   let error = $state('');
   let controller, searchTimer;
   const hasNodes = $derived(nodes.size > 0);
+  const pending = $derived(loading || search.trim() !== loadedSearch);
   const lens = $derived(!!focusedUrl && data?.focused?.url === focusedUrl);
   const crawl = $derived(mode === 'crawl' || mode === 'radial');
   const circular = $derived(mode === 'sunburst' || mode === 'radial');
@@ -82,6 +83,7 @@
   }
 
   function download(format) {
+    if (pending || error || !hasNodes) return;
     const caption = [pathTitle, progress, branches && 'Up to six levels', folder && folder.slice(7),
       circular && branchUrls && radial.querySelector('h3').textContent,
       circular && branchUrls && branchUrls.length + ' URLs in branch'].filter(Boolean).join(' · ');
@@ -145,7 +147,7 @@
     if (!nodes.has(url) || url === selectedUrl && !focus) return;
     selectedUrl = url;
     rememberView();
-    graph.select(url);
+    if (!circular) graph.select(url, { scroll: focus });
     if (focus) {
       await tick();
       inspector.focus();
@@ -163,10 +165,8 @@
     if (!data.coverage.graphAvailable && ['network', 'force'].includes(mode)) mode = 'hierarchy';
     nodes = discoveryWindow(data.nodes, data.edges, crawl ? start : undefined);
     // Use the window position to tell redacted variants apart, even after drilling down.
-    if (mode === 'directory-map') {
-      for (const [index, node] of data.nodes.entries()) {
-        if (node.queryRedacted) nodes.get(node.url).variant = offset + index + 1;
-      }
+    for (const [index, node] of data.nodes.entries()) {
+      if (node.queryRedacted) nodes.get(node.url).variant = offset + index + 1;
     }
     selectedUrl = [selectedUrl, focusedUrl, data.scope.entry].find(url => nodes.has(url)) ?? nodes.keys().next().value;
     if (circular) branchUrls = nodes.size ? [...nodes.keys()] : null;
@@ -181,7 +181,7 @@
   }
 
   function openFolder(id) {
-    if (loading || search.trim() !== loadedSearch) return;
+    if (pending) return;
     showFolder(id);
     rememberView();
   }
@@ -303,7 +303,7 @@
       {changeMode} {find} {setFilter} clear={() => { fields = defaults; refreshView(); }}
       toggle={() => { expanded = !expanded; rememberView(); }}/>
     {#if mode === 'overview' && data?.clusters && !error}
-      <Clusters {data} {cluster} {drill} loading={loading || search.trim() !== loadedSearch} visible={nodes.size}/>
+      <Clusters {data} {cluster} {drill} loading={pending} visible={nodes.size}/>
     {/if}
     <div class="architecture-color row" hidden={!hasNodes || !!error}>
       <label>{t('Color map by')}
@@ -319,14 +319,14 @@
     {#if branches?.size && !error}
       <div class="architecture-color row">
         <label>{t('Virtual folder')}
-          <select dir="ltr" value={folder} disabled={loading || search.trim() !== loadedSearch} onchange={event => openFolder(event.currentTarget.value)}>
+          <select dir="ltr" value={folder} disabled={pending} onchange={event => openFolder(event.currentTarget.value)}>
             <option value="">{t('All folders')}</option>
             {#each [...branches.keys()].sort() as id}
               <option value={id}>{id.slice(7)} · {quantity(branches.get(id).urls.length)}</option>
             {/each}
           </select>
         </label>
-        <button type="button" disabled={!folder || loading || search.trim() !== loadedSearch} onclick={() => openFolder('')}>{t('Reset')}</button>
+        <button type="button" disabled={!folder || pending} onclick={() => openFolder('')}>{t('Reset')}</button>
       </div>
     {/if}
     <div class="architecture-readout">
@@ -334,7 +334,7 @@
       <button type="button" hidden={!hasNodes || !!error} onclick={() => heading.focus()}>{t('Jump to URL table')}</button>
       <div class="architecture-actions" hidden={loading || !!error || !hasNodes}>
         {#each ['svg', 'html'] as format}
-          <button type="button" onclick={() => download(format)}>{t('Export ') + format.toUpperCase()}</button>
+          <button type="button" disabled={pending} onclick={() => download(format)}>{t('Export ') + format.toUpperCase()}</button>
         {/each}
       </div>
     </div>
@@ -349,7 +349,7 @@
   {/if}
   <div class="architecture-workspace" hidden={!hasNodes || !!error} aria-busy={loading || undefined}>
     <div class="architecture-diagram-panel">
-      <Graph bind:this={graph} {color} {circular} {openFolder} onSelect={selectUrl}/>
+      <Graph bind:this={graph} {branches} {color} {circular} {openFolder} onSelect={selectUrl}/>
       <section bind:this={radial} class="architecture-radial panel" aria-label={t(mode === 'radial' ? 'Radial crawl' : 'Sunburst')} hidden={!circular}>
         {#if circular && nodes.size}
           {#key nodes}<Sunburst {color} nodes={[...nodes.values()]} matches={data.matches} {selectBranch} {crawl}/>{/key}
@@ -378,8 +378,8 @@
       </DataTable>
     </div>
     <nav class="architecture-actions" aria-label={t('Architecture pages')} hidden={lens || rows.length < nodes.size || !data || data.matches <= pageSize}>
-      <button type="button" disabled={offset === 0} onclick={() => changePage(-1)}>{t('Previous URLs')}</button>
-      <button type="button" disabled={!data || offset + pageSize >= data.matches} onclick={() => changePage(1)}>{t('Next URLs')}</button>
+      <button type="button" disabled={pending || offset === 0} onclick={() => changePage(-1)}>{t('Previous URLs')}</button>
+      <button type="button" disabled={pending || !data || offset + pageSize >= data.matches} onclick={() => changePage(1)}>{t('Next URLs')}</button>
     </nav>
   </section>
 </div>

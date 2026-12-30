@@ -60,11 +60,11 @@
         {const total = $derived(quantity(entry.count))}
         {const unit = $derived(entry.count === 1 ? 'URL' : t('URLs'))}
         {const value = $derived(entry.depth == null ? t('Unknown') : distance
-          ? t(entry.depth === 1 ? '{count} click' : '{count} clicks', { count: entry.depth }) : t('Depth ') + quantity(entry.depth))}
+          ? t(entry.depth === 1 ? '{count} click' : '{count} clicks', { count: quantity(entry.depth) }) : t('Depth ') + quantity(entry.depth))}
         <button type="button" aria-pressed={fields.depth === key} title={total + ' ' + unit + ' · ' + value} data-depth={key}
           onclick={() => setFilter('depth', fields.depth === key ? '' : key)}>
           <strong>{total}</strong><span class="sr-only">{unit}</span>
-          <span class="bucket-track" aria-hidden="true"><span class="bucket-line" style:height={100 * entry.count / maximum + '%'}></span></span>
+          <span class="bucket-track" aria-hidden="true"><span class="bucket-line" style:height={entry.count ? 'max(1px, ' + 100 * entry.count / maximum + '%)' : '0'}></span></span>
           <span>{value}</span>
         </button>
       {/each}

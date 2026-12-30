@@ -1,6 +1,6 @@
-import { t } from '../../../workbench/locale.js';
+import { language, t } from '../../../workbench/locale.js';
 
-const counts = new Intl.NumberFormat();
+const counts = new Intl.NumberFormat(language);
 export const quantity = value => Number.isFinite(value) ? counts.format(value) : '—';
 
 export function coverageNote(view, data, includeQueries) {

@@ -277,9 +277,17 @@ try {
   await graphNode(entry).waitFor();
   await main.getByText('Filters', { exact: true }).click();
 
-  await search.fill('Topic guide');
+  // Inspect the same input turn, before the debounce timer can fire.
+  assert(await search.evaluate(async input => {
+    input.value = 'Topic guide';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await Promise.resolve();
+    const buttons = document.querySelectorAll('.architecture-readout .architecture-actions button');
+    return buttons.length === 2 && [...buttons].every(button => button.disabled);
+  }), 'Export must wait for the typed filter');
   await page.waitForFunction(() => document.querySelectorAll('.architecture-map-viewport [data-architecture-url]').length === 1);
   await graphNode(topic).waitFor();
+  assert(await main.getByRole('button', { name: 'Export HTML', exact: true }).isEnabled());
   assert.equal(await nodes.count(), 1);
   await graphNode(topic).press('Enter');
   await inspector.getByRole('button', { name: 'Explore this URL’s links', exact: true }).click();
@@ -390,6 +398,9 @@ try {
   const content = await (await import('node:fs/promises')).readFile(await (await download).path(), 'utf8');
   assert(content.includes('contains URL #1 · ' + guide) && content.includes('contains URL #2 · ' + guide));
   assert(!content.includes('private-'));
+  await main.getByRole('button', { name: 'Directory tree', exact: true }).click();
+  await graph.locator('.architecture-folder').first().waitFor({ state: 'detached' });
+  assert.deepEqual(await results.locator('tbody button').filter({ hasText: guide }).allTextContents(), ['#1 · ' + guide, '#2 · ' + guide]);
 
   const bounded = await start({ url: entry, crawl: true, maxPages: 12, maxDepth: 0, categories: ['links'], save: true });
   const boundedPath = `/audits/${bounded.auditId}`;
@@ -419,6 +430,12 @@ try {
   assert(large.nodes.length <= 80 && large.edges.length < 400);
   assert.equal((await architecture(archive, { q: 'Scale final marker' })).nodes[0].url, scale.last);
   await page.goto(base + archive + '#site-architecture');
+  await results.locator('tbody button').nth(35).click();
+  assert(await graph.locator('[aria-pressed=true]').evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    const view = button.closest('.architecture-map-viewport').getBoundingClientRect();
+    return rect.left >= view.left && rect.right <= view.right && rect.top >= view.top && rect.bottom <= view.bottom;
+  }), 'Selecting a table row reveals its map node');
   await main.getByRole('button', { name: 'Next URLs', exact: true }).click();
   await main.getByRole('button', { name: 'Previous URLs', exact: true }).and(page.locator(':enabled')).waitFor();
   await main.getByRole('button', { name: 'Site overview', exact: true }).press('Enter');

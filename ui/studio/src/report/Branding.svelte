@@ -4,7 +4,7 @@
   import { citationText, reviewNarrative } from '../../../workbench/planning.js';
 
   let { context, restore } = $props();
-  const sections = [['findings',t('Prioritized findings')],['categories',t('Category scores and coverage')],['advisory','E-E-A-T and GEO evidence']];
+  const sections = [['findings',t('Prioritized findings')],['categories',t('Category scores and coverage')],['advisory',t('E-E-A-T and GEO evidence')]];
   const pageSections = [['http','HTTP status class'], ['indexability','Indexability'],
     ['incoming','Followed incoming occurrences'], ['referrers','Distinct referring pages · all link types']];
   let filters = $state.raw(new URLSearchParams());
@@ -41,7 +41,7 @@
     if (busy) return;
     const selected = new FormData(form).getAll('sections');
     if (!selected.length) {
-      feedback = 'Choose at least one report section.';
+      feedback = t('Choose at least one report section.');
       form.querySelector('[name=sections]').focus();
       return;
     }
@@ -52,7 +52,7 @@
     }
     const file = logo.files[0];
     if (file?.size > 256 * 1024) {
-      feedback = 'Choose a PNG logo no larger than 256 KB.';
+      feedback = t('Choose a PNG logo no larger than 256 KB.');
       logo.focus();
       return;
     }

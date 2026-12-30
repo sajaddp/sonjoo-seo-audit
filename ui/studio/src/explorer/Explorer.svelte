@@ -106,7 +106,11 @@
   }
 
   function onloaded(data, first, changed, filtersChanged) {
-    if (first || changed) applied = grid.current().applied;
+    if (changed) applied = grid.current().applied;
+    if (changed || (first && context.crawlSelection?.size)) {
+      context.crawlSelection = applied;
+      context.refreshComparison?.();
+    }
     onlayout();
     if (first) scope = { coverage: data.coverage, mode: data.scope?.mode, invalidRows: data.invalidRows };
     const savedSocial = first && history.state?.social;
@@ -118,8 +122,6 @@
       if (filtersChanged) prompts.reset();
       else prompts.reorder();
       if (!savedSocial) social.refresh();
-      context.crawlSelection = applied;
-      context.refreshComparison?.();
     }
   }
 
@@ -146,8 +148,6 @@
     request = new AbortController();
     const { signal } = request;
     const { url, ruleId } = route;
-    const row = grid.selectUrl(url);
-    if (!selected || row === document.activeElement) opener = row;
     selected = route;
     detail = null;
     failure = '';
@@ -201,6 +201,10 @@
         : from?.startsWith('fix-') ? 'Back to prioritized fixes'
         : (from === 'site-architecture' || from?.startsWith('site-architecture?'))
           ? 'Back to Site Architecture' : from ? 'Back to all checks' : 'Back to URL list';
+      const origin = document.activeElement;
+      const row = grid.selectUrl(url);
+      if (roster.contains(origin) && origin.dataset.crawlUrl === url) opener = origin;
+      else if (!selected) opener = row;
       inspector.show(href, t(label));
       if (url === selected?.url && selected.ruleId === ruleId && !failure) {
         selected = route;

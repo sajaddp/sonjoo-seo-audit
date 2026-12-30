@@ -306,6 +306,10 @@
                       {#if stacked}<span class="evidence-label" aria-hidden="true">{t(label)}</span>{/if}
                       {#if (ideas && index < 2) || (!index && (semantic || editorial))}
                         <InventoryLink url={cell}/>
+                      {:else if (view === 'links' || view === 'anchors') && index === 1}
+                        {t(cell.charAt(0).toUpperCase() + cell.slice(1))}
+                      {:else if view === 'links' && (index === 2 || index === 3)}
+                        <bdi dir="ltr">{cell}</bdi>
                       {:else if view === 'links' && index >= 6}
                         {index === 6 ? scopeName(cell) : index === 7 ? cell === 'html' ? 'HTML' : t('Rendered') : regionName(cell)}
                       {:else if ideas}

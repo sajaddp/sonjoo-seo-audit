@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import { counted } from '../../../workbench/core.js';
   import { t } from '../../../workbench/locale.js';
+  import { quantity } from './coverage.js';
   import { scanSummary } from '../../../workbench/distributions.js';
   import { download } from '../../../workbench/tools.js';
   import DataTable from '../start/DataTable.svelte';
@@ -83,7 +84,7 @@
 
 <p role="status">{message}</p>
 {#if result?.total}
-  <strong>{#if !switchable}{label} · {/if}{t('Shares use all {count} filtered URLs.', { count: result.total })}</strong>
+  <strong>{#if !switchable}{label}{' · '}{/if}{t(result.total === 1 ? 'One URL matches the filters.' : 'Shares use all {count} filtered URLs.', { count: quantity(result.total) })}</strong>
   {#if switchable}
     <label class="field">{t('Measure')}
       <select bind:value={active} onchange={switchMeasure}>
@@ -100,15 +101,16 @@
     {#each switchable ? [result.series[active]] : result.series as m}
       <section>
         {#if !switchable}<h4>{t(m.label)}</h4>{/if}
-        <p>{t('{count} of {total} measured', { count: m.measured, total: result.total })}</p>
+        <p>{t('{count} of {total} measured', { count: quantity(m.measured), total: quantity(result.total) })}</p>
         {#if m.good != null}
-          <small>{t('Good')} ≤ {m.good} · {t('Needs improvement')} ≤ {m.poor} · {t('Poor')} &gt; {m.poor}</small>
+          <small>{t('Good')} <bdi dir="ltr">≤ {m.good}</bdi> · {t('Needs improvement')} <bdi dir="ltr">≤ {m.poor}</bdi> · {t('Poor')} <bdi dir="ltr">&gt; {m.poor}</bdi></small>
         {/if}
         <DataTable label={t(m.label)} headers={['Range', 'URLs', 'Share of matching URLs']}>
           {#each [...m.counts].sort(([a],[b]) => (m.order.indexOf(a) + 1 || 100) - (m.order.indexOf(b) + 1 || 100)) as [band, n]}
             <tr>
-              <td><button type="button" class="inline-action" onclick={() => open(m, band)}><bdi>{t(band)}</bdi></button></td>
-              <td>{n}</td>
+              <td><button type="button" class="inline-action" aria-label={switchable ? undefined : t(band) + ' · ' + t(m.label)}
+                aria-current={group?.m === m && group.band === band} onclick={() => open(m, band)}><bdi>{t(band)}</bdi></button></td>
+              <td>{quantity(n)}</td>
               <td><bdi dir="ltr">{n * 2000 < result.total ? '<0.1' : n < result.total && n * 2000 >= result.total * 1999 ? '>99.9' : (100 * n / result.total).toFixed(1)}%</bdi><progress aria-hidden="true" max={result.total} value={n}></progress></td>
             </tr>
           {/each}
@@ -148,11 +150,12 @@
   section { min-width: 0; }
   section:only-child { grid-column: 1 / -1; }
   .band-charts tr { position: relative; }
+  .band-charts tr:hover { background: var(--subtle); }
+  .band-charts tr:has(button:is(:focus-visible, [aria-current=true])) { background: var(--accent-soft); }
   .band-charts button.inline-action::after { content: ''; position: absolute; inset: 0; }
   .band-charts td:last-child { width: 40%; }
   label.field { width: min(100%, 24rem); }
   small { display: block; font-size: .82rem; color: var(--muted); }
-  progress { display: block; width: 100%; height: .6rem; accent-color: var(--link); }
   td { font-variant-numeric: tabular-nums; }
   button.inline-action { white-space: normal; text-align: start; padding-inline: 0; }
 </style>

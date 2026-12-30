@@ -1,6 +1,7 @@
 <script>
-  import { t } from '../../../workbench/locale.js';
+  import { language, t } from '../../../workbench/locale.js';
   import { crawlBranches, directoryWindow } from '../../../workbench/architecture-graph.js';
+  import { quantity } from './model.js';
   import { branchBand } from './colors.js';
   let { color, nodes, matches, selectBranch, crawl } = $props();
   const colors = ['#136e75', '#6359aa', '#b25c26', '#3067ad', '#947228', '#387644'];
@@ -24,7 +25,8 @@
   }
 
   const point = (angle, radius) => [Math.sin(angle) * radius, -Math.cos(angle) * radius].join(' ');
-  const share = part => `${part.urls.length} · ${(100 * part.urls.length / count).toFixed(1)}%`;
+  const percent = new Intl.NumberFormat(language, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const share = part => quantity(part.urls.length) + ' · ' + percent.format(part.urls.length / count);
   const describe = part => part.label + ' · ' + share(part) + (mark(part) ? ' · ' + mark(part)[0] : '');
 
   function rings() {
@@ -60,7 +62,7 @@
 </nav>
 <h3 bind:this={heading} tabindex="-1" class="sr-only">{crumbs.map(c => c.label).join(' / ')}</h3>
 <p class="architecture-note">
-  {t('{count} URLs in scope. Showing {shown} of {total} filtered URLs. Angles show the share of this scope. Up to four rings at once.', {count, shown:root.urls.length, total:matches})}
+  {t('{count} URLs in scope. Showing {shown} of {total} filtered URLs. Angles show the share of this scope. Up to four rings at once.', { count: quantity(count), shown: quantity(root.urls.length), total: quantity(matches) })}
   {t(crawl ? 'Each ring adds one discovery step. This URL counts the parent itself. Select a branch for deeper steps.' : 'Paths deeper than six folders are grouped at level six.')}
 </p>
 <div class="sunburst-layout">
@@ -71,7 +73,7 @@
     {:else}
       <circle r="82" stroke={mark(scope)?.[1] ?? colors[0]} stroke-width="35" fill="none"><title>{describe(scope)}</title></circle>
     {/each}
-    <text text-anchor="middle" y="6" fill="currentColor">{count}{count === 1 ? ' URL' : t(' URLs')}</text>
+    <text text-anchor="middle" y="6" fill="currentColor">{quantity(count)}{count === 1 ? ' URL' : t(' URLs')}</text>
   </svg>
   <div class="sunburst-list" role="group" aria-label={t(crawl ? 'Discovery branches' : 'Directory sizes')}>
     {#each paths.filter(p => !p.depth) as {child, fill}}

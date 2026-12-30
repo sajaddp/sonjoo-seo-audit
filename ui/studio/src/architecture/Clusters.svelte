@@ -35,7 +35,7 @@
   bdi { overflow-wrap: anywhere; }
   small { font-size: .8rem; color: var(--muted); }
   span { height: 6px; background: var(--line); }
-  i { display: block; height: 100%; background: var(--ink); }
+  i { display: block; min-width: 1px; height: 100%; background: var(--ink); }
   @container (max-width: 700px) {
     button { grid-template-columns: minmax(0, 1fr) 25% 4em; }
     small { grid-column: 1 / -1; }

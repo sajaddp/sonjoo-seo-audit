@@ -560,6 +560,8 @@ try {
   await lab.locator('summary').first().click();
   const overviewButton = lab.getByRole('button', { name: 'Performance overview' });
   const panels = lab.locator('.band-charts section');
+  assert(await lab.locator('.measurement-urls').isHidden());
+  assert(await lab.getByText('Refresh results cached for one hour in this tab').isHidden());
   const providers = [];
   const trackProvider = request => {
     if (/\/api\/(crux|measurements)$/.test(request.url())) providers.push(request.url());
@@ -574,6 +576,7 @@ try {
   });
   await overviewButton.click();
   await panels.first().getByText('225 of 225 measured').waitFor();
+  await panels.first().getByRole('button', { name: 'Good · LCP · ms', exact: true }).waitFor();
   await panels.last().getByRole('button', { name: 'Synthetic interaction' }).click();
   const syntheticDownload = page.waitForEvent('download');
   await lab.getByRole('button', { name: /Export JSON · 1–70/ }).click();
@@ -587,6 +590,7 @@ try {
   await lab.getByText('Load filtered URLs').click();
   const urls = lab.locator('select[multiple]');
   await urls.locator('option').nth(1).waitFor({state:'attached'});
+  assert(await lab.getByRole('button', { name: 'Show recorded results' }).isDisabled());
   await lab.getByRole('combobox', { name: 'Source', exact: true }).selectOption('local');
   await lab.getByText(/requires a saved crawl of a public domain/).waitFor();
   assert.equal(await urls.locator('option:enabled').count(), 0);
@@ -995,6 +999,10 @@ try {
   assert.equal(depthData.total, 3);
   const filtered = await table.locator('tbody a').evaluateAll(nodes => nodes.map(n => n.dataset.crawlUrl));
   assert(depthData.rows.length && depthData.rows.every(row => filtered.includes(row.url)));
+  const bandLink = histogram.locator('a[data-crawl-url]').first();
+  await bandLink.press('Enter');
+  await main.locator('#crawl-return').click();
+  await bandLink.and(page.locator(':focus')).waitFor();
   await depthToggle.click();
   await search.fill('');
   await matchResult('Showing 1–50 of 68 URLs');

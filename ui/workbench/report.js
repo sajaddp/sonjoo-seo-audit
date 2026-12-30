@@ -103,7 +103,7 @@ function switchedFilters(section) {
   }
   if (section === 'search-console' && state.searchConsole) return { searchConsole: { ...state.searchConsole, offset: 0 } };
   if (section === 'site-architecture' && state.architecture) {
-    return { architecture: { ...state.architecture, cluster: null, selectedUrl: null, focusedUrl: null, offset: 0 } };
+    return { architecture: { ...state.architecture, cluster: null, folder: '', start: null, selectedUrl: null, focusedUrl: null, offset: 0 } };
   }
   return null;
 }

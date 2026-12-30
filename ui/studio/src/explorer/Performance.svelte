@@ -255,32 +255,38 @@
     <hr/>
     <div class="row">
       <button type="button" disabled={running || loading} onclick={load}>{t('Load filtered URLs')}</button>
-      <label class="field">{t('Metric')}
-        <select bind:value={metric} onchange={() => band = null}>
-          {#each names as key}<option value={key}>{t(metrics[key][0])}</option>{/each}
+      {#if inventory.length}
+        <label class="field">{t('Metric')}
+          <select bind:value={metric} onchange={() => band = null}>
+            {#each names as key}<option value={key}>{t(metrics[key][0])}</option>{/each}
+          </select>
+        </label>
+      {/if}
+    </div>
+    {#if scope}<p role="status">{scope}</p>{/if}
+    {#if inventory.length}
+      <label class="field">{t(source === 'psi' ? 'Select up to 50 URLs' : 'Select up to five URLs')}
+        <select multiple size="6" class="measurement-urls" bind:value={selected} disabled={running} onchange={reset}>
+          {#each inventory as row, index}
+            <option value={index} disabled={!eligible(row)} dir="ltr">{row.url}</option>
+          {/each}
         </select>
       </label>
-    </div>
-    <p>{scope}</p>
-    <label class="field">{t(source === 'psi' ? 'Select up to 50 URLs' : 'Select up to five URLs')}
-      <select multiple size="6" class="measurement-urls" bind:value={selected} disabled={running} onchange={reset}>
-        {#each inventory as row, index}
-          <option value={index} disabled={!eligible(row)} dir="ltr">{row.url}</option>
-        {/each}
-      </select>
-    </label>
+    {/if}
     <p>{t(help[source])}</p>
     <details hidden={source !== 'local'} bind:open={setup}>
       <summary>{t('Set up Local Lighthouse')}</summary>
       <p>{t('Install Chromium or Chrome and Node.js 24. Install lighthouse@13 and puppeteer-core@26 in a trusted folder. Set SONJOO_LIGHTHOUSE_ROOT to its absolute path and restart Sonjoo. No API key is needed.')}</p>
       <a href="https://sajaddehshiri.ir/sonjoo-seo-audit/api/evidence-and-exports/#local-lighthouse" target="_blank" rel="noopener noreferrer">{t('Installation commands')}</a>
     </details>
-    <label><input type="checkbox" bind:checked={reload} disabled={running}/> {t('Refresh results cached for one hour in this tab')}</label>
+    <label hidden={source === 'browser'}><input type="checkbox" bind:checked={reload} disabled={running}/> {t('Refresh results cached for one hour in this tab')}</label>
     <div class="row">
       <button type="button" hidden={source !== 'local'} disabled={running || !!checking} onclick={check}>{t('Check local runner')}</button>
-      <button type="button" disabled={running || !selected.length} onclick={run}>{t('Measure selected URLs')}</button>
+      {#if inventory.length}
+        <button type="button" disabled={running || !selected.length} onclick={run}>{t(source === 'browser' ? 'Show recorded results' : 'Measure selected URLs')}</button>
+      {/if}
       <button type="button" hidden={!running} onclick={() => controller.abort()}>{t('Cancel measurements')}</button>
-      <button type="button" disabled={running} onclick={clear}>{t('Clear cached results')}</button>
+      <button type="button" hidden={source === 'browser'} disabled={running} onclick={clear}>{t('Clear cached results')}</button>
     </div>
     <p role="status">{notice}</p>
     {#if records.length}
@@ -288,14 +294,14 @@
       <div class="stack measurement-bands">
         <strong>{t(sources[source])} · {t(records[0].device)}</strong>
         <p>{good == null ? t('Illustrative ranges in milliseconds') :
-          t('{label} · Good ≤ {good} · Needs improvement ≤ {poor} · Poor > {poor} (web.dev)', { label, good, poor })}</p>
+          t('{label} · Good ≤ {good} · Needs improvement ≤ {poor} · Poor > {poor} (web.dev)', { label: t(label), good, poor })}</p>
         <p>{t(source === 'crux' ? '{measured} of {count} distinct page addresses measured. Query variants count once. Origin data is excluded from page results.'
-          : '{measured} of {count} selected pages measured. Shares use all selected URLs. Lab timings are diagnostic.', { measured, count: records.length })}</p>
+          : 'Pages measured ({measured}/{count}). Shares use all selected URLs. Lab timings are diagnostic.', { measured, count: records.length })}</p>
         <DataTable label={t('Performance bands')} headers={[label, 'URLs', 'Share']}>
           {#each [...groups] as [name, rows] (name)}
             <tr>
-              <td><button type="button" onclick={() => band = name}>{t(name)}</button></td><td>{rows.length}</td>
-              <td><div class="row"><meter min="0" max={records.length} value={rows.length} aria-label={t(name)}></meter> {(100 * rows.length / records.length).toFixed(1)}%</div></td>
+              <td><button type="button" aria-pressed={band === name} onclick={() => band = band === name ? null : name}>{t(name)}</button></td><td>{rows.length}</td>
+              <td><bdi dir="ltr">{(100 * rows.length / records.length).toFixed(1)}%</bdi><progress aria-hidden="true" max={records.length} value={rows.length}></progress></td>
             </tr>
           {/each}
         </DataTable>

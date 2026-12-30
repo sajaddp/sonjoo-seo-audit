@@ -144,7 +144,7 @@ export function directoryWindow(nodes) {
 export function crawlBranches(nodes) {
   const root = { label: t('Discovery roots'), children: new Map(), urls: [] };
   const parts = new Map(nodes.map(node => [node.url, {
-    label: (node.displayUrl || node.url) + ' · ' + node.pathSource, children: new Map(), urls: [],
+    label: mapLabel(node) + ' · ' + node.pathSource, children: new Map(), urls: [],
   }]));
   for (const { url, pathParent } of nodes) {
     const part = parts.get(url);

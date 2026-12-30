@@ -4,9 +4,10 @@
   import { architectureDepth, architectureLayout, clamp, depthLabel, drawEdge, height,
     nodeEvidence, mapLabel, scoreNumber, width } from '../../../workbench/architecture-graph.js';
 
+  import { quantity } from './model.js';
   import { band } from './colors.js';
 
-  let { color, circular, openFolder, onSelect } = $props();
+  let { branches, color, circular, openFolder, onSelect } = $props();
   let canvas, edgeSample, activeSample, brokenSample, viewport, world, layer;
   const minZoom = .16, maxZoom = 1.65;
   let floor = $state(minZoom);
@@ -117,10 +118,11 @@
     reveal(url);
   }
 
-  export function select(url, { focus = false } = {}) {
+  export function select(url, { focus = false, scroll = false } = {}) {
     selection = url;
     if (nodeButtons.has(url)) tabStop = url;
     if (focus) focusNode(url);
+    else if (scroll) reveal(url);
     queuePaint();
   }
 
@@ -270,10 +272,11 @@
           {/each}
           {#each graph.branches ?? [] as [id, branch] (id)}
             {const point = $derived(graph.points.get(id))}
+            {const total = $derived(branches?.get(id)?.urls.length)}
             <button type="button" class="architecture-folder" title={id.slice(7)}
               style:left={point.x+'px'} style:top={point.y+'px'} tabindex="-1" onclick={() => openFolder(id)}>
               <span class="architecture-node-path">{branch.label}</span>
-              <span class="architecture-node-evidence" dir="auto">{t('Virtual folder')} · {branch.urls.length}</span>
+              <span class="architecture-node-evidence" dir="auto">{t('Virtual folder')} · <bdi dir="ltr">{quantity(branch.urls.length)}{#if total > branch.urls.length} / {quantity(total)}{/if}</bdi></span>
             </button>
           {/each}
           {#each nodes as node, index (node.url)}

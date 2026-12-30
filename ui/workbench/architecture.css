@@ -273,7 +273,7 @@ button.architecture-result-url[aria-pressed='true']:not(.icon-button) { backgrou
 .architecture-results { min-width: 0; }
 .architecture-results h3 { margin-block-end: 9px; }
 .architecture-results .table-scroll { margin-block-start: 7px; }
-.architecture-results th { min-width: 92px; }
+.architecture-results th { min-width: 92px; padding-inline: 10px; }
 .architecture-results th:first-child { width: 47%; min-width: 170px; }
 .architecture-results td { padding: 5px 10px; font-size: .82rem; }
 .architecture-results nav { margin-block-start: 10px; }
