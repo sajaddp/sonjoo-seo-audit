@@ -314,6 +314,8 @@ try {
   await page.waitForURL(/#crawl-url=/);
   await main.getByRole('heading', { name: topic, exact: true }).waitFor();
   await main.getByRole('link', { name: /Back to (Site )?Architecture/i }).click();
+  // The map stays visible behind the inspector until the hash change restores focus.
+  await openDetail.and(page.locator(':focus')).waitFor();
   assert(page.url().endsWith(topicHash));
   assert(await openDetail.evaluate((link) => document.activeElement === link), 'Back restores focus to the URL details link');
   await heading.waitFor();
