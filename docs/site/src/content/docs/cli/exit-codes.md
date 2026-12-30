@@ -12,6 +12,10 @@ Check the exit code and the report together. An audit can finish, write a valid 
 | `2` | Command usage, configuration, or execution error. Audit examples in JSON mode can return an error object. Parser errors print diagnostics to standard error. |
 | `130` | A log import was cancelled or an audit, analysis, or crawl was interrupted. Use the saved crawl ID to resume a journaled crawl. |
 
+For [`sonjoo self update --check`](../commands/#check-for-cli-updates), `0` means current or ahead of stable, `1` means an update is available or the installed version was withdrawn, and `2` means the check could not determine the result. Automatic notices never change a command’s exit code.
+
+For [`sonjoo self update`](../commands/#update-a-portable-cli), `0` means updated, current or ahead of stable. A `1` means you need to update manually, including when a withdrawn build would require a downgrade. A `2` means the check or installation failed.
+
 ## What does exit code 1 mean?
 
 For `sonjoo audit` and `sonjoo analyze`, exit 1 means a configured score, coverage, required-rule, or custom-search gate failed. Read the report before deciding what to fix. Check `gate.reason`, `gate.failedCiRules`, `gate.unevaluated`, and the optional `gate.coverage` and `gate.failedCustomSearches` fields.

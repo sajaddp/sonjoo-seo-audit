@@ -433,13 +433,17 @@ fn describe(target: Target, state: &CopyState, cli: &semver::Version) -> String 
 
 pub fn diagnostics(project: &Path, home: Option<&Path>) -> Vec<String> {
     let cli = semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo package version");
+    diagnostics_for(project, home, &cli)
+}
+
+pub fn diagnostics_for(project: &Path, home: Option<&Path>, cli: &semver::Version) -> Vec<String> {
     let mut lines = Vec::new();
     match custom_dirs() {
         Ok(dirs) => {
             for dir in dirs {
                 let path = dir.join(NAME);
                 let state = match custom_root(&dir).and_then(|root| inspect(&root, &path)) {
-                    Ok(CopyState::Managed(receipt)) if receipt.cli.matches(&cli) => "managed",
+                    Ok(CopyState::Managed(receipt)) if receipt.cli.matches(cli) => "managed",
                     Ok(CopyState::Managed(_)) => "incompatible",
                     Ok(CopyState::Edited(_)) => "edited",
                     Ok(CopyState::External) => "external",
@@ -479,7 +483,7 @@ pub fn diagnostics(project: &Path, home: Option<&Path>) -> Vec<String> {
             let path = target.path(root);
             let description = match inspect(root, &path) {
                 Ok(CopyState::Missing) => continue,
-                Ok(state) => describe(target, &state, &cli),
+                Ok(state) => describe(target, &state, cli),
                 Err(e) => format!(
                     "Unknown compatibility. {e:#}. Check permissions and installation metadata before reinstalling."
                 ),
@@ -493,7 +497,7 @@ pub fn diagnostics(project: &Path, home: Option<&Path>) -> Vec<String> {
         if installed.is_empty() && home.is_some() {
             lines.push(format!(
                 "{label} · {}",
-                describe(local, &CopyState::Missing, &cli)
+                describe(local, &CopyState::Missing, cli)
             ));
         } else if installed.len() == 2 && installed[0] != installed[1] {
             lines.push(format!("{label} has project and user copies. They may conflict. Check the active skill path in your client before updating."));

@@ -49,6 +49,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Require the verified bundle ID
         env:
@@ -66,11 +68,17 @@ jobs:
         with:
           artifact-ids: ${{ needs.package.outputs.bundle-id }}
           path: release
+      - name: Verify the release bundle
+        run: (cd release && sha256sum --check SHA256SUMS)
+      - name: Attest the checksums for portable CLI updates
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/SHA256SUMS
+          create-storage-record: false
       - name: Publish GitHub Release from the existing tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd release && sha256sum --check SHA256SUMS)
           tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq '.sha')
           if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
             echo 'The release tag no longer points to the validated commit.' >&2

@@ -95,7 +95,31 @@ Select `codex`, `claude-code` or `antigravity` and either `project` or `user`. B
 | `sonjoo desktop`, `sonjoo desktop status`, `sonjoo desktop stop` | Open the dashboard in the default browser, show the desktop server's URL, or stop the server started by the desktop launcher. |
 | `sonjoo mcp` | Run the [MCP server](../../ai/mcp/) as a subprocess started by a local agent client over standard input and output. |
 | `sonjoo self doctor` | Check the engine, history, dashboard, Chromium, rules and installed agent skills offline. Add `--verbose` for existing history counts. |
+| `sonjoo self update --check` | Check GitHub for the latest stable version. Add `--json` for a single machine-readable result. |
+| `sonjoo self update` | Install the latest stable CLI in a supported portable directory or show how to update your installation. |
 | `sonjoo db stats --verbose` | Inspect local data location, database size, and available history counts. |
 | `sonjoo donate` | List [donation networks](../../contribute/support/), assets, recipient wallets and fee currencies offline. |
 
 Run `sonjoo self doctor` from your project. It reports each discovered skill's path and scope, and its revision and supported CLI versions when available. [Compatibility results](../../ai/agent-skills/#check-compatibility) include compatible, incompatible, missing and unknown. This read-only check never installs or updates a skill. Skill warnings alone leave the exit code at 0. A history database error can return a nonzero code.
+
+## Check for CLI updates
+
+Run `sonjoo self doctor` to see the installed version, the last known stable version and the time of the last successful check. It reads the local cache without contacting GitHub. Missing or expired data never confirms that you are current and does not fail local diagnostics.
+
+Run `sonjoo self update --check` to refresh the cache explicitly. It can report a current, older, newer or withdrawn build. Follow the suggested steps for your installer or package manager. The command never replaces files in your installation. [Check exit codes](../exit-codes/).
+
+In an interactive terminal, `audit`, `crawl` and `analyze` can check for updates in the background. Sonjoo limits automatic requests and notices to once each per 24 hours across terminals sharing the same Sonjoo home. A check that is still running never delays the command. A notice appears on standard error only when there is an update or a withdrawal. CI, piped commands, file exports, structured output, the dashboard and MCP skip these checks.
+
+To disable automatic checks, run `sonjoo config updates.enabled false --global`. Use `true` to re-enable them. Project files cannot enable notifications. Setting any of `SONJOO_NO_UPDATE_CHECK`, `NO_UPDATE_NOTIFIER` or `DO_NOT_TRACK` also disables automatic checks and notices. You can still request a manual check.
+
+Sonjoo requests `GET https://api.github.com/repos/sajaddp/sonjoo-seo-audit/releases/latest`. GitHub sees your IP address and a fixed user agent. The request contains no audit URLs, report data, project identifiers or installed version. Sonjoo checks the HTTPS response, repository, stable tag, publication time and presence of the uploaded checksum file. This version check is advisory. It does not authenticate a downloaded archive.
+
+## Update a portable CLI
+
+Keep the extracted Linux x64, Linux ARM64 or Apple silicon archive together in a private directory you own. Install a current [GitHub CLI](https://cli.github.com/) with attestation support, run `gh auth login`, then run `./sonjoo self update`. The update also needs `/usr/bin/tar`. Do not use sudo.
+
+Sonjoo checks GitHub again. It verifies the signature on the release checksums with GitHub CLI, matches the archive to your version and platform, and runs the staged binary with `--version` before replacing just the executable. A missing signature, interrupted download or failed check leaves the installed CLI in place. Restart running sessions after updating. Review the agent skill compatibility results separately. Your skills are never overwritten.
+
+The command never downgrades a newer build, even if withdrawn. Use the [installation guide](../../start/install/) for an older CLI without this command, a copied executable, a source build or an installation managed by Cargo, DEB, MSI or DMG.
+
+Add `--json` to either command for a single result with the version, action, status and next step. [Exit codes](../exit-codes/) distinguish an available manual update from a failed check or installation.

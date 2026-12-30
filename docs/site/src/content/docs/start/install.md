@@ -30,7 +30,7 @@ sonjoo --help
 sonjoo self doctor
 ~~~
 
-`sonjoo self doctor` reports the engine version, history database location, embedded dashboard, Chromium availability and [optional agent skill compatibility](../../ai/agent-skills/#check-compatibility).
+`sonjoo self doctor` reports the engine version, history database location, embedded dashboard, Chromium availability and [optional agent skill compatibility](../../ai/agent-skills/#check-compatibility). It shows the last known stable version offline. Run [`sonjoo self update --check`](../../cli/commands/#check-for-cli-updates) to refresh the result without installing anything.
 
 If your shell cannot find `sonjoo`, add Cargo's binary directory to `PATH`. The default is `$HOME/.cargo/bin` on macOS and Linux and `%USERPROFILE%\.cargo\bin` on Windows. If you use `CARGO_INSTALL_ROOT`, look for `bin` under that directory.
 
@@ -44,7 +44,7 @@ Choose the file for your processor. The filename contains `aarch64` for ARM64 (i
 - <span id="windows"></span>**Windows x64 or Windows 11 ARM64.** Check **Settings → System → About → System type**. Open the unsigned MSI, finish the setup, and choose **Sonjoo** from the Start menu. The MSI also installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`.
 - <span id="linux"></span>**Linux x64 or ARM64.** On Ubuntu 22.04, 24.04, or 26.04, or on Debian 12, open the DEB with your package installer. You can also run `sudo apt install ./sonjoo-vX.Y.Z-x86_64-unknown-linux-gnu.deb` with the downloaded filename. Open **Sonjoo** from the application menu.
 
-On macOS and Linux, extract the verified portable archive and run the executable with `--version`. Add the directory containing the executable to `PATH` for shell use. [Platform checksum commands and release packaging](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#download-and-run)
+On macOS and Linux, extract the verified portable archive and run the executable with `--version`. Add the directory containing the executable to `PATH` for shell use. Keep the extracted folder intact for [direct terminal updates](../../cli/commands/#update-a-portable-cli). [Platform checksum commands and release packaging](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#download-and-run)
 
 ### If macOS blocks the first launch
 

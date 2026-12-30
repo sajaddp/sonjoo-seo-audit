@@ -38,11 +38,21 @@ git push origin "v$version"
 
 The tag must match the Cargo version. To supply release notes, include `docs/releases/vX.Y.Z.md` in the tagged commit. If the file is absent or empty, GitHub generates the notes.
 
+To flag withdrawn builds in CLI checks, add a separate line such as `<!-- sonjoo-withdrawn: 1.2.3, 1.2.4 -->` to the latest stable release notes. Use exact versions without a leading `v` and carry the list into subsequent releases. Omit the line if there are no withdrawals. Publish a safe replacement as the latest stable release before listing a withdrawn build. The CLI never infers a withdrawal from a missing tag.
+
 The documentation deployment reads the latest published tag and uploaded assets from GitHub after publication. Keep the local download snapshot in `docs/site/src/lib/release.json` tied to a published release.
 
 Once the version check passes, GitHub runs all development checks and builds and tests the packages in parallel. Each tag builds its own bundle, independently of any run on `main` or manual rehearsal.
 
-Publishing requires both jobs to succeed. The publisher downloads the immutable bundle by artifact ID from the same run, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
+Publishing requires both jobs to succeed. The publisher downloads the immutable bundle by artifact ID from the same run, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. The publisher uses GitHub artifact attestations to sign `SHA256SUMS` before publication. This uses the workflow identity and requires no Apple or Windows certificate. If attestation fails, do not publish an unsigned replacement. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
+
+For a published tag, verify the downloaded checksum file with a current GitHub CLI before testing a portable upgrade. Set `version` to the release version without the leading `v`.
+
+~~~sh
+gh attestation verify SHA256SUMS --hostname github.com --repo sajaddp/sonjoo-seo-audit \
+  --signer-workflow sajaddp/sonjoo-seo-audit/.github/workflows/release.yml \
+  --source-ref "refs/tags/v$version" --deny-self-hosted-runners
+~~~
 
 ## Download and run
 

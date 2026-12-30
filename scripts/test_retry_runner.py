@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from retry_runner import ACQUISITION_ERROR, retryable
+from retry_runner import ACQUISITION_ERROR, retry_failed_jobs, retryable
 
 
 class RunnerRetryTests(unittest.TestCase):
@@ -25,6 +25,16 @@ class RunnerRetryTests(unittest.TestCase):
         self.assertFalse(self.check(self.job, dict(self.gate, name="Rust checks")))
         self.assertFalse(self.check(dict(self.job, runner_name="runner")))
         self.assertFalse(self.check(self.gate))
+
+    def test_retry_uses_the_failed_jobs_endpoint_only_for_eligible_runs(self):
+        with patch("retry_runner.subprocess.run") as request, patch("retry_runner.retryable", side_effect=[False, True]):
+            retry_failed_jobs("a/b", self.run)
+            request.assert_not_called()
+            retry_failed_jobs("a/b", self.run)
+            request.assert_called_once_with(
+                ["gh", "api", "-X", "POST", "repos/a/b/actions/runs/45/rerun-failed-jobs"],
+                check=True, timeout=30,
+            )
 
     def test_exclude_other_workflows_forks_and_exhausted_attempts(self):
         for change in (dict(run_attempt=3), dict(head_repository={"full_name": "fork/b"}),

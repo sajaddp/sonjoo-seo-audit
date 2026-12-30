@@ -1,4 +1,5 @@
 mod skill;
+mod updates;
 use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
@@ -345,7 +346,7 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Check local development setup
+    /// Check the local installation and release status.
     #[command(name = "self")]
     SelfCommand {
         #[command(subcommand)]
@@ -363,6 +364,14 @@ enum SelfCommands {
     Doctor {
         #[arg(short = 'v', long)]
         verbose: bool,
+    },
+    /// Update a portable CLI or show how to update a managed installation.
+    Update {
+        /// Only check for a release. Do not change the installation.
+        #[arg(long)]
+        check: bool,
+        #[arg(long)]
+        json: bool,
     },
 }
 #[derive(Subcommand)]
@@ -760,6 +769,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 resolve_output_target(a.format, a.json || a.summary, a.output, &config["output"]);
             let format = format.as_str();
             let gzip = format == "json.gz";
+            let show_update = updates::background(
+                format == "console" && !a.json && !a.summary && output.is_none(),
+            );
             // Console crawls report page progress. Structured output shows rule events in verbose mode.
             config["_runtime"]["cliProgress"] = json!(if format == "console" {
                 !opts.crawl
@@ -882,6 +894,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             if let Some(reason) = gate_reason.filter(|_| !a.summary) {
                 eprintln!("Exit 1: {reason}");
             }
+            show_update();
             Ok(code)
         }
         Commands::Donate => {
@@ -953,6 +966,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 let journal = crawl_store::CrawlJournal::create(output, &opts, &config)?;
                 (journal, opts, config)
             };
+            let show_update = updates::background(output.is_none());
             let id = journal.id();
             println!(
                 "Starting crawl...\n  URL: {}\n  Max pages: {}\n  Crawl ID: {id}\n  Resume with: sonjoo crawl --resume {id}",
@@ -994,6 +1008,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             if let Some(directory) = output {
                 println!("  Run from the output directory: {}", directory.display());
             }
+            show_update();
             Ok(0)
         }
         Commands::Analyze {
@@ -1048,6 +1063,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 opts.url,
                 collected.page_count()
             );
+            let show_update = updates::background(!json);
             opts.measure_cwv &= opts.mobile;
             opts.simulate_interaction = false;
             opts.categories = cats;
@@ -1102,6 +1118,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             if let Some(reason) = gate_reason {
                 eprintln!("Exit 1: {reason}");
             }
+            show_update();
             Ok(code)
         }
         Commands::Desktop { action } => {
@@ -1291,6 +1308,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
         Commands::SelfCommand {
             command: SelfCommands::Doctor { verbose },
         } => doctor(verbose),
+        Commands::SelfCommand {
+            command: SelfCommands::Update { check, json },
+        } => Ok(updates::update(check, json)),
         Commands::Db { command } => db_command(command),
     }
 }
@@ -1305,6 +1325,16 @@ fn prompt(question: &str, default: &str) -> Result<String> {
         line.trim().into()
     })
 }
+fn prepare_home(home: &Path) -> io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(home)
+}
+
 fn config_command(
     key: Option<String>,
     value: Option<String>,
@@ -1401,7 +1431,8 @@ fn config_command(
         );
         return Ok(0);
     }
-    let effective = config::load_cli_config(&cwd, &json!({}), path.as_deref())?;
+    let mut effective = config::load_cli_config(&cwd, &json!({}), path.as_deref())?;
+    effective.config["updates"] = json!({"enabled": updates::enabled(&storage::home())});
     if json_mode && (list || key.is_none() || key.as_deref() == Some("show")) {
         println!("{}", serde_json::to_string_pretty(&effective.config)?);
         return Ok(0);
@@ -1454,7 +1485,11 @@ fn config_command(
     }
     let key = key.unwrap();
     if let Some(raw) = value.filter(|s| !s.is_empty()) {
+        if key == "updates.enabled" && (!global || !matches!(raw.as_str(), "true" | "false")) {
+            bail!("Use sonjoo config updates.enabled true|false --global")
+        }
         let path = if global {
+            prepare_home(&storage::home())?;
             config::global_settings_path()
         } else {
             config::project_settings_path(&cwd)
@@ -2045,6 +2080,7 @@ fn doctor(verbose: bool) -> Result<u8> {
     };
     let browser = sonjoo::browser::discover_executable().ok();
     println!("Sonjoo Doctor");
+    updates::doctor();
     println!("  ✓ Rust engine {}", env!("CARGO_PKG_VERSION"));
     let stats = if store.path.try_exists()? {
         let stats = store.inspect_history(verbose)?;

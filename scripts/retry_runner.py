@@ -55,13 +55,15 @@ def retryable(repo, run):
     return current["run_attempt"] == run["run_attempt"] and current["conclusion"] == "failure"
 
 
-if __name__ == "__main__":
-    repository = os.environ["GITHUB_REPOSITORY"]
-    with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
-        run = json.load(event)["workflow_run"]
+def retry_failed_jobs(repository, run):
     if retryable(repository, run):
         print(f"Retrying failed jobs in run {run['id']} after hosted runner acquisition failure")
-        subprocess.run(["gh", "api", "-X", "POST", f"repos/{repository}/actions/runs/{run['id']}/rerun-failed"],
+        subprocess.run(["gh", "api", "-X", "POST", f"repos/{repository}/actions/runs/{run['id']}/rerun-failed-jobs"],
                        check=True, timeout=30)
     else:
         print("No eligible runner acquisition failure.")
+
+
+if __name__ == "__main__":
+    with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
+        retry_failed_jobs(os.environ["GITHUB_REPOSITORY"], json.load(event)["workflow_run"])
