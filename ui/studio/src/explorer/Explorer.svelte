@@ -180,7 +180,11 @@
       }
       if (signal.aborted) return;
       const shouldFocus = focus && [pending, document.body].includes(document.activeElement);
+      const origin = !route.from && opener?.isConnected && opener.dataset.crawlUrl === url ? opener.dataset : null;
       detail = { Component, payload, options: {
+        from: route.from,
+        reason: origin?.reason, topic: origin?.topic,
+        indexFilter: !route.from && (applied.has('indexability') || applied.has('canonicalState')),
         context, coverage: scope?.coverage ?? context.result.extras?.crawlIndex?.coverage, selectedRule: ruleId, ruleHref: context.ruleHref,
         urlHref: next => urlDetailHref(next, selected?.from),
         loadSection: (section, offset, limit) => getDetail({ section, offset, limit }),
@@ -214,7 +218,7 @@
       const row = grid.selectUrl(url);
       if (roster.contains(origin) && origin.dataset.crawlUrl === url) opener = origin;
       else if (!selected) opener = row;
-      inspector.show(href, t(label));
+      inspector.show(href, t(!from && opener?.isConnected && opener.dataset.reason ? 'Back to analysis' : label));
       if (url === selected?.url && selected.ruleId === ruleId && !failure) {
         selected = route;
         if (focus) focusDetail();

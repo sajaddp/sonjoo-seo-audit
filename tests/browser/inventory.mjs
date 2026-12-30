@@ -987,6 +987,12 @@ try {
   await histogram.getByRole('combobox').selectOption({ label: 'Shortest observed link distance' });
   await histogram.getByRole('button', { name: '0', exact: true }).click();
   await histogram.getByRole('button', { name: /Export JSON · 1–1/ }).waitFor();
+  const depthResult = histogram.locator('[data-crawl-url]').first();
+  await depthResult.press('Enter');
+  const drawer = main.locator('#crawl-url-view');
+  await drawer.locator('[data-analysis]').filter({ hasText: 'Shortest observed link distance · 0' }).waitFor();
+  await drawer.getByRole('link', { name: 'Back to analysis' }).click();
+  await depthResult.and(page.locator(':focus')).waitFor();
   await pageNumber.fill('2');
   await pageNumber.press('Enter');
   await matchResult('Showing 51–68 of 68 URLs');

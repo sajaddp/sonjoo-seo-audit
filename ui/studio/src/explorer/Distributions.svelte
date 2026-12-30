@@ -192,7 +192,9 @@
           <DataTable {label} headers={distributionColumns(metric)}>
             {#each rows.slice(offset, offset + 50) as row}
               <tr>
-                <td><InventoryLink url={row.url}/></td>
+                <td><InventoryLink url={row.url} reason={t(metric) + ' · ' + t(label)}
+                  topic={metric.startsWith('Canonical') || metric === canonicalGroups ? 'index' :
+                    ['Link score by shortest link distance', 'Distinct referring pages · all link types', 'Followed incoming occurrences'].includes(metric) ? 'links' : 'distribution'}/></td>
                 {#if metric.startsWith('Content comparison') || metric.startsWith('Duplicate group')}
                   <td>{t(comparisonState(row))}{#if row.comparison?.similar} · <InventoryLink url={row.comparison.similar}/>{/if}</td>
                   <td>

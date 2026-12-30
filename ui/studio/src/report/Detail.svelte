@@ -124,7 +124,7 @@ const briefCount = (count, label) => Number.isFinite(count)
   {#if safeAddress(value)}
     <a href={safeAddress(value)} dir="ltr" rel="noopener noreferrer" target="_blank">{value}</a>
     {#if inspect && context.architectureAvailable}
-      <a href={urlDetailHref(value,from)} class="report-inspect-url" aria-label={t('Inspect URL')+' '+isolateLtr(value)}>{t('Inspect URL')}</a>
+      <a href={urlDetailHref(value, from, entry.id === 'links-broken-internal' ? entry.id : undefined)} class="report-inspect-url" aria-label={t('Inspect URL')+' '+isolateLtr(value)}>{t('Inspect URL')}</a>
     {/if}
   {:else}<span>{value || '—'}</span>{/if}
 {/snippet}

@@ -131,7 +131,8 @@
   <DataTable label={t('Matching URLs')} headers={['URL', group.m.label, 'Evidence']}>
     {#each group.rows.slice(page, page + pageSize) as item}
       <tr>
-        <td><InventoryLink url={item.url}/></td>
+        <td><InventoryLink url={item.url} topic={switchable ? 'links' : 'performance'}
+          reason={[!switchable && label, t(group.m.label), Number.isFinite(item.value) && String(item.value), (!switchable || !Number.isFinite(item.value)) && t(item.band)].filter(Boolean).join(' · ')}/></td>
         <td>{item.value ?? '—'}</td>
         <td>{#if item.evidence}<details><summary>{t('Evidence')}</summary><pre>{JSON.stringify(item.evidence, null, 2)}</pre></details>{:else}{t(item.band)}{/if}</td>
       </tr>

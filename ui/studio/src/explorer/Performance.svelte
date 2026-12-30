@@ -54,11 +54,14 @@
   let inventory = $state.raw([]);
   let records = $state.raw([]);
   let band = $state(null);
+  function resultBand(row) {
+    return row.state || (row.error ? 'Unavailable' : row.unavailableRequests ? 'Partial local run'
+      : row.scope === 'origin' ? 'Origin fallback' : performanceBand(metric, row.metrics?.[metric]));
+  }
   let groups = $derived.by(() => {
     const map = new Map();
     for (const row of records) {
-      const label = row.state || (row.error ? 'Unavailable' : row.unavailableRequests ? 'Partial local run'
-        : row.scope === 'origin' ? 'Origin fallback' : performanceBand(metric, row.metrics?.[metric]));
+      const label = resultBand(row);
       if (!map.has(label)) map.set(label, []);
       map.get(label).push(row);
     }
@@ -319,7 +322,8 @@
           {#each groups.get(band) ?? records as row}
             {const address = $derived(row.address || row.final)}
             <tr>
-              <td><InventoryLink url={row.url}/>{#if address && address !== row.url}<p>{t('Measured at ')}<bdi>{address}</bdi></p>{/if}</td>
+              <td><InventoryLink url={row.url} topic="performance"
+                reason={[t(sources[row.source]), row.device && t(row.device), t(label), String(row.metrics?.[metric] ?? '—'), t(resultBand(row))].filter(Boolean).join(' · ')}/>{#if address && address !== row.url}<p>{t('Measured at ')}<bdi>{address}</bdi></p>{/if}</td>
               <td>{row.metrics?.[metric] ?? '—'}</td>
               <td>{row.unavailableRequests ? t('Partial local run') + ' · ' + counted(row.unavailableRequests, 'unavailable request') : row.scope || t(sources[row.source])}</td>
               <td>{row.state ? '—' : (row.at || t('Unknown')) + ' · ' + (row.version || t('Version unavailable'))}</td>
