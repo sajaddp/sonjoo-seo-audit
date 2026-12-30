@@ -2,8 +2,6 @@
 
 [![Development checks](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml)
 [![M8ven Score](https://m8ven.ai/badge/mcp/sajaddp/sonjoo-seo-audit)](https://m8ven.ai/mcp/sajaddp/sonjoo-seo-audit?s=readme)
-[![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/sajaddp-sonjoo-audit/badge)](https://www.skillsdirectory.com/skills/sajaddp-sonjoo-audit)
-[![SaferSkills 100/100](https://saferskills.ai/badge/498095dd-4349-428c-94a5-71da38dbd68a/100.svg)](https://saferskills.ai/scans/498095dd-4349-428c-94a5-71da38dbd68a)
 
 **[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · **[Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)** · [Interactive sample report](https://sajaddehshiri.ir/sonjoo-seo-audit/#what-a-finding-looks-like)
 
