@@ -39,7 +39,7 @@ const steps: Record<string, string> = {
   ) : (
     <div>
       <p><a href={repo + '/releases/latest'}><Icon name="download" size="1.05rem" />Download {version} from GitHub</a></p>
-      <small>Portable setup guides for the next release</small>
+      <small>Portable setup guides for v1.9.1</small>
       <div class="download-links">
         {platforms.map((os) => <a href={install + '#' + os.toLowerCase()} aria-label={`${os} install guide`}>{os}</a>)}
       </div>
