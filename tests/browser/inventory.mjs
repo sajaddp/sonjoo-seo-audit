@@ -580,6 +580,11 @@ try {
   assert.equal(await overviewButton.getAttribute('aria-expanded'), 'true');
   await panels.first().getByText('225 of 225 measured').waitFor();
   await panels.first().getByRole('button', { name: 'Good · LCP · ms', exact: true }).waitFor();
+  assert.equal(await panels.first().locator('progress').count(), 1);
+  await panels.nth(1).getByText('100.0%', { exact: true }).waitFor();
+  assert.equal(await panels.nth(1).locator('progress').count(), 0);
+  await panels.last().getByText(/INP requires user interactions/).waitFor();
+  assert.equal(await panels.last().locator('progress').count(), 0);
   await panels.last().getByRole('button', { name: 'Synthetic interaction' }).click();
   const syntheticDownload = page.waitForEvent('download');
   await lab.getByRole('button', { name: /Export JSON · 1–70/ }).click();
@@ -590,8 +595,24 @@ try {
   page.off('request', trackProvider);
   await overviewButton.click();
   await page.unroute(mockCrawl);
+  await page.route(mockCrawl, route => route.fulfill({ json: { total: 3, rows:
+    [{ inpMs: 120 }, { syntheticInpMs: 310 }, {}].map((row, i) => ({ ...row, url: 'https://example.org/' + i })) } }));
+  await overviewButton.click();
+  await panels.last().getByText('1 of 3 measured').waitFor();
+  assert.equal(await panels.last().locator('progress').count(), 1);
+  await overviewButton.click();
   await lab.getByText('Load filtered URLs').click();
   const urls = lab.locator('select[multiple]');
+  await urls.selectOption(['0','1','2']);
+  const measure = lab.getByRole('combobox', { name: 'Metric', exact: true });
+  await measure.selectOption('interaction-to-next-paint');
+  await lab.getByRole('button', { name: 'Show recorded results' }).click();
+  await lab.getByText('310 · Synthetic interaction').waitFor();
+  assert.equal(await lab.locator('.measurement-bands progress').count(), 1);
+  assert.equal(await lab.locator('.measurement-bands').getByText('33.3%').count(), 3);
+  await measure.selectOption('largest-contentful-paint');
+  await page.unroute(mockCrawl);
+  await lab.getByText('Load filtered URLs').click();
   await urls.locator('option').nth(1).waitFor({state:'attached'});
   assert(await lab.getByRole('button', { name: 'Show recorded results' }).isDisabled());
   await lab.getByRole('combobox', { name: 'Source', exact: true }).selectOption('local');

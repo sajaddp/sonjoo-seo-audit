@@ -9,11 +9,21 @@ export const metrics = {
   'speed-index': ['Speed Index · ms'],
   'server-response-time': ['Server response · ms'],
 };
+export function performanceRanges(key) {
+  return metrics[key][1] == null ? ['<500 ms', '500–<2000 ms', '2000+ ms'] : ['Good', 'Needs improvement', 'Poor'];
+}
 export function performanceBand(key, value) {
   if (!Number.isFinite(value) || value < 0) return 'Missing';
   const [, low, high] = metrics[key];
   if (low == null) return value < 500 ? '<500 ms' : value < 2000 ? '500–<2000 ms' : '2000+ ms';
   return value <= low ? 'Good' : value <= high ? 'Needs improvement' : 'Poor';
+}
+
+export function recordedBand(key, value, syntheticInpMs) {
+  if (key === 'interaction-to-next-paint' && !Number.isFinite(value) && Number.isFinite(syntheticInpMs)) {
+    return 'Synthetic interaction';
+  }
+  return performanceBand(key, value);
 }
 
 // Resolve one sample per inventory URL and source/device, newest first.
@@ -33,7 +43,7 @@ export function performanceMeasures(source, device, samples) {
     const [label, good, poor] = metrics[key];
     return {
       label, good, poor,
-      order: good == null ? ['<500 ms', '500–<2000 ms', '2000+ ms'] : ['Good', 'Needs improvement', 'Poor'],
+      order: performanceRanges(key),
       read(row) {
         const id = address(row.url);
         const sample = samplesByUrl.get(id);
@@ -42,12 +52,10 @@ export function performanceMeasures(source, device, samples) {
           if (owners.get(id) !== row.url) return { band: 'Query variant' };
         }
         if (source === 'browser') {
-          if (key === 'interaction-to-next-paint' && Number.isFinite(row.syntheticInpMs)) {
-            return { band: 'Synthetic interaction', value: row.syntheticInpMs };
-          }
           if (row.measurement === 'fetch-failed' || row.domChanges === 'Failed') return { band: 'Failed' };
           const value = row[fields[key]];
-          return { band: performanceBand(key, value), value };
+          const band = recordedBand(key, value, row.syntheticInpMs);
+          return { band, value: band === 'Synthetic interaction' ? row.syntheticInpMs : value };
         }
         const value = sample?.metrics?.[key];
         const band = sample?.error ? 'Failed' : sample?.unavailableRequests ? 'Partial local run'

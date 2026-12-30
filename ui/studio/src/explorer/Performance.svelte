@@ -6,7 +6,7 @@
   import { clearFieldCache, download, fieldAddress, fieldObservation } from '../../../workbench/tools.js';
   import Icon from '../Icon.svelte';
   import Bands from './Bands.svelte';
-  import { performanceMeasures, metrics, performanceBand } from '../../../workbench/performance.js';
+  import { performanceMeasures, metrics, recordedBand, performanceRanges } from '../../../workbench/performance.js';
   import DataTable from '../start/DataTable.svelte';
   import InventoryLink from './InventoryLink.svelte';
 
@@ -56,7 +56,7 @@
   let band = $state(null);
   function resultBand(row) {
     return row.state || (row.error ? 'Unavailable' : row.unavailableRequests ? 'Partial local run'
-      : row.scope === 'origin' ? 'Origin fallback' : performanceBand(metric, row.metrics?.[metric]));
+      : row.scope === 'origin' ? 'Origin fallback' : recordedBand(metric, row.metrics?.[metric], row.syntheticInpMs));
   }
   let groups = $derived.by(() => {
     const map = new Map();
@@ -67,7 +67,8 @@
     }
     return map;
   });
-  let measured = $derived(records.filter(r => !r.error && !r.unavailableRequests && r.scope !== 'origin' && Number.isFinite(r.metrics?.[metric])).length);
+  const ranges = $derived(performanceRanges(metric));
+  const measured = $derived(ranges.reduce((n, name) => n + (groups.get(name)?.length ?? 0), 0));
 
   onDestroy(() => { controller?.abort(); checking?.abort(); });
 
@@ -84,6 +85,8 @@
     const { url } = row;
     if (source === 'browser') return {
       source, url, device: 'Recorded profile', version: context.audit?.engineVersion, at: context.result.timestamp,
+      state: row.measurement === 'fetch-failed' || row.domChanges === 'Failed' ? 'Failed' : undefined,
+      syntheticInpMs: row.syntheticInpMs,
       metrics: { 'largest-contentful-paint': row.lcpMs, 'cumulative-layout-shift': row.cls, 'interaction-to-next-paint': row.inpMs },
     };
     if (source === 'crux') {
@@ -302,15 +305,19 @@
       {const [label, good, poor] = $derived(metrics[metric])}
       <div class="stack measurement-bands">
         <strong>{t(sources[source])} · {t(records[0].device)}</strong>
-        <p>{good == null ? t('Illustrative ranges in milliseconds') :
+        {#if measured}
+          <p>{good == null ? t('Illustrative ranges in milliseconds') :
           t('{label} · Good ≤ {good} · Needs improvement ≤ {poor} · Poor > {poor} (web.dev)', { label: t(label), good, poor })}</p>
+        {:else if metric === 'interaction-to-next-paint' && (groups.has('Missing') || groups.has('Synthetic interaction'))}
+          <p>{t('INP requires user interactions. Synthetic tests do not count as real interactions.')}</p>
+        {/if}
         <p>{t(source === 'crux' ? '{measured} of {count} distinct page addresses measured. Query variants count once. Origin data is excluded from page results.'
           : 'Pages measured ({measured}/{count}). Shares use all selected URLs. Lab timings are diagnostic.', { measured, count: records.length })}</p>
         <DataTable label={t('Performance bands')} headers={[label, 'URLs', 'Share']}>
           {#each [...groups] as [name, rows] (name)}
             <tr>
               <td><button type="button" aria-pressed={band === name} onclick={() => band = band === name ? null : name}>{t(name)}</button></td><td>{rows.length}</td>
-              <td><bdi dir="ltr">{(100 * rows.length / records.length).toFixed(1)}%</bdi><progress aria-hidden="true" max={records.length} value={rows.length}></progress></td>
+              <td><bdi dir="ltr">{(100 * rows.length / records.length).toFixed(1)}%</bdi>{#if ranges.includes(name)}<progress aria-hidden="true" max={records.length} value={rows.length}></progress>{/if}</td>
             </tr>
           {/each}
         </DataTable>
@@ -321,10 +328,12 @@
         <DataTable label={t(label)} headers={['Page', label, 'Scope', 'Time / version', 'Diagnostics']}>
           {#each groups.get(band) ?? records as row}
             {const address = $derived(row.address || row.final)}
+            {const state = $derived(resultBand(row))}
+            {const value = $derived(state === 'Synthetic interaction' ? row.syntheticInpMs : row.metrics?.[metric])}
             <tr>
               <td><InventoryLink url={row.url} topic="performance"
-                reason={[t(sources[row.source]), row.device && t(row.device), t(label), String(row.metrics?.[metric] ?? '—'), t(resultBand(row))].filter(Boolean).join(' · ')}/>{#if address && address !== row.url}<p>{t('Measured at ')}<bdi>{address}</bdi></p>{/if}</td>
-              <td>{row.metrics?.[metric] ?? '—'}</td>
+                reason={[t(sources[row.source]), row.device && t(row.device), t(label), String(value ?? '—'), t(state)].filter(Boolean).join(' · ')}/>{#if address && address !== row.url}<p>{t('Measured at ')}<bdi>{address}</bdi></p>{/if}</td>
+              <td>{value ?? '—'}{#if state === 'Synthetic interaction'}{' · '}{t(state)}{/if}</td>
               <td>{row.unavailableRequests ? t('Partial local run') + ' · ' + counted(row.unavailableRequests, 'unavailable request') : row.scope || t(sources[row.source])}</td>
               <td>{row.state ? '—' : (row.at || t('Unknown')) + ' · ' + (row.version || t('Version unavailable'))}</td>
               <td>{#if row.state || row.error}{t(row.state) || row.error}

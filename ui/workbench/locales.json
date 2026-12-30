@@ -9,6 +9,7 @@
     "tr": {"name": "Türkçe", "dir": "ltr"}
   },
   "messages": {
+    "INP requires user interactions. Synthetic tests do not count as real interactions.": {"fa": "برای سنجش INP به تعامل کاربر نیاز است. تعامل شبیه‌سازی‌شده در این شاخص حساب نمی‌شود.", "ar": "يتطلب قياس INP تفاعلات المستخدم. لا تُحتسب التفاعلات المحاكية كتفاعلات حقيقية.", "zh-CN": "INP 需要用户互动。模拟测试不计入真实互动。", "ru": "Для INP нужны действия пользователей. Имитация взаимодействий не учитывается.", "tr": "INP için kullanıcı etkileşimleri gerekir. Simülasyonlar gerçek etkileşim sayılmaz."},
     "Example referring page": {"fa": "نمونهٔ صفحهٔ پیونددهنده", "ar": "مثال لصفحة مُحيلة", "zh-CN": "来源页面示例", "ru": "Пример ссылающейся страницы", "tr": "Örnek bağlantı veren sayfa"},
     "If this page is important, link to it from a relevant page closer to the starting URL.": {"fa": "اگر این صفحه مهم است، از صفحه‌ای مرتبط و نزدیک‌تر به صفحهٔ آغاز خزش به آن پیوند بدهید.", "ar": "إذا كانت هذه الصفحة مهمة، فأضف رابطًا إليها من صفحة ذات صلة أقرب إلى صفحة بدء الزحف.", "zh-CN": "如果此页面很重要，请从更靠近抓取起始页的相关页面链接到它。", "ru": "Если эта страница важна, добавьте ссылку на неё с подходящей страницы ближе к началу обхода.", "tr": "Bu sayfa önemliyse başlangıç adresine daha yakın, ilgili bir sayfadan bağlantı verin."},
     "Back to analysis": {"fa": "بازگشت به تحلیل", "ar": "العودة إلى التحليل", "zh-CN": "返回分析", "ru": "Вернуться к анализу", "tr": "Analize dön"},

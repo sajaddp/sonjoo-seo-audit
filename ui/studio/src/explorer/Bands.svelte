@@ -102,8 +102,12 @@
       <section>
         {#if !switchable}<h4>{t(m.label)}</h4>{/if}
         <p>{t('{count} of {total} measured', { count: quantity(m.measured), total: quantity(result.total) })}</p>
-        {#if m.good != null}
+        {#if m.label === 'INP · ms' && !m.measured && (m.counts.has('Missing') || m.counts.has('Synthetic interaction'))}
+          <small>{t('INP requires user interactions. Synthetic tests do not count as real interactions.')}</small>
+        {:else if m.good != null && m.measured}
           <small>{t('Good')} <bdi dir="ltr">≤ {m.good}</bdi> · {t('Needs improvement')} <bdi dir="ltr">≤ {m.poor}</bdi> · {t('Poor')} <bdi dir="ltr">&gt; {m.poor}</bdi></small>
+        {:else if !switchable && !m.measured}
+          <small>{t('No comparable page measurements for this selection.')}</small>
         {/if}
         <DataTable label={t(m.label)} headers={['Range', 'URLs', 'Share of matching URLs']}>
           {#each [...m.counts].sort(([a],[b]) => (m.order.indexOf(a) + 1 || 100) - (m.order.indexOf(b) + 1 || 100)) as [band, n]}
@@ -111,7 +115,7 @@
               <td><button type="button" class="inline-action" aria-label={switchable ? undefined : t(band) + ' · ' + t(m.label)}
                 aria-current={group?.m === m && group.band === band} onclick={() => open(m, band)}><bdi>{t(band)}</bdi></button></td>
               <td>{quantity(n)}</td>
-              <td><bdi dir="ltr">{n * 2000 < result.total ? '<0.1' : n < result.total && n * 2000 >= result.total * 1999 ? '>99.9' : (100 * n / result.total).toFixed(1)}%</bdi><progress aria-hidden="true" max={result.total} value={n}></progress></td>
+              <td><bdi dir="ltr">{n * 2000 < result.total ? '<0.1' : n < result.total && n * 2000 >= result.total * 1999 ? '>99.9' : (100 * n / result.total).toFixed(1)}%</bdi>{#if m.order.includes(band)}<progress aria-hidden="true" max={result.total} value={n}></progress>{/if}</td>
             </tr>
           {/each}
         </DataTable>
@@ -149,6 +153,7 @@
 <style>
   .band-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 16px; }
   section { min-width: 0; }
+  section:has(h4) { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-items: start; }
   section:only-child { grid-column: 1 / -1; }
   .band-charts tr { position: relative; }
   .band-charts tr:hover { background: var(--subtle); }

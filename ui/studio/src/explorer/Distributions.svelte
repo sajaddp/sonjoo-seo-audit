@@ -171,7 +171,7 @@
                       {#if row.excluded}{t('Excluded')}
                       {:else if data.population}
                         <div class="row">
-                          <meter min="0" max={data.population} value={row.count} aria-label={row.label}></meter>
+                          {#if row.key !== 'Unmeasured'}<meter min="0" max={data.population} value={row.count} aria-label={row.label}></meter>{/if}
                           {#if data.byGroup}{row.count} / {data.population} · {/if}{(100 * row.count / data.population).toFixed(1)}%
                         </div>
                       {:else}—{/if}
