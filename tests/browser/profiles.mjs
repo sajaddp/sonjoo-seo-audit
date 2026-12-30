@@ -369,9 +369,13 @@ try {
   assert.equal(await setup.getByRole('link', { name: 'Download Microsoft Edge' }).getAttribute('href'), 'https://www.microsoft.com/edge/download');
   await setup.locator('#audit-address').fill(site);
   await setup.locator('#run-audit:enabled').waitFor();
+  const retry = setup.getByRole('button', { name: 'Check again' });
+  await Promise.all([page.waitForResponse('**/api/info'), retry.press('Enter')]);
+  await browserHelp.waitFor();
+  assert(await retry.evaluate(button => button === document.activeElement));
   installed = true;
-  await setup.getByRole('button', { name: 'Check again' }).press('Enter');
-  await setup.locator('#audit-render:enabled').waitFor();
+  await retry.press('Enter');
+  await setup.locator('#audit-render:enabled:focus').waitFor();
   assert.equal(await setup.locator('#audit-address').inputValue(), site);
   assert.equal(await browserHelp.isVisible(), false);
   assert.deepEqual(errors, [], 'No uncaught errors across the crawl profile workflow');

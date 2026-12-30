@@ -408,6 +408,12 @@ test('the homepage keeps audit evidence and all manual installation paths availa
     await report.locator('details[data-finding] > summary').filter({ hasText: 'Missing meta description' }).click();
     assert.match(await report.locator('details[data-finding][open]').innerText(), /core-description-present.*http:\/\/127\.0\.0\.1:18765\/broken/s);
     const download = page.getByRole('region', { name: 'Download Sonjoo', exact: true });
+    const options = download.locator('summary').filter({ hasText: 'More options' });
+    const checksum = download.getByText('SHA256SUMS', { exact: true });
+    assert.ok(await download.getByRole('link', { name: 'Verify download' }).isVisible());
+    assert.ok(await checksum.isHidden());
+    await options.press('Enter');
+    assert.ok(await checksum.isVisible());
     const portable = await download.locator('.package-files a').count();
     if (!portable) {
       const latest = download.getByRole('link', { name: /^Download v.* from GitHub$/ });

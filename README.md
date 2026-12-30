@@ -16,7 +16,7 @@ Sonjoo is an open-source technical SEO crawler for Windows, macOS on Apple silic
 
 ## Quick start
 
-1. [Open the download](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/) for your computer. Sonjoo opens in your browser.
+1. [Follow the steps for your computer](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/). Sonjoo opens in your browser.
 2. Enter your website address and select **Run audit**.
 3. Open **Issues**. Fix a problem, then select **Validate fix**.
 

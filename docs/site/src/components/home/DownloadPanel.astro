@@ -38,18 +38,24 @@ const steps: Record<string, string> = {
     </ul>
   ) : (
     <div>
-      <p><a href={repo + '/releases/latest'}>Download {version} from GitHub</a> · Portable desktop packages start with the next release.</p>
+      <p><a href={repo + '/releases/latest'}><Icon name="download" size="1.05rem" />Download {version} from GitHub</a></p>
+      <small>Portable setup guides for the next release</small>
       <div class="download-links">
-        {platforms.map((os) => <a href={install + '#' + os.toLowerCase()}>{os} install guide</a>)}
+        {platforms.map((os) => <a href={install + '#' + os.toLowerCase()} aria-label={`${os} install guide`}>{os}</a>)}
       </div>
     </div>
   )}
-  <div class="download-links">
+  <div class="download-options">
     <a href={install + '#verify-your-download'}>Verify download</a>
-    {mcpb && <a href={mcpb}>MCP bundle (.mcpb)</a>}
-    <a href={checksums}>SHA256SUMS</a>
-    <a href={install + '#build-and-verify-the-cli'}>Build from source</a>
-    <a href={repo + '/releases'}>All releases</a>
+    <details>
+      <summary>More options</summary>
+      <div class="download-links">
+        {mcpb && <a href={mcpb}>MCP bundle (.mcpb)</a>}
+        <a href={checksums}>SHA256SUMS</a>
+        <a href={install + '#build-and-verify-the-cli'}>Build from source</a>
+        <a href={repo + '/releases'}>All releases</a>
+      </div>
+    </details>
   </div>
 </section>
 

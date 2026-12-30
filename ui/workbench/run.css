@@ -82,6 +82,8 @@
 .run-toggle small { display: block; margin-block-start: 2px; }
 .run-browser:has(.run-toggle) .run-hint, .run-temporary { margin-inline-start: 25px; }
 .run-browser .run-hint + .row { margin-block-start: 6px; }
+.run-browser .row a { display: inline-flex; align-items: center; gap: 4px; min-block-size: 32px; }
+@media (pointer: coarse) { .run-browser .row a { min-block-size: 44px; } }
 .run-browser a.run-hint { color: var(--accent); }
 .run-jump, .run-browser .run-hint:empty { display: none; }
 .run-google { min-width: 0; margin: 0; padding: 0; border: 0; }

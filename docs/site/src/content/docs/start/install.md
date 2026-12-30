@@ -3,7 +3,9 @@ title: Install the Sonjoo dashboard and CLI
 description: Install the Sonjoo dashboard on macOS, Windows, or Linux, or build the CLI and local MCP server from source and verify setup.
 ---
 
-[Download Sonjoo](../../#download-sonjoo) for your computer. The dashboard opens in your default browser and runs on your computer. Portable packages include the CLI and local MCP server. If the latest published version predates portable desktop downloads, follow that release’s instructions.
+[Download Sonjoo](../../#download-sonjoo) for your computer. The dashboard runs locally in your browser. Each portable package includes the CLI and MCP server.
+
+For older packages, follow the instructions on the [release page](https://github.com/sajaddp/sonjoo-seo-audit/releases).
 
 ## Open your download
 
@@ -29,9 +31,13 @@ For a damaged-app alert, leave that copy closed. Download a fresh ZIP from the o
 
 ## Enable browser measurements
 
-A regular audit works without Chromium. For JavaScript and performance checks, Sonjoo looks for [Google Chrome](https://www.google.com/chrome/), [Microsoft Edge](https://www.microsoft.com/edge/download) or Chromium. Install one and refresh the dashboard. On Linux ARM64 use your distribution’s Chromium package. If Doctor cannot find it, set `SONJOO_CHROMIUM` to the full path of the executable before starting Sonjoo. In PowerShell, set it with `$env:SONJOO_CHROMIUM = 'C:\path\to\chrome.exe'`. Run Doctor again to check the path.
+Sonjoo automatically detects Chrome, Edge or Chromium. If none is available, the audit still runs without JavaScript and speed checks.
 
-Audits request rendered content and lab measurements by default. If Chromium is unavailable, HTTP checks still run and browser measurements are unavailable. Use `--no-render` or clear **Render with Chromium** for HTTP-only checks. See [what an unmeasured rule means](../../guides/reports-and-coverage/#why-was-a-rule-not-measured).
+To enable these checks, install [Google Chrome](https://www.google.com/chrome/) or [Microsoft Edge](https://www.microsoft.com/edge/download), then select **Check again**. On Linux ARM64, install Chromium from your software manager.
+
+If detection fails, set `SONJOO_CHROMIUM` to the browser executable’s full path before starting Sonjoo. In PowerShell, use `$env:SONJOO_CHROMIUM = 'C:\path\to\chrome.exe'`. Run `sonjoo self doctor` to verify the path.
+
+For HTTP-only checks, clear **Render with Chromium** or use `--no-render`. See [why a rule was not measured](../../guides/reports-and-coverage/#why-was-a-rule-not-measured).
 
 ## Open the dashboard
 

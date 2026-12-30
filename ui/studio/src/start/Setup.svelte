@@ -477,6 +477,17 @@
     questionOpen = Boolean(fields.question);
   }
 
+  async function checkBrowser(event) {
+    if (findingInfo) return;
+    const button = event.currentTarget;
+    const focused = document.activeElement === button;
+    await loadOptions(true);
+    await tick();
+    if (focused && document.activeElement === document.body) {
+      (missingBrowser ? button : form?.querySelector('#audit-render'))?.focus();
+    }
+  }
+
   async function loadOptions(refresh = false) {
     findingInfo = true;
     try {
@@ -558,9 +569,7 @@
 <header class="page-header">
   <div class="page-heading">
     <h1 class="text-balance">{t(welcome ? 'What would you like to audit?' : 'New audit')}</h1>
-    <p class="page-description">{welcome && linked
-      ? t('Enter a website you have permission to check, then select “Run audit”.')
-      : t('Only audit sites you have permission to check.')}</p>
+    <p class="page-description">{t('Only audit sites you have permission to check.')}</p>
   </div>
 </header>
 {#if activeRun}
@@ -643,26 +652,26 @@
       </div>
       <div class="run-browser" hidden={privateRun}>
         {#if missingBrowser}
-          <p class="run-hint" role="status">{t('No compatible browser found. Install one for JavaScript and speed checks, or run a basic audit now.')}</p>
+          <p class="run-hint" role="status">{t(findingInfo ? 'Checking for a browser…' : 'No compatible browser found. This audit will skip JavaScript and speed checks.')}</p>
           {#if capabilities.chromiumOnly}
-            <p class="run-hint">{t('Install Chromium from your Linux software manager, then check again.')}</p>
+            <p class="run-hint">{t('Install Chromium from your Linux software manager.')}</p>
           {/if}
           <div class="row text-sm">
             {#if !capabilities.chromiumOnly}
-              <a href="https://www.google.com/chrome/" target="_blank" rel="noopener noreferrer">{t('Download Google Chrome')}</a>
-              <a href="https://www.microsoft.com/edge/download" target="_blank" rel="noopener noreferrer">{t('Download Microsoft Edge')}</a>
+              <a href="https://www.google.com/chrome/" target="_blank" rel="noopener noreferrer" aria-label={t('Download Google Chrome')}><Icon name="download" size={15}/><bdi>Chrome</bdi></a>
+              <a href="https://www.microsoft.com/edge/download" target="_blank" rel="noopener noreferrer" aria-label={t('Download Microsoft Edge')}><Icon name="download" size={15}/><bdi>Edge</bdi></a>
             {/if}
-            <button type="button" class="button lib-small-button" disabled={findingInfo} onclick={() => loadOptions(true)}>{t('Check again')}</button>
+            <button type="button" class="button lib-small-button" disabled={findingInfo} onclick={checkBrowser}>{t('Check again')}</button>
           </div>
         {:else}
           {@render toggle('measureCwv', 'audit-render', 'Render with Chromium', linked
             ? 'Follow JavaScript links and measure browser performance.' : 'Include JavaScript content and browser measurements.', privateRun, !defaults)}
-          {#if !defaults}<p class="run-hint" role="status">{t(findingInfo ? 'Checking Chromium availability…' : 'Chromium availability could not be determined.')}</p>{/if}
+          {#if !defaults}<p class="run-hint" role="status">{t(findingInfo ? 'Checking for a browser…' : 'Chromium availability could not be determined.')}</p>{/if}
         {/if}
       </div>
       <div class="run-browser" hidden={privateRun || !crawling}>
         {@render toggle('recordText', 'audit-text', 'Save text for content analysis',
-          'Save text locally for AI review and comparisons. Use only on authorized, non-sensitive pages. Choose optional AI review under Checks and collection.')}
+          'For AI review and comparisons. Save only authorized, non-sensitive text on this device.')}
         <a class="run-hint" href="/settings#ai" target="_blank" rel="noopener">{t('Set up AI')}</a>
       </div>
       <fieldset id="audit-google" tabindex="-1" class="run-google stack" hidden={privateRun}>
