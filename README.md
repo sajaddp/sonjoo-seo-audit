@@ -1,6 +1,8 @@
 # Sonjoo — Free SEO Audit Tool, Website Crawler and Log Analyzer
 
 [![Development checks](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml)
+[![Latest Release](https://img.shields.io/github/v/release/sajaddp/sonjoo-seo-audit?label=Latest%20Release)](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)
+[![Total Downloads](https://img.shields.io/github/downloads/sajaddp/sonjoo-seo-audit/total?label=Total%20Downloads)](https://github.com/sajaddp/sonjoo-seo-audit/releases)
 [![M8ven Score](https://m8ven.ai/badge/mcp/sajaddp/sonjoo-seo-audit)](https://m8ven.ai/mcp/sajaddp/sonjoo-seo-audit?s=readme)
 [![SaferSkills 100/100](https://saferskills.ai/badge/498095dd-4349-428c-94a5-71da38dbd68a/100.svg)](https://saferskills.ai/scans/498095dd-4349-428c-94a5-71da38dbd68a)
 
