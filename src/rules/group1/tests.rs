@@ -518,52 +518,133 @@ fn soft404_distinguishes_uncertain_rendered_and_actual_errors() {
     assert_eq!(assess(&c)["status"], "not-measured");
 }
 #[test]
-fn multilingual_missing_pages_require_the_same_corroboration() {
+fn soft404_localized_evidence_requires_meaningful_opening_text() {
+    // Both headings are tested without a generic 404 title masking a missed translation.
     let cases = [
         (
             "en",
             "Page not found",
             "The requested page could not be found.",
+            "We can't find that page",
+            "Sorry, we couldn't find the page you were looking for.",
+            "Home",
+            "HTTP status guide",
+            "Product temporarily unavailable",
         ),
-        ("fa", "صفحه یافت نشد", "صفحه مورد نظر یافت نشد."),
-        ("ar", "الصفحة غير موجودة", "الصفحة المطلوبة غير موجودة."),
-        ("he", "הדף לא נמצא", "הדף המבוקש לא נמצא."),
+        (
+            "fa",
+            "صفحه یافت نشد",
+            "صفحه مورد نظر یافت نشد.",
+            "صفحه پیدا نشد",
+            "صفحه مورد نظر پیدا نشد.",
+            "خانه",
+            "راهنمای خطای ۴۰۴",
+            "این محصول فعلا موجود نیست",
+        ),
+        (
+            "ar",
+            "الصفحة غير موجودة",
+            "الصفحة المطلوبة غير موجودة.",
+            "لم يتم العثور على الصفحة",
+            "عذرًا، لم نتمكن من العثور على الصفحة المطلوبة.",
+            "الرئيسية",
+            "دليل الخطأ ٤٠٤",
+            "هذا المنتج غير متوفر مؤقتًا",
+        ),
+        (
+            "he",
+            "הדף לא נמצא",
+            "הדף המבוקש לא נמצא.",
+            "העמוד לא נמצא",
+            "העמוד שחיפשת אינו קיים.",
+            "בית",
+            "מדריך שגיאה 404",
+            "המוצר אינו זמין זמנית",
+        ),
         (
             "de",
             "Seite nicht gefunden",
             "Die angeforderte Seite wurde nicht gefunden.",
+            "Seite nicht verfügbar",
+            "Die gesuchte Seite existiert nicht.",
+            "Startseite",
+            "Leitfaden zu Fehler 404",
+            "Produkt vorübergehend nicht verfügbar",
         ),
         (
             "fr",
             "Page introuvable",
             "La page demandée est introuvable.",
+            "Page non trouvée",
+            "La page que vous recherchez est introuvable.",
+            "Accueil",
+            "Guide des erreurs 404",
+            "Produit temporairement indisponible",
         ),
         (
             "es",
             "Página no encontrada",
             "No se ha encontrado la página solicitada.",
+            "Página no disponible",
+            "La página que buscas no existe.",
+            "Inicio",
+            "Guía del error 404",
+            "Producto temporalmente no disponible",
         ),
         (
             "pt",
             "Página não encontrada",
             "A página solicitada não foi encontrada.",
+            "Página não localizada",
+            "A página que você procura não existe.",
+            "Início",
+            "Guia do erro 404",
+            "Produto temporariamente indisponível",
         ),
         (
             "ru",
             "Страница не найдена",
             "Запрошенная страница не найдена.",
+            "Страница не существует",
+            "К сожалению, такой страницы нет.",
+            "Главная",
+            "Руководство по ошибке 404",
+            "Товар временно недоступен",
         ),
-        ("tr", "Sayfa bulunamadı", "Aradığınız sayfa bulunamadı."),
-        ("zh-Hans", "页面未找到", "您请求的页面不存在。"),
+        (
+            "tr",
+            "Sayfa bulunamadı",
+            "Aradığınız sayfa bulunamadı.",
+            "Sayfa mevcut değil",
+            "Aradığınız sayfa mevcut değil.",
+            "Ana sayfa",
+            "404 hatası rehberi",
+            "Ürün geçici olarak mevcut değil",
+        ),
+        (
+            "zh-Hans",
+            "页面未找到",
+            "您请求的页面不存在。",
+            "找不到页面",
+            "您访问的页面不存在。",
+            "首页",
+            "404 错误指南",
+            "商品暂时缺货",
+        ),
         (
             "ja",
             "ページが見つかりません",
             "お探しのページが見つかりません。",
+            "ページが見つかりませんでした",
+            "お探しのページは見つかりませんでした。",
+            "ホーム",
+            "404エラーの解説",
+            "この商品は一時的に在庫切れです",
         ),
     ];
-    for (lang, heading, body) in cases {
+    for (lang, heading, prose, alternative, other, home, guide, product) in cases {
         let html = format!(
-            "<html lang='{lang}'><title>404 | Store</title><main><h1>{heading}</h1><p>{body}</p></main>"
+            "<html lang='{lang}'><title>404 | Store</title><main><h1>{heading}</h1><p>{prose}</p></main>"
         );
         let mut context = Context::from_html("https://example.com/", &html);
         let mut out = vec![];
@@ -577,7 +658,137 @@ fn multilingual_missing_pages_require_the_same_corroboration() {
         soft404(&context, &mut out);
         assert_eq!(out[0]["status"], "pass", "{lang}: {}", out[0]);
         assert_eq!(out[0]["details"]["contentSource"], "rendered");
+
+        let check = |title: &str, h1: &str, body: &str, expected: &str| {
+            let html = format!(
+                "<html lang='{lang}'><title>{title}</title><main><h1>{h1}</h1>{body}</main>"
+            );
+            let mut c = Context::from_html("https://example.com/", &html);
+            let mut out = vec![];
+            soft404(&c, &mut out);
+            c.rendered_html = Some(html.clone());
+            soft404(&c, &mut out);
+            assert_eq!(out.len(), 2);
+            for (result, source) in out.iter().zip(["response", "rendered"]) {
+                assert_eq!(result["status"], expected, "{html}: {result}");
+                assert_eq!(result["details"]["contentSource"], source);
+                if expected == "fail" {
+                    let evidence = result["details"]["indicators"].as_array().unwrap();
+                    let has = |label: &str| {
+                        evidence
+                            .iter()
+                            .any(|s| s.as_str().unwrap().starts_with(label))
+                    };
+                    assert_eq!(has("title reads"), !title.is_empty(), "{html}");
+                    assert_eq!(has("primary H1 reads"), !h1.is_empty(), "{html}");
+                    let text = evidence
+                        .last()
+                        .unwrap()
+                        .as_str()
+                        .unwrap()
+                        .strip_prefix("primary text says ")
+                        .unwrap();
+                    assert!(
+                        text.chars().any(char::is_alphabetic) && !text.contains("404"),
+                        "{text}"
+                    );
+                }
+            }
+        };
+        for (label, sentence) in [(heading, prose), (heading, other), (alternative, other)] {
+            let body = format!("<p>{sentence}</p>");
+            check(label, label, &body, "fail");
+            check(label, "", &body, "fail");
+            check("", label, &body, "fail");
+        }
+        for prefix in ["404 - ", "404 – ", "404 — ", "404: ", "۴۰۴: ", "٤٠٤ - "] {
+            check(heading, heading, &format!("<p>{prefix}{prose}</p>"), "fail");
+        }
+        check(home, home, &format!("<p>{home}</p>"), "pass");
+        check(product, product, &format!("<p>{product}</p>"), "pass");
+        check(heading, heading, "", "not-measured");
+        check(
+            heading,
+            heading,
+            &format!("<blockquote>{prose}</blockquote>"),
+            "not-measured",
+        );
+        check(
+            heading,
+            heading,
+            &format!("<p>“{other}”</p>"),
+            "not-measured",
+        );
+        let title = format!("404 | {guide}");
+        check(
+            &title,
+            &title,
+            &format!("<p>404: {guide}.</p>"),
+            "not-measured",
+        );
     }
+}
+
+#[test]
+fn soft404_prefixes_and_configured_phrases_are_independent_signals() {
+    let assess = |title: &str, body: &str, options: Value| {
+        let mut c = Context::from_html(
+            "https://example.com/",
+            &format!("<title>{title}</title><h1>{title}</h1><p>{body}</p>"),
+        );
+        c.rule_options = options;
+        let mut out = vec![];
+        soft404(&c, &mut out);
+        out.pop().unwrap()
+    };
+    for body in [
+        "404",
+        "404:",
+        "404: How to handle a missing resource.",
+        "404: Not Found: How to configure HTTP responses.",
+    ] {
+        let result = assess("404 | HTTP status guide", body, Value::Null);
+        assert_eq!(result["status"], "not-measured");
+        assert_eq!(result["details"]["indicators"].as_array().unwrap().len(), 2);
+    }
+    for body in [
+        "Sorry, this page does not exist.",
+        "404 - Sorry, this page does not exist.",
+        "Sorry, we couldn’t find the page you’re looking for.",
+    ] {
+        assert_eq!(
+            assess("Page not found", body, Value::Null)["status"],
+            "fail"
+        );
+    }
+    for body in [
+        "صفحه مورد نظر شما یافت نشد.",
+        "۴۰۴ – صفحه‌ی موردنظر شما وجود ندارد.",
+        "صفحه  مورد‌نظر   شما پيدا نشد.",
+        "صفحه مورد نظر شما يافت نشد.",
+    ] {
+        assert_eq!(
+            assess("صفحه پيدا نشد", body, Value::Null)["status"],
+            "fail",
+            "{body}"
+        );
+    }
+    let compound = json!({"technical-soft-404":{"extra_body_phrases":["آگهی"]}});
+    assert_eq!(assess("404", "آگهی‌ها", compound)["status"], "not-measured");
+    let numeric = json!({"technical-soft-404":{"extra_body_phrases":["404"]}});
+    assert_eq!(
+        assess("404", "404: HTTP status guide.", numeric)["status"],
+        "not-measured"
+    );
+    let custom = json!({"technical-soft-404":{"extra_title_phrases":["Lost map"],"extra_body_phrases":["This map has vanished"]}});
+    assert_eq!(
+        assess("Lost map", "This map has vanished.", custom.clone())["status"],
+        "fail"
+    );
+    assert_eq!(
+        assess("Lost map", "This map has vanishedd.", custom)["status"],
+        "not-measured"
+    );
 }
 
 #[test]

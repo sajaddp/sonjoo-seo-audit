@@ -236,19 +236,39 @@ pub(super) fn technical(c: &Context, o: &mut Vec<Value>) {
 // Common literal error-page headings and opening sentences. These are
 // evidence cues, never a classification in isolation.
 const SOFT_404_PHRASES: &[(&str, &str, &str)] = &[
-    ("fa", "صفحه یافت نشد", "صفحه مورد نظر یافت نشد"),
     ("ar", "الصفحة غير موجودة", "الصفحة المطلوبة غير موجودة"),
+    (
+        "ar",
+        "لم يتم العثور على الصفحة",
+        "لم نتمكن من العثور على الصفحة المطلوبة",
+    ),
     ("he", "הדף לא נמצא", "הדף המבוקש לא נמצא"),
+    ("he", "העמוד לא נמצא", "העמוד שחיפשת אינו קיים"),
     (
         "de",
         "seite nicht gefunden",
         "die angeforderte seite wurde nicht gefunden",
     ),
+    (
+        "de",
+        "seite nicht verfügbar",
+        "die gesuchte seite existiert nicht",
+    ),
     ("fr", "page introuvable", "la page demandée est introuvable"),
+    (
+        "fr",
+        "page non trouvée",
+        "la page que vous recherchez est introuvable",
+    ),
     (
         "es",
         "página no encontrada",
         "no se ha encontrado la página solicitada",
+    ),
+    (
+        "es",
+        "página no disponible",
+        "la página que buscas no existe",
     ),
     (
         "pt",
@@ -256,16 +276,33 @@ const SOFT_404_PHRASES: &[(&str, &str, &str)] = &[
         "a página solicitada não foi encontrada",
     ),
     (
+        "pt",
+        "página não localizada",
+        "a página que você procura não existe",
+    ),
+    (
         "ru",
         "страница не найдена",
         "запрошенная страница не найдена",
     ),
+    (
+        "ru",
+        "страница не существует",
+        "к сожалению, такой страницы нет",
+    ),
     ("tr", "sayfa bulunamadı", "aradığınız sayfa bulunamadı"),
+    ("tr", "sayfa mevcut değil", "aradığınız sayfa mevcut değil"),
     ("zh", "页面未找到", "您请求的页面不存在"),
+    ("zh", "找不到页面", "您访问的页面不存在"),
     (
         "ja",
         "ページが見つかりません",
         "お探しのページが見つかりません",
+    ),
+    (
+        "ja",
+        "ページが見つかりませんでした",
+        "お探しのページは見つかりませんでした",
     ),
 ];
 
@@ -321,7 +358,7 @@ pub(super) fn soft404(c: &Context, o: &mut Vec<Value>) {
 
     let language = crate::context::document_language(document);
     let primary_language = language.as_ref().map(|id| id.language.as_str());
-    let mut supports_language = primary_language == Some("en")
+    let mut supports_language = matches!(primary_language, Some("en" | "fa"))
         || SOFT_404_PHRASES
             .iter()
             .any(|(code, _, _)| primary_language == Some(*code));
@@ -349,20 +386,24 @@ pub(super) fn soft404(c: &Context, o: &mut Vec<Value>) {
     static MISSING_PAGE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
         Regex::new(concat!(
             r"^(?:sorry[,.!:]? +)?(?:(?:the requested|this|that|the) ",
-            r"(?:page|url|resource|product|article)(?: you (?:requested|are looking for|'re looking for))? ",
+            r"(?:page|url|resource|product|article)(?: you(?: requested| are looking for| were looking for|'re looking for))? ",
             r"(?:was not found|could not be found|cannot be found|doesn't exist|does not exist|",
             r"is no longer available|has been removed|has been deleted)|",
             r"(?:we )?(?:couldn't|could not|can't|cannot) find (?:the|this|that) ",
-            r"(?:page|url|resource)(?: you (?:requested|are looking for|'re looking for))?|",
-            r"(?:404(?: error)?|error 404)(?:[ :–—-]+(?:page )?not found)?|page not found)",
-            r"(?:[.!?,:;…]|$)"
+            r"(?:page|url|resource)(?: you(?: requested| are looking for| were looking for|'re looking for))?|",
+            r"(?:page )?not found)",
+            r"(?:[.!?,;…]|$)"
         ))
         .expect("valid missing-page expression")
     });
     let opening_signal = |opening: &str| {
+        // A status prefix introduces prose. It never corroborates a heading on its own.
+        let opening = re(r"^(?:error )?404(?: error)?[ :：–—-]+").replace(opening, "");
+        let opening = re(r"^عذرا[،,!.]? *").replace(&opening, "");
         MISSING_PAGE
-            .find(opening)
+            .find(&opening)
             .map(|hit| hit.as_str().to_owned())
+            .or_else(|| soft404_persian(&opening, false))
             .or_else(|| {
                 SOFT_404_PHRASES.iter().find_map(|(_, heading, body)| {
                     [*body, *heading]
@@ -371,7 +412,7 @@ pub(super) fn soft404(c: &Context, o: &mut Vec<Value>) {
                             opening.strip_prefix(*phrase).is_some_and(|rest| {
                                 rest.is_empty()
                                     || rest.starts_with([
-                                        '.', '!', '?', ':', '،', '؟', '。', '！', '？',
+                                        '.', '!', '?', '…', '،', '؟', '。', '！', '？',
                                     ])
                             })
                         })
@@ -395,7 +436,7 @@ pub(super) fn soft404(c: &Context, o: &mut Vec<Value>) {
                 .flatten()
                 .filter_map(Value::as_str)
                 .map(soft404_normalize)
-                .filter(|phrase| !phrase.is_empty())
+                .filter(|phrase| phrase.chars().any(char::is_alphabetic))
                 .find(|phrase| {
                     let is_word = |ch: char| {
                         ch.is_alphanumeric()
@@ -417,15 +458,9 @@ pub(super) fn soft404(c: &Context, o: &mut Vec<Value>) {
                 })
         });
 
-    // A duplicated heading can label a healthy article. A heading needs
-    // supporting error prose unless the document is otherwise an error shell.
+    // Repeating an error label in the title and H1 is not independent evidence.
     let heading_signal = title_signal.is_some() || h1_signal.is_some();
-    let error_template = !has_other_content
-        && title_signal
-            .as_ref()
-            .zip(h1_signal.as_ref())
-            .is_some_and(|(title, h1)| title != h1);
-    let confirmed = body_signal.is_some() && heading_signal || error_template;
+    let confirmed = body_signal.is_some() && heading_signal;
     // The existing word ceilings qualify uncertainty, never a defect.
     let below_ceiling = |key: &str, fallback| {
         words.is_none_or(|n| (n as f64) < opts[key].as_f64().unwrap_or(fallback))
@@ -473,13 +508,36 @@ pub(super) fn soft404(c: &Context, o: &mut Vec<Value>) {
 
 fn soft404_normalize(text: &str) -> String {
     crate::context::fold_text(&crate::context::normalize_whitespace(
-        &text.chars().take(10_000).collect::<String>(),
+        &text
+            .chars()
+            .take(10_000)
+            .filter(|c| !matches!(c, '\u{064b}'..='\u{0652}' | '\u{200e}' | '\u{200f}'))
+            .map(|c| match c {
+                '۴' | '٤' => '4',
+                '۰' | '٠' => '0',
+                'ک' => 'ك',
+                _ => c,
+            })
+            .collect::<String>(),
     ))
     .replace(['\u{2018}', '\u{2019}', '\u{02bc}'], "'")
     .trim_end_matches([
         ' ', '.', '!', '?', '\u{2026}', ':', ';', ',', '؟', '。', '！', '？',
     ])
     .to_owned()
+}
+
+fn soft404_persian(text: &str, heading: bool) -> Option<String> {
+    if !text.starts_with("صفحه") {
+        return None;
+    }
+    let spaced = text.replace('\u{200c}', " ");
+    let text = crate::context::normalize_whitespace(&spaced);
+    let hit = re(r"^صفحه(?:ٔ| ?[یي])? (?:مورد ?نظر(?: شما)? |درخواست[یي](?: شما)? )?(?:[یي]افت نشد|پ[یي]دا نشد|وجود ندارد)")
+        .find(&text)?;
+    let rest = &text[hit.end()..];
+    (rest.is_empty() || !heading && rest.starts_with(['.', '!', '؟', '،', '…']))
+        .then(|| hit.as_str().to_owned())
 }
 
 fn soft404_heading_signal(text: &str, extra: &Value) -> Option<String> {
@@ -494,6 +552,8 @@ fn soft404_heading_signal(text: &str, extra: &Value) -> Option<String> {
                 && ([
                     "404",
                     "page not found",
+                    "we can't find that page",
+                    "we couldn't find that page",
                     "not found",
                     "error 404",
                     "404 error",
@@ -503,6 +563,7 @@ fn soft404_heading_signal(text: &str, extra: &Value) -> Option<String> {
                     "oops! that page can't be found",
                 ]
                 .contains(&segment.as_str())
+                    || soft404_persian(segment, true).is_some()
                     || SOFT_404_PHRASES
                         .iter()
                         .any(|(_, heading, _)| *heading == segment.as_str())
