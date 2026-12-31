@@ -108,6 +108,8 @@ Use the crawl controls to adjust scope. Use `--max-pages` or `crawler.max_pages`
 
 By default, the crawler follows its user agent's `robots.txt` rules for discovered URLs and fixed list seeds. A single-page audit or the explicit entry URL of a linked crawl is fetched for analysis even if a robots rule would block crawl discovery. Project configuration controls the user agent, global and per-host pacing, and per-host concurrency. HTTP 429 and 503 responses can pause requests to the affected host and can trigger up to three retries, subject to the crawl deadline and `Retry-After` policy. The inventory and coverage distinguish measured pages from errors, rate limits, and URLs that were not fetched.
 
+Internal link checks respect the same robots policy on the audited origin, including redirect hops and retries. If a destination is blocked, Sonjoo keeps the referring link and any observed redirects. The destination remains unverified.
+
 For rendered audits, `crawler.concurrency` is an upper limit. Sonjoo also checks the available CPU count and the remaining memory budget. It can run up to two jobs on a single CPU to overlap network waits, subject to your settings and available memory. Under memory pressure, it lets active captures finish before starting more work.
 
 When a page finishes loading, Sonjoo can start another page during the settling period. A healthy host can overlap up to one settling page per request slot. A per-host limit of one disables overlap. Late browser requests and new page fetches share the per-host request limit. The default limits remain three pages globally and two requests per host.

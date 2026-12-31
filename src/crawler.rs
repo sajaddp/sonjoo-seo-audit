@@ -583,6 +583,21 @@ impl RobotsMatcher {
         }
         deciding
     }
+    // Match discovery's hostname and query normalization without letting a
+    // normalized URL override a denial for the actual request target.
+    pub(crate) fn allows_link(
+        &self,
+        start: &Url,
+        target: &Url,
+        filters: &UrlFilterOptions,
+    ) -> bool {
+        target.host_str() != start.host_str()
+            || self.is_allowed(target.as_str())
+                && (target.query().is_none()
+                    || self
+                        .is_allowed(&UrlFilter::normalize_with_options(target.as_str(), filters)))
+    }
+
     pub fn is_allowed(&self, input: &str) -> bool {
         self.explain(input).0
     }
@@ -1244,10 +1259,9 @@ impl CrawlNavigation {
                 self.start.host_str().unwrap_or_default(),
             )
             && self.filter.should_crawl(destination.as_str())
-            && self
-                .robots
-                .as_ref()
-                .is_none_or(|policy| policy.is_allowed(destination.as_str()))
+            && self.robots.as_ref().is_none_or(|policy| {
+                policy.allows_link(&self.start, destination, self.filter.options())
+            })
     }
 }
 
@@ -2210,6 +2224,16 @@ fn crawl_internal(
                     let policy = policy.clone();
                     worker_fetcher =
                         worker_fetcher.with_crawl_navigation(move |url| policy.allows(url));
+                } else if linked
+                    && url != entry
+                    && let Some(policy) = robots.clone()
+                {
+                    // Ordinary linked crawls can also redirect into a disallowed path.
+                    let start = effective_start.clone();
+                    let filters = options.filter.clone();
+                    worker_fetcher = worker_fetcher.with_crawl_navigation(move |next| {
+                        policy.allows_link(&start, next, &filters)
+                    });
                 }
                 let is_entry = url == entry;
                 let worker_pacing = pacing.clone();
@@ -2453,10 +2477,13 @@ fn crawl_internal(
                                 fatal = Some(error);
                                 break;
                             }
-                            let denied = error.is::<crate::context::CrawlRedirectDenied>();
+                            let denied =
+                                error.downcast_ref::<crate::context::CrawlRedirectDenied>();
                             let mut record = json!({"url":url,"error":error.to_string(),"rateLimited":false,"statusCode":0,"depth":index.depth(&url)?});
-                            if denied {
+                            if let Some(denied) = denied {
                                 record["redirectPolicyBlocked"] = json!(true);
+                                record["redirectChain"] = json!(denied.hops);
+                                record["blockedDestination"] = json!(denied.destination);
                             }
                             if let Some(loop_error) =
                                 error.downcast_ref::<crate::context::RedirectLoop>()

@@ -204,6 +204,11 @@ fn configure_fetcher(
         .with_cancel(cancel)
         .with_options(options)
         .with_network_mode(mode, allow_hosts);
+    fetcher.respect_robots = !opts.landing_pages.is_empty()
+        || !opts.staging
+            && config["crawler"]["respect_robots"]
+                .as_bool()
+                .unwrap_or(true);
     if let Some(origins) = network.get("allowedOrigins") {
         let origins: Vec<String> = serde_json::from_value(origins.clone())?;
         let origins = origins
@@ -403,11 +408,7 @@ fn collect_pages_impl(
             timeout_ms: opts.timeout,
             filter,
             landing_pages: opts.landing_pages.clone(),
-            respect_robots: !opts.landing_pages.is_empty()
-                || !opts.staging
-                    && config["crawler"]["respect_robots"]
-                        .as_bool()
-                        .unwrap_or(true),
+            respect_robots: fetcher.respect_robots,
             delay_ms: number(config, "crawler", "delay_ms", 100.) as u64,
             per_host_delay_ms: number(config, "crawler", "per_host_delay_ms", 200.) as u64,
             per_host_concurrency: config["crawler"]["per_host_concurrency"]

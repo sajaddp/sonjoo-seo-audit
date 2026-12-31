@@ -109,8 +109,11 @@ impl std::fmt::Display for RedirectLoop {
 
 impl std::error::Error for RedirectLoop {}
 
-#[derive(Debug)]
-pub(crate) struct CrawlRedirectDenied;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct CrawlRedirectDenied {
+    pub destination: String,
+    pub hops: Vec<Value>,
+}
 
 impl std::fmt::Display for CrawlRedirectDenied {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -123,6 +126,7 @@ impl std::error::Error for CrawlRedirectDenied {}
 
 #[derive(Clone, Serialize, Deserialize)]
 enum MemoError {
+    Denied(CrawlRedirectDenied),
     RedirectLoop(RedirectLoop),
     BodyLimitExceeded(BodyLimitExceeded),
     Message(String),
@@ -131,7 +135,9 @@ enum MemoError {
 
 impl From<&anyhow::Error> for MemoError {
     fn from(error: &anyhow::Error) -> Self {
-        if let Some(fallback) = error.downcast_ref::<FallbackError>() {
+        if let Some(denied) = error.downcast_ref::<CrawlRedirectDenied>() {
+            Self::Denied(denied.clone())
+        } else if let Some(fallback) = error.downcast_ref::<FallbackError>() {
             Self::Fallback(fallback.clone())
         } else if let Some(loop_error) = error.downcast_ref::<RedirectLoop>() {
             Self::RedirectLoop(loop_error.clone())
@@ -146,6 +152,7 @@ impl From<&anyhow::Error> for MemoError {
 impl From<MemoError> for anyhow::Error {
     fn from(error: MemoError) -> Self {
         match error {
+            MemoError::Denied(error) => Self::new(error),
             MemoError::RedirectLoop(error) => Self::new(error),
             MemoError::BodyLimitExceeded(error) => Self::new(error),
             MemoError::Message(message) => Self::msg(message),
@@ -368,12 +375,12 @@ impl Drop for Shared {
     }
 }
 
-type NavigationPolicy = dyn Fn(&Url) -> bool + Send + Sync;
+type NavigationPolicy<'a> = dyn Fn(&Url) -> bool + Send + Sync + 'a;
 
 #[derive(Clone)]
 pub struct Fetcher {
     pub(crate) capture: Option<Arc<crate::captures::Capture>>,
-    pub(crate) capture_policy: Option<Arc<NavigationPolicy>>,
+    pub(crate) capture_policy: Option<Arc<NavigationPolicy<'static>>>,
     pub timeout_ms: u64,
     pub(crate) crawl_deadline: Option<Instant>,
     options: TransportOptions,
@@ -388,10 +395,11 @@ pub struct Fetcher {
     fixture_root: Option<Arc<FixtureAuthority>>,
     network: Option<Arc<crate::network_profile::NetworkProfile>>,
     pub(crate) login: Option<Arc<crate::browser::signin::Login>>,
+    pub(crate) respect_robots: bool,
     pub(crate) simulated_robots: Option<Arc<str>>,
     entry_host: String,
     entry_origin: Url,
-    crawl_navigation: Option<Arc<NavigationPolicy>>,
+    crawl_navigation: Option<Arc<NavigationPolicy<'static>>>,
 }
 struct FixtureAuthority {
     config: rustls::ClientConfig,
@@ -530,6 +538,7 @@ impl Fetcher {
             fixture_root: None,
             network: None,
             login: None,
+            respect_robots: true,
             simulated_robots: None,
             entry_host: pin_key(target),
             entry_origin: target.clone(),
@@ -975,17 +984,32 @@ impl Fetcher {
         input: &str,
         deadline: Option<Instant>,
     ) -> Result<FetchedPage> {
-        Ok(self.status_observation(input, deadline)?.0)
+        Ok(self.status_observation(input, deadline, None)?.0)
+    }
+    pub(crate) fn link_robots(&self, live: Option<&str>) -> Option<crate::crawler::RobotsMatcher> {
+        self.simulated_robots
+            .as_deref()
+            .or(live.filter(|_| self.respect_robots))
+            .map(|body| crate::crawler::RobotsMatcher::new(body, &self.options.user_agent))
     }
     pub(crate) fn status_observation(
         &self,
         input: &str,
         deadline: Option<Instant>,
+        navigation: Option<&NavigationPolicy<'_>>,
     ) -> Result<(FetchedPage, Option<u16>, Option<&'static str>)> {
         let url = canonical(input)?;
+        if navigation.is_some_and(|allowed| !allowed(&url)) {
+            return Err(CrawlRedirectDenied {
+                destination: url.to_string(),
+                hops: vec![],
+            }
+            .into());
+        }
         self.check_origin(&url)?;
         let key = format!(
-            "STATUS:{}:{}:{}:{:?}:{:?}:{:?}:{}",
+            "STATUS:{}:{}:{}:{}:{:?}:{:?}:{:?}:{}",
+            navigation.is_some(),
             url,
             self.strict,
             self.open,
@@ -1034,33 +1058,39 @@ impl Fetcher {
                     ..Default::default()
                 };
                 let page = self.retry(&url, true, &options, || {
-                    let head = self.send(
+                    let head = self.send_with_navigation(
                         &url,
                         &RequestOptions {
                             method: "HEAD".into(),
                             ..options.clone()
                         },
+                        navigation,
                     );
                     if head.as_ref().is_ok_and(|p| p.status > 0 && p.status < 400) {
                         head_status = None;
                         used_get = Some(false);
                         head
                     } else {
-                        if head.as_ref().is_err_and(interrupted) {
+                        if head
+                            .as_ref()
+                            .is_err_and(|e| interrupted(e) || e.is::<CrawlRedirectDenied>())
+                        {
                             return head;
                         }
                         head_status = head.as_ref().ok().map(|p| p.status);
                         used_get = Some(true);
-                        self.send(&url, &options).map_err(|error| {
-                            if let Some(head) = head_status
-                                && !interrupted(&error)
-                            {
-                                let message = error.to_string();
-                                error.context(FallbackError { head, message })
-                            } else {
-                                error
-                            }
-                        })
+                        self.send_with_navigation(&url, &options, navigation)
+                            .map_err(|error| {
+                                if let Some(head) = head_status
+                                    && !interrupted(&error)
+                                    && !error.is::<CrawlRedirectDenied>()
+                                {
+                                    let message = error.to_string();
+                                    error.context(FallbackError { head, message })
+                                } else {
+                                    error
+                                }
+                            })
                     }
                 })?;
                 if persists
@@ -1552,7 +1582,7 @@ impl Fetcher {
         &self,
         input: &Url,
         options: &RequestOptions,
-        navigation: Option<&NavigationPolicy>,
+        navigation: Option<&NavigationPolicy<'_>>,
     ) -> Result<FetchedPage> {
         self.run_io(
             Duration::from_millis(options.timeout_ms.unwrap_or(self.options.timeout_ms)),
@@ -1636,7 +1666,7 @@ impl Fetcher {
         &self,
         input: &Url,
         options: &RequestOptions,
-        navigation: Option<&NavigationPolicy>,
+        navigation: Option<&NavigationPolicy<'_>>,
         observed: Option<&mut Option<FetchedPage>>,
     ) -> Result<FetchedPage> {
         let mut url = input.clone();
@@ -1789,7 +1819,11 @@ impl Fetcher {
                     return Err(RedirectLoop(chain).into());
                 }
                 if navigation.is_some_and(|allowed| !allowed(&next)) {
-                    return Err(CrawlRedirectDenied.into());
+                    return Err(CrawlRedirectDenied {
+                        destination: next.to_string(),
+                        hops: chain,
+                    }
+                    .into());
                 }
                 if status == 303 && method != Method::HEAD
                     || matches!(status, 301 | 302) && method == Method::POST
@@ -2684,7 +2718,7 @@ mod response_staging_tests {
             });
             let fetcher = Fetcher::new(&url, 2000);
             for _ in 0..2 {
-                let observation = fetcher.status_observation(url.as_str(), None);
+                let observation = fetcher.status_observation(url.as_str(), None, None);
                 if success {
                     let (page, head, method) = observation.unwrap();
                     assert_eq!((page.status, head, method), (200, Some(405), Some("GET")));

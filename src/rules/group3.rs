@@ -1550,6 +1550,27 @@ pub(crate) fn is_broken_internal_status(status: u16) -> bool {
     matches!(status, 404 | 410)
 }
 
+fn link_message(message: String, blocked: usize) -> String {
+    if blocked > 0 {
+        format!("{message}. robots.txt blocked {blocked} of them.")
+    } else {
+        message
+    }
+}
+
+fn recorded_link(c: &Context, href: &str, allowed: &impl Fn(&Url) -> bool) -> Option<Value> {
+    let record = c.lookup_peer(crate::peers::Identity::Exact, href)?;
+    // A later HEAD can differ from the crawl's GET. Keep the denied GET chain.
+    if record["redirectPolicyBlocked"] == true
+        && let Some(destination) = record["blockedDestination"].as_str()
+        && Url::parse(destination).is_ok_and(|url| !allowed(&url))
+    {
+        return Some(json!({"href":href,"classification":"robots-blocked",
+            "blockedDestination":destination,"redirectChain":record["redirectChain"]}));
+    }
+    Some(record)
+}
+
 fn links(c: &Context, staging: bool) -> Vec<Value> {
     let mut r = vec![];
     let ls = &c.links;
@@ -1563,35 +1584,56 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
     let mut broken = vec![];
     let mut unchecked = vec![];
     let mut observations = Vec::new();
+    let start = c.document_url();
+    let fetcher = &c.fetcher;
+    let live = c.robots_txt.as_deref();
+    let filters = &c.url_filter_options;
+    let robots = std::sync::LazyLock::new(|| fetcher.link_robots(live));
+    let allowed = |target: &Url| {
+        robots
+            .as_ref()
+            .is_none_or(|r| r.allows_link(&start, target, filters))
+    };
+    let mut blocked = 0;
     for href in targets
         .iter()
         .filter(|_| c.rule_enabled("links-broken-internal"))
     {
-        let cached = c
-            .lookup_peer(crate::peers::Identity::Exact, href)
-            .and_then(|record| {
-                let status = u16::try_from(record["statusCode"].as_u64()?).ok()?;
-                let final_url = record["redirectChain"]
-                    .as_array()
-                    .and_then(|hops| hops.last())
-                    .and_then(|hop| hop["url"].as_str())
-                    .unwrap_or(href)
-                    .to_owned();
-                (status > 0).then(|| {
-                    (
-                        status,
-                        final_url,
-                        record["redirectChain"].clone(),
-                        None,
-                        Some("GET"),
-                    )
-                })
-            });
+        let cached = recorded_link(c, href, &allowed);
+        if let Some(sample) = cached
+            .as_ref()
+            .filter(|r| r["classification"] == "robots-blocked")
+        {
+            blocked += 1;
+            unchecked.push(href.clone());
+            if observations.len() < 24 {
+                observations.push(sample.clone());
+            }
+            continue;
+        }
+        let cached = cached.and_then(|record| {
+            let status = u16::try_from(record["statusCode"].as_u64()?).ok()?;
+            let final_url = record["redirectChain"]
+                .as_array()
+                .and_then(|hops| hops.last())
+                .and_then(|hop| hop["url"].as_str())
+                .unwrap_or(href)
+                .to_owned();
+            (status > 0).then(|| {
+                (
+                    status,
+                    final_url,
+                    record["redirectChain"].clone(),
+                    None,
+                    Some("GET"),
+                )
+            })
+        });
         let observation = match cached {
             Some(data) => Ok(data),
             None => c
                 .fetcher
-                .status_observation(href, None)
+                .status_observation(href, None, Some(&allowed))
                 .map(|(page, head, method)| {
                     (
                         page.status,
@@ -1616,6 +1658,18 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
                     observations.push(json!({"href":href,"statusCode":status,"finalUrl":final_url,"classification":crate::external::response_class(status),"headStatus":head,"method":method}));
                 }
             }
+            Err(ref error)
+                if let Some(denied) =
+                    error.downcast_ref::<crate::context::CrawlRedirectDenied>() =>
+            {
+                blocked += 1;
+                unchecked.push(href.clone());
+                let sample = json!({"href":href,"classification":"robots-blocked","blockedDestination":denied.destination,"redirectChain":denied.hops});
+                if observations.len() < 24 {
+                    observations.push(sample.clone());
+                }
+                c.link_responses.borrow_mut().insert(href.clone(), sample);
+            }
             Err(error) => {
                 unchecked.push(href.clone());
                 if observations.len() < 24 {
@@ -1628,6 +1682,9 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
     }
     let checked = targets.len() - unchecked.len();
     let mut d = json!({"totalChecked":checked,"totalLinks":internal.len()});
+    if blocked > 0 {
+        d["robotsBlockedCount"] = json!(blocked);
+    }
     if !observations.is_empty() {
         d["destinationSamples"] = json!(observations);
         d["sourceUrl"] = json!(c.url);
@@ -1661,7 +1718,7 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
             unchecked.len(),
             targets.len()
         );
-        not_measured(id, message, d, "could-not-verify")
+        not_measured(id, link_message(message, blocked), d, "could-not-verify")
     } else {
         pass(
             id,
@@ -1922,7 +1979,7 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
     }
     r.push(if special.is_empty(){pass("links-tel-mailto","No tel: or mailto: links found",json!({"totalSpecialLinks":0}))}else if invalid.is_empty(){pass("links-tel-mailto",format!("All {} tel:/mailto: link(s) have valid formats",special.len()),json!({"totalSpecialLinks":special.len(),"telCount":special.iter().filter(|v|v["type"]=="tel").count(),"mailtoCount":special.iter().filter(|v|v["type"]=="mailto").count()}))}else{warn("links-tel-mailto",format!("Found {} invalid special link(s): {}",invalid.len(),issues.join(", ")),json!({"totalSpecialLinks":special.len(),"invalidCount":invalid.len(),"invalidTelCount":tel,"invalidMailtoCount":mail,"invalidLinks":invalid.iter().take(10).collect::<Vec<_>>(),"recommendation":"Use E.164 format for phone numbers (+1234567890), use valid email format for mailto"}))});
     if c.rule_enabled("links-redirect-chains") {
-        r.push(link_redirect_chains(c, &targets));
+        r.push(link_redirect_chains(c, &targets, &allowed));
     }
     let mut found = Vec::new();
     for element in c.select("a[href], link[href], script[src], img[src]") {
@@ -2113,20 +2170,29 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
     r
 }
 
-fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
+fn link_redirect_chains(c: &Context, targets: &[String], allowed: &impl Fn(&Url) -> bool) -> Value {
     let id = "links-redirect-chains";
     if targets.is_empty() {
         return pass(id, "No internal links to check", json!({"totalChecked":0}));
     }
     let mut redirects = vec![];
     let mut unchecked_redirects = vec![];
-    for u in targets.iter().take(20) {
+    let mut blocked = vec![];
+    'target: for u in targets.iter().take(20) {
         let recorded = c
             .link_responses
             .borrow()
             .get(u)
             .cloned()
-            .or_else(|| c.lookup_peer(crate::peers::Identity::Exact, u));
+            .or_else(|| recorded_link(c, u, allowed));
+        if let Some(sample) = recorded
+            .as_ref()
+            .filter(|r| r["classification"] == "robots-blocked")
+        {
+            unchecked_redirects.push(u);
+            blocked.push(sample.clone());
+            continue;
+        }
         if let Some(record) = recorded.filter(|r| {
             r["status"]
                 .as_u64()
@@ -2168,6 +2234,15 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
         let mut count = 0;
         let mut reached_destination = false;
         for _ in 0..5 {
+            if Url::parse(&current).is_ok_and(|url| !allowed(&url)) {
+                unchecked_redirects.push(u);
+                let sample = json!({"href":u,"classification":"robots-blocked","blockedDestination":current,"redirectChain":hops});
+                c.link_responses
+                    .borrow_mut()
+                    .insert(u.clone(), sample.clone());
+                blocked.push(sample);
+                continue 'target;
+            }
             let p = match c.fetch_raw_head(&current) {
                 Ok(response) if !matches!(response.status, 0 | 429 | 503) => response,
                 Ok(_) | Err(_) => {
@@ -2219,6 +2294,10 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
         .collect();
     let checked = targets.len().min(20) - unchecked_redirects.len();
     let mut details = json!({"totalChecked":checked,"totalInternalLinks":targets.len()});
+    if !blocked.is_empty() {
+        details["robotsBlockedCount"] = json!(blocked.len());
+        details["robotsBlockedLinks"] = json!(blocked);
+    }
     if !unchecked_redirects.is_empty() {
         details["uncheckedCount"] = json!(unchecked_redirects.len());
         details["uncheckedLinks"] = json!(unchecked_redirects.iter().take(10).collect::<Vec<_>>());
@@ -2233,9 +2312,12 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
         } else {
             not_measured(
                 id,
-                format!(
-                    "Could not verify {} sampled internal link(s)",
-                    unchecked_redirects.len()
+                link_message(
+                    format!(
+                        "Could not verify {} sampled internal link(s)",
+                        unchecked_redirects.len()
+                    ),
+                    blocked.len(),
                 ),
                 details,
                 "could-not-verify",
