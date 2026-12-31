@@ -448,7 +448,7 @@ pub(crate) fn prepare_from_source(
                         .and_then(|c| c.get(&url))
                         .filter(|s| *s < 400 || matches!(*s, 404 | 410))
                 };
-                let info = match fetcher.status_observation(&url, Some(deadline)) {
+                let info = match fetcher.status_observation(&url, Some(deadline), None) {
                     Ok((page, head, method)) => {
                         let mut v = json!({"url":url,"status":page.status,"finalUrl":page.url.as_str(),"verdict":verdict(page.status,None),"classification":response_class(page.status),"headStatus":head,"method":method});
                         if page.redirect_chain.len() > 1 {

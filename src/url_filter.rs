@@ -146,6 +146,9 @@ impl UrlFilter {
     pub fn matches_pattern(input: &str, pattern: &str) -> Result<bool> {
         Ok(glob_to_regex(pattern)?.is_match(&pathname(input)))
     }
+    pub(crate) fn options(&self) -> &UrlFilterOptions {
+        &self.options
+    }
     pub fn normalize_url(&self, input: &str) -> String {
         Self::normalize_with_options(input, &self.options)
     }

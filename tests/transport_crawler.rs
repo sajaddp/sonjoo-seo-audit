@@ -2448,6 +2448,179 @@ fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_reques
     assert_eq!(server.requests.lock().unwrap().len(), before);
 }
 #[test]
+fn internal_link_probes_respect_robots_before_head_get_and_every_redirect() {
+    use serde_json::json;
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let status = "links-broken-internal";
+    let redirects = "links-redirect-chains";
+    for rules in [vec![status], vec![redirects], vec![status, redirects]] {
+        for enforce in [true, false] {
+            let site = Server::new(|r| match r.path.as_str() {
+                "/robots.txt" => Response::new(
+                    200,
+                    "User-agent: *\nDisallow: /blocked\nAllow: /blocked/open\n",
+                ),
+                "/" => Response::html(
+                    "<a href='/blocked'>Private</a><a href='/go'>Redirect</a>
+                     <a href='/probe' rel='nofollow'>Probe</a>
+                     <a href='/blocked/open' rel='nofollow'>Public</a>
+                     <a href='/fallback' rel='nofollow'>Public fallback</a>
+                     <a href='/switch' rel='nofollow'>GET redirect</a>",
+                ),
+                "/go" if r.method == "HEAD" => Response::new(200, ""),
+                "/go" => Response::new(301, "").header("Location", "/middle"),
+                "/probe" => Response::new(301, "").header("Location", "/blocked/end"),
+                "/middle" => Response::new(302, "").header("Location", "/blocked/end"),
+                "/blocked" | "/fallback" | "/switch" if r.method == "HEAD" => {
+                    Response::new(405, "")
+                }
+                "/switch" => Response::new(302, "").header("Location", "/blocked/get"),
+                _ => Response::html("<title>OK</title>"),
+            });
+            let config = config::merge_configs(
+                &config::default_config(),
+                &json!({
+                    "crawler":{"respect_robots":enforce,"delay_ms":0,"per_host_delay_ms":0},
+                    "rules":{"enable":rules}
+                }),
+            );
+            let opts = AuditOptions {
+                url: site.url("/"),
+                crawl: true,
+                save: false,
+                measure_cwv: false,
+                discover_sitemaps: Some(false),
+                ..Default::default()
+            };
+            let report = engine::audit_configured(&opts, &config, Arc::default(), |_| {}).unwrap();
+            let methods = |path: &str| {
+                site.requests
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(r, _)| r.path == path)
+                    .map(|(r, _)| r.method.clone())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(methods("/blocked/open"), ["HEAD"]);
+            if rules.contains(&status) {
+                assert_eq!(methods("/fallback"), ["HEAD", "GET"]);
+                assert_eq!(methods("/switch"), ["HEAD", "GET"]);
+            }
+            if !enforce {
+                assert!(site.count("/blocked") > 0 && site.count("/blocked/end") > 0);
+                if rules.contains(&status) {
+                    assert_eq!(methods("/blocked/get"), ["GET"]);
+                }
+                continue;
+            }
+            for path in ["/blocked", "/blocked/end", "/blocked/get"] {
+                assert_eq!(methods(path), Vec::<String>::new(), "{rules:?}: {path}");
+            }
+            // Never replace a denied crawl GET with a successful HEAD, or retry a denied HEAD with GET.
+            assert_eq!(methods("/go"), ["GET"]);
+            assert_eq!(methods("/middle"), ["GET"]);
+            assert_eq!(methods("/probe"), ["HEAD"]);
+            assert_eq!(
+                report["extras"]["crawl"]["diagnostics"]["samples"]["robots"]["observed"],
+                "disallowed"
+            );
+            for rule in &rules {
+                let row = report["categoryResults"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|cat| cat["results"].as_array().unwrap())
+                    .find(|row| {
+                        row["ruleId"] == *rule && row["details"]["pageUrl"] == site.url("/")
+                    })
+                    .unwrap();
+                assert_eq!(row["status"], "not-measured", "{row}");
+                let details = &row["details"];
+                let denied = if rules.contains(&status) { 4 } else { 3 };
+                assert_eq!(details["robotsBlockedCount"], denied, "{row}");
+                assert_eq!(details["totalChecked"], 6 - denied);
+                let samples = &details[if *rule == status {
+                    "destinationSamples"
+                } else {
+                    "robotsBlockedLinks"
+                }];
+                let hop = samples
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|s| s["href"] == site.url("/go"))
+                    .unwrap();
+                assert_eq!(hop["classification"], "robots-blocked");
+                assert_eq!(hop["blockedDestination"], site.url("/blocked/end"));
+                assert_eq!(hop["redirectChain"][1]["url"], site.url("/middle"));
+            }
+        }
+    }
+}
+
+#[test]
+fn link_checks_honor_normalized_exclusions_and_the_crawl_agent() {
+    let other = Server::new(|_| Response::html("Other port"));
+    let target = other.url("/private");
+    let site = Server::new(move |r| match r.path.as_str() {
+        "/robots.txt" => Response::new(
+            200,
+            "User-agent: *\nAllow: /\nUser-agent: AuditBot\nDisallow: /private$\n",
+        ),
+        "/" => Response::html(format!(
+            "<a href='/private?utm_source=x'>Campaign</a><a href='{target}'>Other</a>"
+        )),
+        _ => Response::new(404, ""),
+    });
+    for rule in ["links-broken-internal", "links-redirect-chains"] {
+        let report = phase_two_audit(&site, serde_json::json!({"user_agent":"AuditBot"}), rule);
+        let row = report["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|cat| cat["results"].as_array().unwrap())
+            .find(|row| row["ruleId"] == rule)
+            .unwrap();
+        assert_eq!(row["details"]["robotsBlockedCount"], 2, "{row}");
+    }
+    assert_eq!(
+        site.count("/private?utm_source=x") + site.count("/private") + other.count("/private"),
+        0
+    );
+}
+
+#[test]
+fn retried_link_uses_the_simulated_robots_policy() {
+    let attempts = AtomicUsize::new(0);
+    let site = Server::new(move |r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        "/" => Response::html("<a rel='nofollow' href='/retry'>Retry</a><a href='/go'>Go</a>"),
+        "/go" => Response::new(302, "").header("Location", "/private?utm_source=x"),
+        "/retry" if attempts.fetch_add(1, Ordering::Relaxed) < 2 => {
+            Response::new(429, "").header("Retry-After", "0")
+        }
+        "/retry" => Response::new(302, "").header("Location", "/private"),
+        _ => Response::new(404, ""),
+    });
+    phase_two_audit(
+        &site,
+        serde_json::json!({
+            "robots_simulation":{"origin":site.base,"authorized":true,"text":"User-agent: *\nDisallow: /private$"},
+            "max_retry_after_ms":1
+        }),
+        "links-broken-internal",
+    );
+    assert_eq!(site.count("/private"), 0);
+    assert_eq!(site.count("/go"), 1);
+    assert_eq!(site.count("/private?utm_source=x"), 0);
+    assert_eq!(site.count("/retry"), 3);
+}
+
+#[test]
 fn robots_exclusions_are_one_unscored_issue_with_distinct_urls() {
     use sonjoo::reports;
     let site = Server::new(|r| match r.path.as_str() {

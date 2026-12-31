@@ -1,17 +1,14 @@
 {
   "assets": [
     "SHA256SUMS",
-    "sonjoo-v1.9.0-aarch64-apple-darwin.dmg",
-    "sonjoo-v1.9.0-aarch64-apple-darwin.tar.gz",
-    "sonjoo-v1.9.0-aarch64-pc-windows-msvc.msi",
-    "sonjoo-v1.9.0-aarch64-unknown-linux-gnu.deb",
-    "sonjoo-v1.9.0-aarch64-unknown-linux-gnu.tar.gz",
-    "sonjoo-v1.9.0-x86_64-pc-windows-msvc.msi",
-    "sonjoo-v1.9.0-x86_64-unknown-linux-gnu.deb",
-    "sonjoo-v1.9.0-x86_64-unknown-linux-gnu.tar.gz",
-    "sonjoo-v1.9.0.mcpb",
-    "sonjoo-v1.9.0.mcpb.sha256"
+    "Sonjoo-v1.9.1-Linux-arm64.AppImage",
+    "Sonjoo-v1.9.1-Linux-x64.AppImage",
+    "Sonjoo-v1.9.1-macOS-arm64.zip",
+    "Sonjoo-v1.9.1-Windows-arm64.zip",
+    "Sonjoo-v1.9.1-Windows-x64.zip",
+    "sonjoo-v1.9.1.mcpb",
+    "sonjoo-v1.9.1.mcpb.sha256"
   ],
-  "publishedAt": "2026-12-29T07:51:26Z",
-  "tag": "v1.9.0"
+  "publishedAt": "2026-12-31T07:01:55Z",
+  "tag": "v1.9.1"
 }

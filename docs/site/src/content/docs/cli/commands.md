@@ -116,7 +116,7 @@ Sonjoo requests `GET https://api.github.com/repos/sajaddp/sonjoo-seo-audit/relea
 
 ## Update a portable CLI
 
-When upgrading from 1.9.0 or earlier, stop the dashboard and [download the portable package](../../#download-sonjoo) manually. The steps below apply to future updates from 1.9.1 or later.
+These steps apply to portable Mac and Linux packages from 1.9.1 onward. On Windows or when upgrading from 1.9.0 or earlier, stop the dashboard and [download the portable package](../../#download-sonjoo) manually.
 
 Keep the Linux AppImage or Apple silicon app in a private directory you own. Install a current [GitHub CLI](https://cli.github.com/) with attestation support and run `gh auth login`. Stop the dashboard, then run the AppImage or the Mac app’s `Contents/Helpers/sonjoo` with `self update`. Do not use sudo.
 
