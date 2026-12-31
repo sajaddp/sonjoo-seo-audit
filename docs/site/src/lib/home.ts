@@ -11,29 +11,21 @@ export const accountInfo = 'No account or third-party API key for core audits';
 export const platforms = ['macOS', 'Windows', 'Linux'];
 export const version = release.tag;
 const assetUrl = (name: string) => `${repo}/releases/download/${version}/${name}`;
-const targets = [
-  ['macOS', 'Apple silicon', 'aarch64-apple-darwin', 'dmg'],
-  ['Windows', 'x64', 'x86_64-pc-windows-msvc', 'msi'],
-  ['Windows', 'ARM64', 'aarch64-pc-windows-msvc', 'msi'],
-  ['Linux', 'x64', 'x86_64-unknown-linux-gnu', 'deb'],
-  ['Linux', 'ARM64', 'aarch64-unknown-linux-gnu', 'deb'],
-];
-
-function packages(portable: boolean) {
-  return targets.flatMap(([os, cpu, target, installer]) => {
-    const format = portable ? 'tar.gz' : installer;
-    const file = `sonjoo-${version}-${target}.${format}`;
-    return release.assets.includes(file) ? [{ os, cpu, format, url: assetUrl(file) }] : [];
-  });
-}
-
-export const installers = packages(false);
-export const archives = packages(true);
+export const downloads = [
+  ['macOS', 'Apple silicon', 'arm64', 'zip'],
+  ['Windows', 'x64', 'x64', 'zip'],
+  ['Windows', 'ARM64', 'arm64', 'zip'],
+  ['Linux', 'x64', 'x64', 'AppImage'],
+  ['Linux', 'ARM64', 'arm64', 'AppImage'],
+].flatMap(([os, cpu, arch, format]) => {
+  const file = `Sonjoo-${version}-${os}-${arch}.${format}`;
+  return release.assets.includes(file) ? [{ os, cpu, arch, format, url: assetUrl(file) }] : [];
+});
 const bundle = `sonjoo-${version}.mcpb`;
 export const mcpb = release.assets.includes(bundle) ? assetUrl(bundle) : null;
 export const checksums = assetUrl('SHA256SUMS');
-if (!/^v\d+\.\d+\.\d+$/.test(version) || !installers.length || !release.assets.includes('SHA256SUMS')) {
-  throw new Error('The published release is missing installers or SHA256SUMS.');
+if (!/^v\d+\.\d+\.\d+$/.test(version) || (downloads.length !== 0 && downloads.length !== 5) || !release.assets.includes('SHA256SUMS')) {
+  throw new Error('The published release is missing portable downloads or SHA256SUMS.');
 }
 
 export const licenseUrl = `${repo}/blob/main/LICENSE`;
@@ -78,9 +70,9 @@ export function homeMarkdown() {
       intro,
       `[MIT licensed](${licenseUrl}). ${accountInfo}. Runs on macOS with Apple silicon, Windows, and Linux.`,
       `## ${download.title}`,
-      `**Latest stable release ${version}** · ${releaseDate} · [Release notes](${releasesUrl}) · [Installation instructions](${pageUrl('start/install')}#desktop-installers-and-portable-cli-packages) · [SHA256SUMS](${checksums})`,
-      [...installers, ...archives].map(({ os, cpu, format, url }) =>
-        `- [${os} ${cpu} ${format === 'tar.gz' ? 'portable CLI' : 'installer'} (.${format})](${url})`).join('\n'),
+      `**Latest stable release ${version}** · ${releaseDate} · [Release notes](${releasesUrl}) · [Installation instructions](${pageUrl('start/install')}#open-your-download) · [SHA256SUMS](${checksums})`,
+      downloads.map(({ os, cpu, format, url }) =>
+        `- [${os} ${cpu} portable (.${format})](${url})`).join('\n'),
       ...(mcpb ? [`[Download the MCP bundle](${mcpb})`] : []),
       `## ${report.title}`,
       `In the pre-generated crawl of a synthetic test site, \`${sampleRule}\` failed on \`${samplePage}\` because \`${target.href}\` returned HTTP ${target.statusCode}.`,

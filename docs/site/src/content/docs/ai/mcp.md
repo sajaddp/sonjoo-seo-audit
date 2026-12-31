@@ -11,7 +11,7 @@ For a client that supports native MCP bundles, download `sonjoo-vX.Y.Z.mcpb` and
 
 ## Register the local executable
 
-[Install Sonjoo](../../start/install/) and run `sonjoo --version` in your terminal. Every desktop installer includes the executable used below. If your client cannot find it, replace `sonjoo` in the launch command with the absolute executable path. To use [project settings](../../cli/configuration/), add `--config` and the absolute path to your `sonjoo.toml` to the server arguments.
+[Install Sonjoo](../../start/install/) and run `sonjoo --version` in your terminal. Every portable download includes the executable used below. If your client cannot find it, replace `sonjoo` in the launch command with the absolute executable path. To use [project settings](../../cli/configuration/), add `--config` and the absolute path to your `sonjoo.toml` to the server arguments.
 
 Sonjoo requires [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) over local stdio. Clients that start with an `initialize` handshake cannot connect. For the TypeScript SDK, set `versionNegotiation` to `{ mode: "auto" }` or pin the supported version. If your client lacks this protocol, update it or use the [CLI](../../cli/exports/).
 

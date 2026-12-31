@@ -3,9 +3,49 @@ title: Install the Sonjoo dashboard and CLI
 description: Install the Sonjoo dashboard on macOS, Windows, or Linux, or build the CLI and local MCP server from source and verify setup.
 ---
 
-The Sonjoo dashboard runs locally in your browser. Download the package for your platform from the [latest stable release](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest). Desktop installers include the Sonjoo CLI and the local MCP server.
+[Download Sonjoo](../../#download-sonjoo) for your computer. The dashboard runs locally in your browser. Each portable package includes the CLI and MCP server.
 
-Run `sonjoo --version` to check your build. Building from `main` may include features that have not shipped yet.
+These steps apply to portable downloads starting with 1.9.1. For earlier versions, see the [release page](https://github.com/sajaddp/sonjoo-seo-audit/releases).
+
+## Open your download
+
+- <span id="windows"></span>**Windows.** Right-click the ZIP, choose **Extract All**, then open **Sonjoo.exe**. Keep the **resources** folder next to it. Use x64 or ARM64 as shown in **Settings → System → About → System type**. Windows may warn about an unknown publisher.
+- <span id="macos"></span>**Mac with Apple silicon.** Double-click the ZIP, then open **Sonjoo.app**. Check **About This Mac** for an Apple M-series chip. See [first-launch alerts](#if-macos-blocks-the-first-launch).
+- <span id="linux"></span>**Linux.** Open the AppImage’s **Properties → Permissions**, allow execution, then double-click it. Use x64 for `x86_64` and ARM64 for `aarch64` in `uname -m`. If FUSE is unavailable, run `./filename.AppImage --appimage-extract-and-run` with your filename.
+
+Enter a website address and choose **Run audit**. Opening the app again reuses the dashboard.
+
+### Verify your download
+
+Compare the file’s SHA-256 with its exact entry in **SHA256SUMS** from the same [official release](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest). [Verify the GitHub build origin](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#download-and-run) with GitHub CLI if needed. Operating system publisher checks are separate.
+
+### If macOS blocks the first launch
+
+Apple has not notarized Sonjoo. Use the steps below only if the alert is about an unverified developer or Apple being unable to check the app for malicious software. Confirm that you downloaded the ZIP from the [official Sonjoo release on GitHub](https://github.com/sajaddp/sonjoo-seo-audit/releases) and that its SHA-256 matches the entry for the exact filename in `SHA256SUMS` from that release.
+
+1. Move the unzipped **Sonjoo.app** to **Applications**. Open **Applications** in Finder and double-click **Sonjoo** there before opening System Settings.
+2. Go to **System Settings → Privacy & Security → Security**. On macOS 11 or 12, go to **System Preferences → Security & Privacy → General**.
+3. Find the notice for Sonjoo and choose **Open Anyway** if offered. Select **Open** in the confirmation prompt and authenticate if prompted. [Apple's guide to first-launch alerts](https://support.apple.com/en-us/102445)
+
+For a damaged-app alert, leave that copy closed. Download a fresh ZIP from the official release and verify its checksum. If macOS reports malware or says Sonjoo will damage your computer, stop and leave it blocked. Follow the [private reporting instructions](https://github.com/sajaddp/sonjoo-seo-audit/security/policy) if a verified release file triggers either warning.
+
+## Enable browser measurements
+
+Sonjoo automatically detects Chrome, Edge or Chromium. If none is available, the audit still runs without JavaScript and speed checks.
+
+To enable these checks, install [Google Chrome](https://www.google.com/chrome/) or [Microsoft Edge](https://www.microsoft.com/edge/download), then select **Check again**. On Linux ARM64, install Chromium from your software manager.
+
+If detection fails, set `SONJOO_CHROMIUM` to the browser executable’s full path before starting Sonjoo. In PowerShell, use `$env:SONJOO_CHROMIUM = 'C:\path\to\chrome.exe'`. Run `sonjoo self doctor` to verify the path.
+
+For HTTP-only checks, clear **Render with Chromium** or use `--no-render`. See [why a rule was not measured](../../guides/reports-and-coverage/#why-was-a-rule-not-measured).
+
+## Open the dashboard
+
+For terminal commands, replace `sonjoo` with the path to your CLI. From the extracted folder use `.\resources\sonjoo.exe` on Windows or `./Sonjoo.app/Contents/Helpers/sonjoo` on Mac. On Linux use the AppImage itself. Stop the dashboard with `sonjoo desktop stop` before replacing a package. [Terminal updates](../../cli/commands/#update-a-portable-cli)
+
+Run `sonjoo desktop` to open the dashboard in your browser. If your browser does not open, run `sonjoo desktop status` to find its local URL. For a server controlled by the current terminal, run `sonjoo serve --no-open --port 7360` and open `http://127.0.0.1:7360/` on the same machine.
+
+Continue to [Run your first audit](../first-audit/) or [troubleshoot installation and startup](../../resources/troubleshooting/).
 
 ## Build and verify the CLI
 
@@ -33,39 +73,3 @@ sonjoo self doctor
 `sonjoo self doctor` reports the engine version, history database location, embedded dashboard, Chromium availability and [optional agent skill compatibility](../../ai/agent-skills/#check-compatibility). It shows the last known stable version offline. Run [`sonjoo self update --check`](../../cli/commands/#check-for-cli-updates) to refresh the result without installing anything.
 
 If your shell cannot find `sonjoo`, add Cargo's binary directory to `PATH`. The default is `$HOME/.cargo/bin` on macOS and Linux and `%USERPROFILE%\.cargo\bin` on Windows. If you use `CARGO_INSTALL_ROOT`, look for `bin` under that directory.
-
-## Desktop installers and portable CLI packages
-
-Download the installer or portable CLI for your platform from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases). Release packages run without Rust or Cargo. Check the SHA-256 of your download against `SHA256SUMS` from the same release before installing or running it.
-
-Choose the file for your processor. The filename contains `aarch64` for ARM64 (including Apple silicon) or `x86_64` for x64 PCs. On Linux, check with `uname -m`. Only use packages listed for your version.
-
-- <span id="macos"></span>**macOS on Apple silicon.** Check **About This Mac** for an Apple M-series chip. Open the DMG and drag **Sonjoo** into **Applications**. Open **Applications** in Finder and double-click **Sonjoo** there. Use `/Applications/Sonjoo.app/Contents/Helpers/sonjoo --version` to check the CLI inside the installed app. See [what to do if macOS blocks the first launch](#if-macos-blocks-the-first-launch).
-- <span id="windows"></span>**Windows x64 or Windows 11 ARM64.** Check **Settings → System → About → System type**. Open the unsigned MSI, finish the setup, and choose **Sonjoo** from the Start menu. The MSI also installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`.
-- <span id="linux"></span>**Linux x64 or ARM64.** On Ubuntu 22.04, 24.04, or 26.04, or on Debian 12, open the DEB with your package installer. You can also run `sudo apt install ./sonjoo-vX.Y.Z-x86_64-unknown-linux-gnu.deb` with the downloaded filename. Open **Sonjoo** from the application menu.
-
-On macOS and Linux, extract the verified portable archive and run the executable with `--version`. Add the directory containing the executable to `PATH` for shell use. Keep the extracted folder intact for [direct terminal updates](../../cli/commands/#update-a-portable-cli). [Platform checksum commands and release packaging](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#download-and-run)
-
-### If macOS blocks the first launch
-
-Apple has not notarized Sonjoo. Use the steps below only if the alert is about an unverified developer or Apple being unable to check the app for malicious software. Confirm that you downloaded the DMG from the [official Sonjoo release on GitHub](https://github.com/sajaddp/sonjoo-seo-audit/releases) and that its SHA-256 matches the entry for the exact filename in `SHA256SUMS` from that release.
-
-1. Drag **Sonjoo** from the DMG into **Applications**. Open **Applications** in Finder and double-click **Sonjoo** there before opening System Settings.
-2. Go to **System Settings → Privacy & Security → Security**. On macOS 11 or 12, go to **System Preferences → Security & Privacy → General**.
-3. Find the notice for Sonjoo and choose **Open Anyway** if offered. Select **Open** in the confirmation prompt and authenticate if prompted. [Apple's guide to first-launch alerts](https://support.apple.com/en-us/102445)
-
-For a damaged-app alert, leave that copy closed. Download a fresh DMG from the official release and verify its checksum. If macOS reports malware or says Sonjoo will damage your computer, stop and leave it blocked. Follow the [private reporting instructions](https://github.com/sajaddp/sonjoo-seo-audit/security/policy) if a verified release file triggers either warning.
-
-If **Open Anyway** is unavailable for an unverified developer or notarization alert, or you prefer the CLI, download the matching macOS `.tar.gz` from GitHub Releases and verify its checksum. Extract it and run `./sonjoo audit https://example.com/ --no-save` from the extracted folder if macOS allows the executable to run. Replace the example URL with a site you have permission to audit. Use `./sonjoo desktop` to open the dashboard from Terminal. You can also [build the Mac app and DMG from the release source](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#build-the-macos-app-and-dmg-from-source).
-
-## Enable browser measurements
-
-A regular audit works without Chromium. For rendered-page checks and lab measurements, install Chromium or Chrome. If Doctor cannot find it, set `SONJOO_CHROMIUM` to the full path of the executable before starting Sonjoo. In PowerShell, set it with `$env:SONJOO_CHROMIUM = 'C:\path\to\chrome.exe'`. Run Doctor again to check the path.
-
-Audits request rendered content and lab measurements by default. If Chromium is unavailable, HTTP checks still run and browser measurements are unavailable. Use `--no-render` or clear **Render with Chromium** for HTTP-only checks. See [what an unmeasured rule means](../../guides/reports-and-coverage/#why-was-a-rule-not-measured).
-
-## Open the dashboard
-
-Run `sonjoo desktop` to open the dashboard in your browser. If your browser does not open, run `sonjoo desktop status` to find its local URL. For a server controlled by the current terminal, run `sonjoo serve --no-open --port 7360` and open `http://127.0.0.1:7360/` on the same machine.
-
-Continue to [Run your first audit](../first-audit/) or [troubleshoot installation and startup](../../resources/troubleshooting/).

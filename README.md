@@ -6,7 +6,7 @@
 [![M8ven Score](https://m8ven.ai/badge/mcp/sajaddp/sonjoo-seo-audit)](https://m8ven.ai/mcp/sajaddp/sonjoo-seo-audit?s=readme)
 [![SaferSkills 100/100](https://saferskills.ai/badge/498095dd-4349-428c-94a5-71da38dbd68a/100.svg)](https://saferskills.ai/scans/498095dd-4349-428c-94a5-71da38dbd68a)
 
-**[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · **[Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)** · [Interactive sample report](https://sajaddehshiri.ir/sonjoo-seo-audit/#what-a-finding-looks-like)
+**[Download Sonjoo](https://sajaddehshiri.ir/sonjoo-seo-audit/#download-sonjoo)** · **[Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)** · [Interactive sample report](https://sajaddehshiri.ir/sonjoo-seo-audit/#what-a-finding-looks-like)
 
 **Find SEO problems. Know what to fix first. Verify your fixes.**
 
@@ -16,8 +16,8 @@ Sonjoo is an open-source technical SEO crawler for Windows, macOS on Apple silic
 
 ## Quick start
 
-1. [Install Sonjoo](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/) and open the app.
-2. Select **New audit**, enter your URL, choose **Website crawl** and select **Run audit**.
+1. [Follow the steps for your computer](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/). Sonjoo opens in your browser.
+2. Enter your website address and select **Run audit**.
 3. Open **Issues**. Fix a problem, then select **Validate fix**.
 
 ## Why Sonjoo?

@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path, PurePosixPath
 import shutil
-import tarfile
+import subprocess
 import tempfile
 import zipfile
 
@@ -25,27 +25,39 @@ def validate_notices(names):
             raise ValueError(f"Unexpected release notice: {name!r}")
 
 
-def portable_entries(archive, platform, scratch):
-    with tarfile.open(archive, "r:gz") as package:
-        members = package.getmembers()
-        binaries = [m for m in members if m.name == "sonjoo"]
-        if len(binaries) != 1 or not binaries[0].mode & 0o100 or not binaries[0].size:
-            raise ValueError(f"Expected one executable sonjoo in {archive}")
-        validate_notices([m.name for m in members if m.name != "sonjoo"])
-        for index, member in enumerate(members):
-            if not member.isfile():
-                raise ValueError(f"Expected a regular file in {archive}: {member.name}")
-            # Never extract to a path supplied by the input archive.
-            source = scratch / f"{platform}-{index}"
-            with package.extractfile(member) as stream, source.open("xb") as file:
-                shutil.copyfileobj(stream, file)
-            if member.name == "sonjoo":
-                yield f"server/{platform}/sonjoo", source, 0o755
-            else:
-                yield f"notices/{platform}/{member.name}", source, 0o644
+def portable_entries(directory, version, scratch):
+    # Read exactly the same native helpers that desktop users download.
+    for platform, target, cli, license_path in (
+        ("win32", "x86_64-pc-windows-msvc", "resources/sonjoo.exe", "resources/Notices.zip"),
+        ("darwin", "aarch64-apple-darwin", "Sonjoo.app/Contents/Helpers/sonjoo", "Sonjoo.app/Contents/Resources/Notices.zip"),
+        ("linux", "x86_64-unknown-linux-gnu", "sonjoo", "Notices.zip"),
+    ):
+        archive = directory / archive_name(version, target)
+        if platform == "linux":
+            image = scratch / archive.name
+            shutil.copyfile(archive, image)
+            image.chmod(0o755)
+            subprocess.run([image, "--appimage-extract"], cwd=scratch, stdout=subprocess.DEVNULL, check=True)
+            root = scratch / "squashfs-root"
+        else:
+            root = scratch / platform
+            with zipfile.ZipFile(archive) as package:
+                for member in (cli, license_path):
+                    if package.namelist().count(member) != 1:
+                        raise ValueError(f"Expected one {member} in {archive}")
+                    package.extract(member, root)
+        binary = root / cli
+        if platform == "win32":
+            check_executable(binary, target)
+        with zipfile.ZipFile(root / license_path) as notices:
+            validate_notices(notices.namelist())
+            if notices.testzip() is not None:
+                raise ValueError(f"Invalid {platform} notices ZIP")
+        yield f"server/{platform}/{binary.name}", binary, 0o755
+        yield f"notices/{platform}.zip", root / license_path, 0o644
 
 
-def build(directory, windows):
+def build(directory):
     version = release_version(None)
     output = directory / f"sonjoo-v{version}.mcpb"
     manifest = json.loads((ROOT / "scripts/packaging/mcpb/manifest.json").read_bytes())
@@ -53,11 +65,6 @@ def build(directory, windows):
     tools = json.loads((ROOT / "assets/mcp/tools.json").read_bytes())
     manifest["tools"] = [{"name": t["name"], "description": t["description"]} for t in tools]
 
-    check_executable(windows / "sonjoo.exe", "x86_64-pc-windows-msvc")
-    with zipfile.ZipFile(windows / "win32.zip") as notices:
-        validate_notices(notices.namelist())
-        if notices.testzip() is not None:
-            raise ValueError("Invalid Windows notices ZIP")
     with tempfile.TemporaryDirectory() as temp, atomic_output(output) as temporary:
         scratch = Path(temp)
         metadata = scratch / "manifest.json"
@@ -66,11 +73,8 @@ def build(directory, windows):
             ("manifest.json", metadata, 0o644),
             ("icon.png", ROOT / "ui/images/sonjoo-mark.png", 0o644),
             ("LICENSE", ROOT / "LICENSE", 0o644),
-            ("server/win32/sonjoo.exe", windows / "sonjoo.exe", 0o755),
-            ("notices/win32.zip", windows / "win32.zip", 0o644),
+            *portable_entries(directory, version, scratch),
         ]
-        for platform, target in (("darwin", "aarch64-apple-darwin"), ("linux", "x86_64-unknown-linux-gnu")):
-            entries.extend(portable_entries(directory / archive_name(version, target), platform, scratch))
         write_zip(temporary, sorted(entries), compress_level=9)
     return output
 
@@ -78,6 +82,5 @@ def build(directory, windows):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--windows", type=Path, required=True)
     args = parser.parse_args()
-    print(build(args.directory, args.windows))
+    print(build(args.directory))

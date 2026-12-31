@@ -7,7 +7,7 @@ Sonjoo supports two complementary integrations for AI assistants. The local MCP 
 
 ## Run the MCP server through standard input and output
 
-Configure your client to launch `sonjoo mcp`. It exchanges JSON-RPC messages over stdio. Every desktop installer includes this command, and a portable executable works as well. Use the absolute executable path if the client has a different `PATH`. Pass `--config /path/to/sonjoo.toml` for project settings. A dashboard process is not required. [Setup for Codex, Claude Code, and Antigravity](../../ai/mcp/#register-the-local-executable)
+Configure your client to launch `sonjoo mcp`. It exchanges JSON-RPC messages over stdio. Every portable download includes this command. Use the absolute executable path if the client has a different `PATH`. Pass `--config /path/to/sonjoo.toml` for project settings. A dashboard process is not required. [Setup for Codex, Claude Code, and Antigravity](../../ai/mcp/#register-the-local-executable)
 
 Use a local client that supports MCP `2026-07-28` over stdio. Each request carries its own protocol metadata. Compatible clients can install the local server from the MCP bundle included in GitHub Releases. Sonjoo has no hosted MCP endpoint. [Protocol and client setup](../../ai/mcp/)
 

@@ -77,6 +77,11 @@ fn desktop_reuses_a_running_dashboard_and_shares_cli_history() -> Result<()> {
     assert_eq!(cli_history[0]["auditId"], audit_id);
 
     let mut first = home.command();
+    // A portable launch must also work without a system CA bundle.
+    #[cfg(target_os = "linux")]
+    first
+        .env("SSL_CERT_DIR", home.0.path())
+        .env("SSL_CERT_FILE", "/dev/null");
     let first = first
         .args(["desktop"])
         .stdout(Stdio::piped())

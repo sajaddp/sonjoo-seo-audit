@@ -1,4 +1,4 @@
-"""Verify and run a portable or installed Sonjoo release with a system-only PATH."""
+"""Verify and run a portable Sonjoo release with a system-only PATH."""
 
 import argparse
 import hashlib
@@ -11,28 +11,47 @@ import platform
 import re
 import shutil
 import subprocess
-import tarfile
 import tempfile
 import threading
 import time
+import zipfile
 
 
 PACKAGES = {
-    "aarch64-apple-darwin": (".tar.gz", "sonjoo", "Darwin", {"arm64", "aarch64"}),
-    "x86_64-unknown-linux-gnu": (".tar.gz", "sonjoo", "Linux", {"x86_64", "amd64"}),
-    "aarch64-unknown-linux-gnu": (".tar.gz", "sonjoo", "Linux", {"aarch64", "arm64"}),
+    "macOS-arm64.zip": ("Darwin", {"arm64", "aarch64"}),
+    "Windows-x64.zip": ("Windows", {"amd64", "x86_64"}),
+    "Windows-arm64.zip": ("Windows", {"arm64", "aarch64"}),
+    "Linux-x64.AppImage": ("Linux", {"x86_64", "amd64"}),
+    "Linux-arm64.AppImage": ("Linux", {"arm64", "aarch64"}),
 }
-VERSION = r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?"
 
 
-def release_info(archive):
-    for target, (suffix, executable, system, architectures) in PACKAGES.items():
-        match = re.fullmatch(rf"sonjoo-v({VERSION}){re.escape(f'-{target}{suffix}')}", archive.name)
-        if match:
-            if platform.system() != system or platform.machine().lower() not in architectures:
-                raise ValueError(f"{archive.name} requires a native {target} runtime")
-            return match[1], executable
-    raise ValueError(f"Unexpected release archive name: {archive.name}")
+def unpack(archive, version, work):
+    name = archive.name.removeprefix(f"Sonjoo-v{version}-")
+    system, architectures = PACKAGES.get(name, (None, set()))
+    if name == archive.name or platform.system() != system or platform.machine().lower() not in architectures:
+        raise ValueError(f"Expected a native Sonjoo {version} package, got {archive.name}")
+    if system == "Windows":
+        with zipfile.ZipFile(archive) as package:
+            if sorted(package.namelist()) != ["Sonjoo.exe", "resources/Notices.zip", "resources/sonjoo.exe"]:
+                raise ValueError("Unexpected portable ZIP layout")
+            package.extractall(work)
+        return work / "resources/sonjoo.exe", work / "Sonjoo.exe"
+    if system == "Darwin":
+        subprocess.run(["ditto", "-x", "-k", archive, work], check=True)
+        app = work / "Sonjoo.app"
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+        return app / "Contents/Helpers/sonjoo", app / "Contents/MacOS/Sonjoo"
+    image = work / archive.name
+    shutil.copyfile(archive, image)
+    image.chmod(0o755)
+    subprocess.run([image, "--appimage-extract"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+    root = work / "squashfs-root"
+    subprocess.run(["desktop-file-validate", root / "io.github.sajaddp.sonjoo.desktop"], check=True)
+    with zipfile.ZipFile(root / "Notices.zip") as notices:
+        if not notices.read("RUST-DEPENDENCIES.txt"):
+            raise ValueError("Missing Rust notices")
+    return root / "sonjoo", image
 
 
 def sha256_file(path):
@@ -57,19 +76,6 @@ def verify_checksum(archive, manifest):
         raise ValueError(f"Expected one entry for {archive.name} in {manifest.name}")
     if sha256_file(archive) != matches[0]:
         raise ValueError(f"SHA-256 mismatch for {archive.name}")
-
-
-def extract_binary(archive, binary):
-    # Copy just the expected file to a path we own. Archive paths never set the destination.
-    with binary.open("xb") as destination:
-        with tarfile.open(archive, "r:gz") as package:
-            matches = [member for member in package.getmembers() if member.name == binary.name]
-            if len(matches) != 1 or not matches[0].isfile() or not matches[0].mode & 0o100:
-                raise ValueError(f"Expected one executable {binary.name} in {archive.name}")
-            with package.extractfile(matches[0]) as source:
-                shutil.copyfileobj(source, destination)
-    if os.name != "nt":
-        binary.chmod(0o755)
 
 
 def clean_environment(work):
@@ -202,23 +208,35 @@ def smoke_audit(binary, work, env, timeout):
             raise ValueError(f"Missing Chromium evidence for the local fixture: {details}")
 
 
-def verified_tools(binary, version, work, env, timeout, portable):
-    if portable:
-        receipt = json.loads(portable.read_bytes())
-        if receipt["sha256"] != sha256_file(binary) or receipt["version"] != version or not receipt["tools"]:
-            raise ValueError("Installed CLI does not match the tested portable executable")
-        tools = receipt["tools"]
-    else:
-        tools = mcp_tools(binary, version, work, env)
-        if not tools:
-            raise ValueError("The packaged MCP server reported no tools")
-    # The Debian ARM64 install adds Chromium after the portable audit.
-    if not portable or os.environ.get("SONJOO_CHROMIUM"):
-        smoke_audit(binary, work, env, timeout)
-    return tools
+def smoke_launcher(launcher, binary, version, work, env, data):
+    if launcher.suffix == ".AppImage":
+        env = {**env, "APPIMAGE_EXTRACT_AND_RUN": "1"}
+    try:
+        previous = None
+        for _ in range(2):
+            subprocess.run([launcher], cwd=work, env=env, check=True, timeout=30)
+            connection = json.loads((data / "desktop.json").read_bytes())
+            if previous and connection != previous:
+                raise ValueError("Reopening Sonjoo started another dashboard")
+            previous = connection
+            port = connection["port"]
+            mime, body = request(port, "/")
+            if mime != "text/html" or b"Sonjoo" not in body or b'src="/workbench/app.js"' not in body:
+                raise ValueError("The launcher did not serve the dashboard")
+            mime, script = request(port, "/workbench/app.js")
+            if mime != "text/javascript" or not script:
+                raise ValueError("Missing dashboard JavaScript")
+            _, info = request(port, "/api/info", connection["token"])
+            if json.loads(info).get("version") != version:
+                raise ValueError("Unexpected dashboard version")
+    finally:
+        subprocess.run([binary, "desktop", "stop"], env=env, check=True, timeout=20)
+    status = subprocess.check_output([binary, "desktop", "status"], env=env, timeout=15)
+    if status.strip() != b"Sonjoo dashboard is stopped." or (data / "desktop.json").exists():
+        raise ValueError("The portable dashboard did not stop")
 
 
-def smoke_binary(binary, expected_version, work, timeout, portable):
+def smoke_binary(binary, expected_version, work, timeout, launcher):
     env, data = clean_environment(work)
     version = subprocess.run(
         [binary, "--version"], cwd=work, env=env, capture_output=True, timeout=timeout,
@@ -229,7 +247,11 @@ def smoke_binary(binary, expected_version, work, timeout, portable):
         raise RuntimeError(f"The executable exited with {version.returncode} on --version{suffix}")
     if version.stdout.strip() != f"sonjoo {expected_version}".encode():
         raise RuntimeError(f"The executable did not report Sonjoo {expected_version}")
-    tools = verified_tools(binary, expected_version, work, env, timeout, portable)
+    tools = mcp_tools(binary, expected_version, work, env)
+    if not tools:
+        raise ValueError("The packaged MCP server reported no tools")
+    smoke_audit(binary, work, env, timeout)
+    smoke_launcher(launcher, binary, expected_version, work, env, data)
     with subprocess.Popen(
         [binary, "serve", "--no-open", "--port", "0"], cwd=work, env=env,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -255,54 +277,21 @@ def smoke_binary(binary, expected_version, work, timeout, portable):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--archive", type=Path)
-    source.add_argument("--installed-binary", type=Path)
-    parser.add_argument("--mcp-receipt", type=Path, help="Record native executable evidence after a successful smoke")
-    parser.add_argument("--tested-portable", type=Path, help="Require a matching portable receipt from this container")
-    parser.add_argument("--version", help="Expected version for --installed-binary")
+    parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--mcp-receipt", type=Path)
     parser.add_argument("--checksum-file", type=Path)
-    parser.add_argument("--checksum-only", action="store_true")
-    parser.add_argument("--timeout", type=int, default=20)
     args = parser.parse_args()
-    if args.tested_portable and (not args.installed_binary or args.mcp_receipt):
-        parser.error("--tested-portable requires --installed-binary and cannot produce another receipt")
-    if args.timeout < 1:
-        parser.error("--timeout must be a positive number of seconds")
-    if args.checksum_only and not (args.archive and args.checksum_file):
-        parser.error("--checksum-only requires --archive and --checksum-file")
-    if args.installed_binary and (not args.version or not re.fullmatch(VERSION, args.version)):
-        parser.error("--installed-binary requires a valid --version")
-    if args.installed_binary and args.checksum_file:
-        parser.error("--checksum-file requires --archive")
-    if args.version and args.archive:
-        parser.error("--version is inferred from the archive name")
-    try:
-        if args.checksum_file:
-            verify_checksum(args.archive, args.checksum_file)
-        if args.checksum_only:
-            print(f"Verified SHA-256 for {args.archive.name}")
-            return
-        with tempfile.TemporaryDirectory(prefix="sonjoo-release-") as temp:
-            work = Path(temp).resolve()
-            if args.archive:
-                version, executable = release_info(args.archive)
-                binary = work / executable
-                extract_binary(args.archive, binary)
-            else:
-                version = args.version
-                binary = args.installed_binary.resolve(strict=True)
-            tools = smoke_binary(binary, version, work, args.timeout, args.tested_portable)
-            if args.mcp_receipt:
-                receipt = {"version": version, "tools": tools, "sha256": sha256_file(binary)}
-                args.mcp_receipt.write_text(json.dumps(receipt), encoding="utf-8")
-    except (
-        OSError, ValueError, RuntimeError, http.client.HTTPException,
-        tarfile.TarError, subprocess.SubprocessError,
-    ) as error:
-        parser.exit(1, f"Release smoke failed: {error}\n")
-    source_name = (args.archive or args.installed_binary).name
-    print(f"Verified {source_name} on a system-only PATH without Rust or Cargo")
+    if args.checksum_file:
+        verify_checksum(args.archive, args.checksum_file)
+    with tempfile.TemporaryDirectory(prefix="Sonjoo portable ") as temp:
+        work = Path(temp).resolve()
+        binary, launcher = unpack(args.archive.resolve(), args.version, work)
+        tools = smoke_binary(binary, args.version, work, 30, launcher)
+        if args.mcp_receipt:
+            receipt = {"version": args.version, "tools": tools, "sha256": sha256_file(binary)}
+            args.mcp_receipt.write_text(json.dumps(receipt), encoding="utf-8")
+    print(f"Verified {args.archive.name} without Rust or Cargo on PATH")
 
 
 if __name__ == "__main__":

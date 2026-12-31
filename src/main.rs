@@ -2093,7 +2093,9 @@ fn doctor(verbose: bool) -> Result<u8> {
     println!("  ✓ Dashboard embedded in the executable");
     match browser {
         Some(path) => println!("  ✓ Chromium: {}", path.display()),
-        None => println!("  ⚠ Install Chromium to enable browser measurements"),
+        None => println!(
+            "  ⚠ Install Google Chrome, Microsoft Edge or Chromium for browser measurements"
+        ),
     }
     println!(
         "  ✓ {} rules across {} categories",

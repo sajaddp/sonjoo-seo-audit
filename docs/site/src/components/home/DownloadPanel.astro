@@ -1,9 +1,14 @@
 ---
 import { Icon } from '@astrojs/starlight/components';
 import { pageUrl, repo } from '../../../site.config.mjs';
-import { archives, checksums, homeSections, installers, mcpb, platforms, publishedAt, releaseDate, releasesUrl, version } from '../../lib/home';
+import { checksums, downloads, homeSections, mcpb, platforms, publishedAt, releaseDate, releasesUrl, version } from '../../lib/home';
 
 const install = pageUrl('start/install').pathname;
+const steps: Record<string, string> = {
+  Windows: 'Extract all, then open Sonjoo.exe.',
+  macOS: 'Unzip and open Sonjoo.app.',
+  Linux: 'Allow execution, then open the AppImage.',
+};
 ---
 
 <section class="download-panel" aria-labelledby={homeSections.download.id}>
@@ -12,41 +17,72 @@ const install = pageUrl('start/install').pathname;
     <a href={releasesUrl}>Release notes <Icon name="external" size="0.95rem" /></a>
   </div>
   <strong>Latest stable release {version}</strong> · <time datetime={publishedAt}>{releaseDate}</time>
-  <p>Desktop installers include the CLI and local MCP server.</p>
-  <ul class="installers" role="list">
-    {platforms.map((os) => {
-      const files = installers.filter((file) => file.os === os);
-      return files.length > 0 && (
-        <li>
+  {downloads.length ? (
+    <ul class="platforms" role="list">
+      {platforms.map((os) => (
+        <li data-os={os}>
           <div>
             <strong>{os}</strong>
-            {os === 'Linux' && <small>Debian / Ubuntu</small>}
-            {os === 'Windows' && <small>Unsigned MSI</small>}
             <a class="install-help" href={install + '#' + os.toLowerCase()} aria-label={`${os} install guide`}>Install guide</a>
+            <small>{steps[os]}</small>
           </div>
-          <div class="installer-files">
-            {files.map(({ cpu, format, url }) => (
-              <a href={url} aria-label={`Download ${os} for ${cpu} .${format}`}>
-                <Icon name="download" size="1.05rem" />{cpu} <span>.{format}</span>
+          <div class="package-files">
+            {downloads.filter((file) => file.os === os).map(({ cpu, arch, format, url }) => (
+              <a data-arch={arch} href={url} aria-label={`Download ${os} for ${cpu} .${format}`}>
+                <Icon name="download" size="1.05rem" />{cpu}
               </a>
             ))}
           </div>
         </li>
-      );
-    })}
-  </ul>
-  {archives.length > 0 && (
-    <div class="portable-downloads">
-      <strong>Portable CLI</strong>
-      {archives.map(({ os, cpu, url }) => (
-        <a href={url} aria-label={`Download ${os} ${cpu} portable CLI (.tar.gz)`}>{os} {cpu}</a>
       ))}
+    </ul>
+  ) : (
+    <div>
+      <p><a href={repo + '/releases/latest'}><Icon name="download" size="1.05rem" />Download {version} from GitHub</a></p>
+      <small>Portable setup guides for v1.9.1</small>
+      <div class="download-links">
+        {platforms.map((os) => <a href={install + '#' + os.toLowerCase()} aria-label={`${os} install guide`}>{os}</a>)}
+      </div>
     </div>
   )}
-  <div class="download-links">
-    {mcpb && <a href={mcpb}>MCP bundle (.mcpb)</a>}
-    <a href={checksums}>SHA256SUMS</a>
-    <a href={install + '#build-and-verify-the-cli'}>Build from source</a>
-    <a href={repo + '/releases'}>All releases</a>
+  <div class="download-options">
+    <a href={install + '#verify-your-download'}>Verify download</a>
+    <details>
+      <summary>More options</summary>
+      <div class="download-links">
+        {mcpb && <a href={mcpb}>MCP bundle (.mcpb)</a>}
+        <a href={checksums}>SHA256SUMS</a>
+        <a href={install + '#build-and-verify-the-cli'}>Build from source</a>
+        <a href={repo + '/releases'}>All releases</a>
+      </div>
+    </details>
   </div>
 </section>
+
+<script>
+  async function recommend() {
+    const list = document.querySelector('.download-panel .platforms');
+    if (!list || /Android|iPhone|iPad|CrOS/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform))) return;
+    const os = /Win/.test(navigator.platform) ? 'Windows' : /Mac/.test(navigator.platform) ? 'macOS'
+      : /Linux/.test(navigator.platform) ? 'Linux' : '';
+    const row = list.querySelector<HTMLElement>(`[data-os="${os}"]`);
+    if (!row) return;
+    list.prepend(row);
+    // Safari and Firefox may hide the CPU. Never guess between ARM and x64.
+    const hints = (navigator as Navigator & { userAgentData?: {
+      getHighEntropyValues(keys: string[]): Promise<{ architecture?: string; bitness?: string }>;
+    } }).userAgentData;
+    const cpu = await hints?.getHighEntropyValues(['architecture', 'bitness']).catch(() => null);
+    const arch = cpu?.bitness === '64' && cpu.architecture === 'arm' ? 'arm64'
+      : cpu?.bitness === '64' && cpu.architecture === 'x86' ? 'x64'
+      : /aarch64/i.test(navigator.platform) ? 'arm64' : '';
+    const match = row.querySelector<HTMLAnchorElement>(`[data-arch="${arch}"]`);
+    if (match) {
+      match.parentElement?.prepend(match);
+      match.dataset.recommended = 'true';
+      match.append(' · Recommended');
+      match.setAttribute('aria-label', 'Download ' + os + ' for ' + match.textContent?.trim());
+    }
+  }
+  recommend();
+</script>

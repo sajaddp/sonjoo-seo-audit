@@ -226,12 +226,16 @@ test('the homepage publishes product metadata and uses only saved sample finding
   }
 });
 
-test('homepage links directly to the published installers, archives, MCP bundle and checksums', () => {
+test('homepage links directly to the published portable packages, MCP bundle and checksums', () => {
   const { tag, assets, publishedAt } = JSON.parse(readFileSync(new URL('../src/lib/release.json', import.meta.url), 'utf8'));
   const doc = page('');
   const prefix = `${repo}/releases/download/${tag}/`;
-  // Older releases still list Intel Mac assets in the GitHub response.
-  const files = assets.filter((name) => !name.includes('x86_64-apple-darwin')).filter((name) => /\.(dmg|msi|deb|tar\.gz|mcpb)$/.test(name) || name === 'SHA256SUMS');
+  const files = assets.filter((name) => /\.(zip|AppImage|mcpb)$/.test(name) || name === 'SHA256SUMS');
+  if (assets.some((name) => name.startsWith('Sonjoo-'))) {
+    assert.equal(doc.querySelectorAll('.package-files a').length, 5);
+  } else {
+    assert.equal(doc.querySelector('.download-panel p a').getAttribute('href'), repo + '/releases/latest');
+  }
   const links = [...doc.querySelectorAll('.product-intro a[href*="/releases/download/"]')].map((node) => node.getAttribute('href'));
   assert.deepEqual(links.sort(), files.map((name) => prefix + name).sort());
   const markdown = readBuilt(markdownPath(''));

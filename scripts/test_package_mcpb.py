@@ -2,34 +2,29 @@
 
 import hashlib
 import json
-import os
 from pathlib import Path
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
 import zipfile
 
 from package_mcpb import validate_notices
-from package_release import INSTALLERS, NOTICES, TARGETS, archive_name, checksums
+from package_release import NOTICES, TARGETS, archive_name, checksums
 from package_windows import check_executable
 from smoke_mcpb import verify
-from smoke_release import PACKAGES, sha256_file, verified_tools, verify_checksum
+from smoke_release import PACKAGES, unpack, verify_checksum
 
 
 class BundleTests(unittest.TestCase):
     def test_native_release_inventory(self):
-        expected = {"aarch64-apple-darwin": "dmg"}
-        for arch in ("x86_64", "aarch64"):
-            expected[f"{arch}-unknown-linux-gnu"] = "deb"
-            expected[f"{arch}-pc-windows-msvc"] = "msi"
-        self.assertEqual(INSTALLERS, expected)
-        self.assertEqual(TARGETS, {
-            target: ("sonjoo", "tar.gz") for target, suffix in expected.items() if suffix != "msi"
-        })
-        self.assertEqual(PACKAGES.keys(), TARGETS.keys())
+        expected = {"aarch64-apple-darwin": "macOS-arm64.zip"}
+        for arch, cpu in (("x86_64", "x64"), ("aarch64", "arm64")):
+            expected[f"{arch}-unknown-linux-gnu"] = f"Linux-{cpu}.AppImage"
+            expected[f"{arch}-pc-windows-msvc"] = f"Windows-{cpu}.zip"
+        self.assertEqual(TARGETS, expected)
+        self.assertEqual(PACKAGES.keys(), set(TARGETS.values()))
 
-    def test_windows_launcher_must_match_the_msi(self):
+    def test_windows_launcher_must_match_the_package(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "launcher.exe"
             header = bytearray(64 + 94)
@@ -53,22 +48,10 @@ class BundleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_notices(names[1:])
 
-    def test_only_identical_executables_can_share_a_smoke(self):
-        with tempfile.TemporaryDirectory() as temp, patch("smoke_release.smoke_audit") as audit, patch.dict(
-            os.environ, SONJOO_CHROMIUM="",
-        ):
-            binary = Path(temp) / "sonjoo"
-            binary.write_bytes(b"cli")
-            receipt = Path(temp) / "portable.json"
-            receipt.write_text(json.dumps(dict(sha256=sha256_file(binary), version="1", tools=["test"])))
-            self.assertEqual(verified_tools(binary, "1", temp, {}, 20, receipt), ["test"])
-            audit.assert_not_called()
-            os.environ["SONJOO_CHROMIUM"] = "chromium"
-            verified_tools(binary, "1", temp, {}, 20, receipt)
-            audit.assert_called_once()
-            binary.write_bytes(b"different")
-            with self.assertRaisesRegex(ValueError, "Installed CLI"):
-                verified_tools(binary, "1", temp, {}, 20, receipt)
+    def test_reject_other_release_or_unexpected_format_before_launch(self):
+        for name in ("Sonjoo-v1.0.0-Linux-x64.AppImage", "Sonjoo-v2.0.0-Linux-x64.zip"):
+            with self.assertRaisesRegex(ValueError, "Expected a native"):
+                unpack(Path(name), "2.0.0", Path("."))
 
     def test_final_servers_must_match_native_smoke_tests(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -99,8 +82,6 @@ class BundleTests(unittest.TestCase):
             directory = Path(temp)
             for target in TARGETS:
                 (directory / archive_name(version, target)).write_bytes(b"cli")
-            for target, suffix in INSTALLERS.items():
-                (directory / f"sonjoo-v{version}-{target}.{suffix}").write_bytes(b"installer")
             bundle = directory / f"sonjoo-v{version}.mcpb"
             receipt = directory / f"{bundle.name}.sha256"
             with self.assertRaisesRegex(ValueError, "Missing or empty"):

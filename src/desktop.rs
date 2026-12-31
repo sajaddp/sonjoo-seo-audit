@@ -30,6 +30,8 @@ fn dashboard_url(port: u16) -> String {
 
 fn client() -> Result<Client> {
     Ok(Client::builder()
+        // Only plain HTTP on 127.0.0.1. Minimal Linux images may have no system CA store.
+        .tls_certs_only([])
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(1))

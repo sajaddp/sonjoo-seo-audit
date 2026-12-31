@@ -128,18 +128,10 @@ impl Status {
                 if self == Self::UpdateAvailable && portable::target(&exe).is_some() {
                     return "Run `sonjoo self update`.";
                 }
-                if exe.ends_with("Sonjoo.app/Contents/Helpers/sonjoo") {
-                    "Install the latest Sonjoo DMG from GitHub Releases."
-                } else if exe.ends_with("Programs/Sonjoo/sonjoo.exe") {
-                    "Install the latest Sonjoo MSI from GitHub Releases."
-                } else if exe == Path::new("/usr/bin/sonjoo") {
-                    "Update Sonjoo with your system package manager."
-                } else if exe.ends_with(".cargo/bin/sonjoo")
-                    || exe.ends_with(".cargo/bin/sonjoo.exe")
-                {
+                if exe.ends_with(".cargo/bin/sonjoo") || exe.ends_with(".cargo/bin/sonjoo.exe") {
                     "Run `cargo install --locked --path .` from the latest stable source."
                 } else {
-                    "Check your installation method at https://github.com/sajaddp/sonjoo-seo-audit/releases/latest"
+                    "Download the portable package at https://sajaddehshiri.ir/sonjoo-seo-audit/#download-sonjoo"
                 }
             }
         }
@@ -293,10 +285,10 @@ pub fn update(check: bool, json: bool) -> u8 {
         && let Some(release) = &cache.release
         && release.stable.cmp_precedence(&installed()).is_gt()
         && let Ok(exe) = env::current_exe()
-        && let Some(target) = portable::target(&exe)
+        && let Some((package, target)) = portable::target(&exe)
     {
         let version = &release.stable;
-        return report_install(version, portable::install(&exe, version, target), json);
+        return report_install(version, portable::install(&package, version, target), json);
     }
     let action = if check {
         "check"

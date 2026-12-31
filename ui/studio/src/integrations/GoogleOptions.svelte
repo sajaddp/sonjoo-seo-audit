@@ -35,7 +35,7 @@
 </script>
 
 <legend>Google Search Console</legend>
-<small class="muted">{t('Optional. Add clicks and impressions from a Pages.csv file or your Google account.')}</small>
+<small class="muted">{t('Optionally include clicks and impressions.')}</small>
 <div class="google-methods" bind:this={choices}>
   {#each [['none', 'Without Search Console'], ['csv', 'Import CSV'], ['google', 'Connect Google Search Console']] as [value, label]}
     <label><input type="radio" name="google-method" {value} checked={method === value} onchange={select}/>{t(label)}</label>
