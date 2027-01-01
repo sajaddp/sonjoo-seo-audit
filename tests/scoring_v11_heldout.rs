@@ -426,11 +426,11 @@ fn requested_entry_without_sitemap_can_be_blocked_and_other_intent_can_be_unknow
     let guard = &blocked["scoreCap"]["caps"][0];
     assert_eq!(guard["ceiling"], 49);
     assert!(guard["id"].as_str().is_some_and(|id| !id.is_empty()));
-    assert!(
-        reports::render(&blocked, "llm")
-            .unwrap()
-            .contains("ceiling=\"49\"")
-    );
+    let text = reports::render(&blocked, "llm").unwrap();
+    let root = text.split_once('>').unwrap().0;
+    assert!(root.contains(" health=\"Critical\""), "{root}");
+    assert!(text.contains("<blocker>The intended public entry page declares noindex.</blocker>"));
+    assert!(!text.contains(" ceiling=\""));
 
     let (selected_without_access_rule, _) = audit(
         vec![page(ENTRY, true, noindex, "<h1>Timetable</h1>")],
@@ -459,7 +459,9 @@ fn requested_entry_without_sitemap_can_be_blocked_and_other_intent_can_be_unknow
     assert_ne!(unknown["scoreReliability"]["state"], "measured");
     let text = reports::render(&unknown, "llm").unwrap();
     let root = text.split_once('>').unwrap().0;
-    assert!(!root.contains("grade=\"A\""), "{root}");
+    assert!(root.contains(" coverage=\"Partial\""), "{root}");
+    assert!(!root.contains(" health=\"Healthy\""), "{root}");
+    assert!(!root.contains(" grade=\""), "{root}");
 
     let (intentional, _) = audit(
         vec![
