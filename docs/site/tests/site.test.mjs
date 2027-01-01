@@ -171,9 +171,10 @@ test('public pages name data tables and reserve image space before scripts run',
   }
 });
 
-test('pinned package commands remain readable without the Cloudflare email decoder', () => {
+test('pinned packages remain readable without the Cloudflare email decoder', () => {
   for (const [slug, command] of [
     ['ai/agent-skills', /skills@\d+\.\d+\.\d+/],
+    ['ai/mcp', /@modelcontextprotocol\/client@\d+\.\d+\.\d+/],
     ['cli/configuration', /playwright@\d+\.\d+\.\d+/],
     ['contribute/development', /impeccable@\d+\.\d+\.\d+/],
   ]) {

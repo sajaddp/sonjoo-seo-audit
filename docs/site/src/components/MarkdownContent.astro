@@ -7,10 +7,9 @@ import ProductDetails from './home/ProductDetails.astro';
 import { pageUrl } from '../../site.config.mjs';
 import { homeSections, supportCopy, supportUrl } from '../lib/home';
 
-const { id } = Astro.locals.starlightRoute;
-// Cloudflare otherwise turns the pinned npm package in install commands into
-// an email-protection link, breaking the examples without JavaScript.
-const hasPackageCommands = ['ai/agent-skills', 'cli/configuration', 'contribute/development'].includes(id);
+const { id, entry } = Astro.locals.starlightRoute;
+// Cloudflare can mistake package@1.2.3 in code examples for an email address.
+const hasPinnedPackage = /[\w-]@\d+\.\d+\.\d+\b/.test(entry.body ?? '');
 ---
 
 {!id ? (
@@ -39,8 +38,8 @@ const hasPackageCommands = ['ai/agent-skills', 'cli/configuration', 'contribute/
   <Comparison><StarlightContent><slot /></StarlightContent></Comparison>
 ) : (
   <StarlightContent>
-    {hasPackageCommands && <Fragment set:html="<!--email_off-->" />}
+    {hasPinnedPackage && <Fragment set:html="<!--email_off-->" />}
     <slot />
-    {hasPackageCommands && <Fragment set:html="<!--/email_off-->" />}
+    {hasPinnedPackage && <Fragment set:html="<!--/email_off-->" />}
   </StarlightContent>
 )}
