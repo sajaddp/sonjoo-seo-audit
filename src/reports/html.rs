@@ -1,8 +1,7 @@
 //! Standalone HTML renders the same ordered evidence for archive and in-memory sources.
 use super::{
-    array, category_name, category_score_label, coverage, display, displayed_score, fix,
-    is_evidence_only_category, n, role_label, rule_name, s, score_heading, scoring_version,
-    severity, summary, xml,
+    array, category_name, coverage, display, fix, is_evidence_only_category, n, role_label,
+    rule_name, s, severity, summary, xml,
 };
 use anyhow::Result;
 use serde_json::Value;
@@ -158,6 +157,7 @@ fn write_document(
 ) -> Result<()> {
     use base64::Engine as _;
     let url = s(result, "url");
+    let (health, completeness) = super::assessment(result);
     let groups = overview.sorted_categories();
     let [failed, warned, unmeasured, passed] = overview.rule_totals();
     let pages = result["coverage"]["measured"]
@@ -188,12 +188,9 @@ h1,h2,p{{margin:.35rem 0}}
 .report-brand{{display:flex;align-items:center;gap:.35rem;font-weight:700}}
 .address,li,pre{{overflow-wrap:anywhere}}
 .address{{color:var(--color-muted);font: .875rem/1.55 "Vazirmatn",system-ui,sans-serif}}
-.metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:2px;margin:1.5rem 0 .5rem;background:var(--color-surface)}}
-.metrics div{{background:var(--color-accent-soft);padding:1rem}}
+.metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(8.75rem,46%),1fr));gap:.75rem;margin:1.5rem 0 .5rem;padding:1rem;background:var(--color-accent-soft)}}
 .metrics dt{{font-size:.875rem;color:var(--color-muted)}}
-.metrics dd{{font-size:1.6rem;font-weight:650;margin:0;font-variant-numeric:tabular-nums}}
-.metrics .score{{border-radius:10px 0 0 10px;background:var(--color-night);color:var(--color-gold)}}
-.metrics .score dt{{color:var(--color-night-muted)}}
+.metrics dd{{font-size:1.2rem;font-weight:650;margin:0;font-variant-numeric:tabular-nums}}
 .coverage{{color:var(--color-muted);font-size:.875rem}}
 section{{margin-block:1.5rem}}
 .group{{border:1px solid var(--color-line);border-radius:9px;background:#fff;padding:0 .75rem;margin:.6rem 0}}
@@ -216,14 +213,13 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
 </style></head><body><header>
 <div class="report-brand"><img src="data:image/png;base64,{mark}" width="32" height="32" alt=""><p>{name}</p></div>
 <h1>SEO Audit Report</h1><p class="address">{}</p>
-<dl class="metrics"><div class="score"><dt>{}</dt><dd>{}</dd></div>
+<dl class="metrics"><div><dt>Audit health</dt><dd>{health}</dd></div>
+<div><dt>Coverage</dt><dd>{completeness}</dd></div>
 <div><dt>Pages checked</dt><dd>{pages}</dd></div>
 <div><dt>Failed rules</dt><dd>{failed}</dd></div><div><dt>Rules with warnings</dt><dd>{warned}</dd></div>
 <div><dt>Passed rules</dt><dd>{passed}</dd></div><div><dt>Rules not measured</dt><dd>{unmeasured}</dd></div></dl>
 "#,
         xml(url),
-        score_heading(result),
-        xml(&displayed_score(result)),
     )?;
     if let Some(notice) = super::browser_notice(result) {
         write!(
@@ -232,14 +228,8 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
             xml(&notice)
         )?;
     }
-    if let Some(version) = scoring_version(result) {
-        write!(out, "<p>Scoring model {version}</p>")?;
-    }
     if let Some(text) = coverage(result) {
         write!(out, "<p class=\"coverage\">{}</p>", xml(&text))?;
-    }
-    if let Some(cap) = result.get("scoreCap").filter(|cap| !cap.is_null()) {
-        write!(out, "<p>Score limit: {}</p>", xml(&display(cap)))?;
     }
     let catalog = crate::engine::categories();
     let names = groups
@@ -363,9 +353,8 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
         let open = if index == 0 { " open" } else { "" };
         write!(
             out,
-            "<details class=\"group\" id=\"category-{index}\"{open}><summary>{} · {}</summary><ul class=\"rows\" role=\"list\">",
+            "<details class=\"group\" id=\"category-{index}\"{open}><summary>{}</summary><ul class=\"rows\" role=\"list\">",
             xml(title),
-            xml(&category_score_label(result, category))
         )?;
         source.write_rows(
             category_index,
@@ -411,7 +400,7 @@ fn write_row(
     let name = row["ruleName"].as_str().unwrap_or_else(|| rule_name(id));
     let name = if name.is_empty() { id } else { name };
     let (class, label) = match s(row, "status") {
-        _ if row["scoringRole"] == "not-applicable" => ("unmeasured", "Outside scoring scope"),
+        _ if row["scoringRole"] == "not-applicable" => ("unmeasured", "Not applicable"),
         _ if row["scoringRole"] == "unknown-applicability" => {
             ("unmeasured", "Unknown applicability")
         }

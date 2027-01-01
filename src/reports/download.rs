@@ -280,7 +280,10 @@ impl<'de, W: Write, F: Formatter + Clone> Visitor<'de> for Forward<'_, W, F> {
                     keep,
                     first: None,
                 })?;
-                if keep != Keep::None || self.keep == Keep::Details {
+                if keep != Keep::None
+                    || self.keep == Keep::Details
+                    || (self.keep == Keep::Extras && key == "fixValidation")
+                {
                     fields.insert(key, value);
                 }
             } else {

@@ -29,16 +29,22 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let english = english_sample(ctx, &main);
     let persian = language::persian_page(ctx) && language::persian_text(&main);
     let dictionary = crate::context::needs_word_dictionary(&main);
+    let words = (!dictionary).then_some(n);
+    let comparison = ctx
+        .rule_enabled("content-thin-vs-site")
+        .then(|| thin_site(ctx, words));
     let mut d = json!({"wordCount":n,"thresholds":{"fail":100,"warn":300,"optimal":{"min":500,"max":2500}}});
-    let count = if dictionary {
-        word_segmentation_unavailable("content-word-count")
-    } else if !english {
-        not_measured(
-            "content-word-count",
-            "Recorded word boundaries. The built-in length guidance applies to English samples.",
-            json!({"wordCount":n}),
-            "could-not-verify",
+    let count = if !english {
+        article_length(
+            ctx,
+            &main,
+            words,
+            comparison
+                .as_ref()
+                .is_some_and(|row| row["status"] != "not-measured"),
         )
+    } else if dictionary {
+        word_segmentation_unavailable("content-word-count")
     } else if n < 100 {
         d["impact"] =
             json!("Pages with very little content rarely rank well and may be seen as low quality");
@@ -179,7 +185,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     out.extend(widths(&title, desc));
     out.extend(shipped_text(ctx));
     out.extend(cross_page(ctx, desc, &h1, &body));
-    out.push(thin_site(ctx, (!dictionary).then_some(n)));
+    out.extend(comparison);
     out.push(title_pattern(ctx));
     out
 }
@@ -1532,8 +1538,83 @@ fn near(ctx: &Context) -> Value {
         )
     }
 }
+fn article_length(ctx: &Context, text: &str, words: Option<usize>, compared: bool) -> Value {
+    const ID: &str = "content-word-count";
+    // The default description budget is a scale for spotting possible excerpts,
+    // not a minimum word count, quality score or ranking requirement.
+    const EXCERPT: usize = 160;
+    let lang = crate::context::document_language(&ctx.document);
+    let characters = text.graphemes(true).count();
+    let mut details = json!({"wordCount":words,"characterCount":characters,"language":lang.as_ref().map(ToString::to_string)});
+    let skip = |message| not_measured(ID, message, details.clone(), "could-not-verify");
+    if compared {
+        return skip("See the length comparison with similar pages on this site.");
+    }
+    let Some(lang) = lang else {
+        return skip("Length guidance needs a valid document language.");
+    };
+    let (script, foreign_letters) = match lang.language.as_str() {
+        "fa" | "ar" => ("Arab", r"[\p{L}&&\P{Arabic}]"),
+        "he" => ("Hebr", r"[\p{L}&&\P{Hebrew}]"),
+        "de" | "fr" | "es" | "pt" | "tr" => ("Latn", r"[\p{L}&&\P{Latin}]"),
+        "ru" => ("Cyrl", r"[\p{L}&&\P{Cyrillic}]"),
+        "ja" => ("Jpan", r"[\p{L}&&[^\p{Han}\p{Hiragana}\p{Katakana}ー]]"),
+        "zh" if lang.script.is_some()
+            || lang
+                .region
+                .is_some_and(|r| matches!(r.as_str(), "CN" | "SG")) =>
+        {
+            ("Hans", r"[\p{L}&&\P{Han}]")
+        }
+        _ => return skip("No short article guidance for this language or sample."),
+    };
+    if lang.script.is_some_and(|s| s.as_str() != script)
+        || !re(r"\p{L}").is_match(text)
+        || re(foreign_letters).is_match(text)
+        || !crate::context::matching_body_language(&ctx.document, lang.language.as_str())
+    {
+        return skip(
+            "Length recorded. The text is empty, mixed or inconsistent with the declared language.",
+        );
+    }
+    if page_kind(ctx) != "article" {
+        return skip(
+            "Word-based length guidance applies to English samples. The short-text check needs an article.",
+        );
+    }
+    details["basis"] = json!("article-excerpt");
+    details["maxExcerptCharacters"] = json!(EXCERPT);
+    if characters <= EXCERPT {
+        details["recommendation"] = json!(
+            "Check that readers see the full article. Keep it short if it answers their question."
+        );
+        warn(
+            ID,
+            format!(
+                "This article has {characters} characters. Check that the full text is visible."
+            ),
+            details,
+        )
+    } else {
+        pass(
+            ID,
+            format!("Article length exceeds {EXCERPT} characters."),
+            details,
+        )
+    }
+}
+
 fn page_kind(ctx: &Context) -> &'static str {
+    static ARTICLE: LazyLock<Selector> = LazyLock::new(|| Selector::parse("article").unwrap());
     let all = items(ctx);
+    let non_english = crate::context::document_language(&ctx.document)
+        .is_some_and(|id| id.language.as_str() != "en");
+    if non_english
+        && (all.iter().any(|i| i.kind == "ContactPage")
+            || re(r"(?i)/(contact|contact-us)(/|$)").is_match(ctx.url.path()))
+    {
+        return "other";
+    }
     if all.iter().any(|i| {
         [
             "Article",
@@ -1550,6 +1631,8 @@ fn page_kind(ctx: &Context) -> &'static str {
         || re("/(product|products|shop)(/|$)").is_match(&ctx.url.path().to_lowercase())
     {
         "product"
+    } else if non_english && ctx.document.select(&ARTICLE).take(2).count() == 1 {
+        "article"
     } else {
         "other"
     }
@@ -1949,6 +2032,98 @@ mod unicode_tests {
         let result = cross_page(&ctx, "Shared text", "", "").remove(0);
         assert_eq!(result["ruleId"], "content-duplicate-description");
         assert_eq!(result["status"], "pass");
+    }
+
+    #[test]
+    fn short_article_review_uses_graphemes_and_preserves_word_evidence() {
+        for (lang, text) in [
+            ("fa-IR", "می‌روم خانه."),
+            ("ar", "نص قصير."),
+            ("he", "טקסט קצר."),
+            ("de", "Kurzer Text."),
+            ("fr", "Texte court."),
+            ("es", "Texto breve."),
+            ("pt-BR", "Texto curto."),
+            ("tr", "Kısa yazı."),
+            ("ru", "Краткий текст."),
+            ("zh-Hans", "这是一篇短文。"),
+            ("zh-CN", "页面内容。"),
+            ("ja", "短いページです。"),
+        ] {
+            for (copies, expected) in [(1, "warn"), (50, "pass")] {
+                let article = vec![text; copies].join(" ");
+                let page = Context::from_html(
+                    "https://example.test/",
+                    &format!("<html lang='{lang}'><article>{article}</article>"),
+                );
+                let row = run(&page).remove(0);
+                assert_eq!(row["status"], expected, "{lang}: {row}");
+                assert_eq!(row["details"]["basis"], "article-excerpt");
+                assert_eq!(
+                    row["details"]["characterCount"],
+                    article.graphemes(true).count()
+                );
+                if lang.starts_with("zh") || lang == "ja" {
+                    assert!(row["details"]["wordCount"].is_null());
+                } else {
+                    assert_eq!(row["details"]["wordCount"], 2 * copies);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn short_article_review_skips_contact_pages_and_ambiguous_evidence() {
+        for (path, lang, text) in [
+            ("contact", "fa", "تماس با ما"),
+            ("blog/contact", "fa", "تماس با ما"),
+            ("post", "fa", "نوشته English"),
+            ("post", "es", "Москва"),
+            ("post", "es", "<span lang=en>English</span>"),
+            ("post", "zh-Hant", "內容"),
+            ("post", "ja", "1234"),
+            ("post", "ru", ""),
+            ("post", "und", "Unclear"),
+            ("post", "it", "Buongiorno"),
+        ] {
+            let ctx = Context::from_html(
+                &format!("https://example.test/{path}"),
+                &format!("<html lang='{lang}'><article>{text}</article>"),
+            );
+            let row = run(&ctx).remove(0);
+            assert_eq!(row["status"], "not-measured", "{lang}: {row}");
+            assert!(row["details"]["basis"].is_null());
+        }
+    }
+
+    #[test]
+    fn short_article_review_yields_to_a_comparable_site_sample() {
+        for (pages, expected) in [
+            (3, ("warn", "not-measured")),
+            (4, ("not-measured", "warn")),
+            (5, ("not-measured", "warn")),
+        ] {
+            let mut ctx = Context::from_html(
+                "https://example.test/articles/0",
+                "<html lang=fa><p>می‌روم خانه</p>",
+            );
+            ctx.site_pages = (0..pages).map(|i| json!({
+                "url": format!("https://example.test/articles/{i}"),
+                "statusCode": 200,
+                "html": if i==0 { "<html lang=fa><p>می‌روم خانه</p>" } else { "<html lang=fa><p>من امروز به خانه خود می‌روم.</p>" }
+            })).collect::<Vec<_>>().into();
+            let rows = run(&ctx);
+            assert_eq!(rows[0]["status"], expected.0);
+            assert_eq!(rows[0]["details"]["wordCount"], 2);
+            assert_eq!(
+                rows.iter()
+                    .find(|row| row["ruleId"] == "content-thin-vs-site")
+                    .unwrap()["status"],
+                expected.1
+            );
+            ctx.active_rule_ids = Some(["content-word-count".to_string()].into());
+            assert_eq!(run(&ctx)[0]["status"], "warn");
+        }
     }
 
     #[test]

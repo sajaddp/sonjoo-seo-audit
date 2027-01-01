@@ -105,9 +105,9 @@ try {
     await dialog.getByRole('link', { name: 'Download AI report' }).click();
     const file = await started;
     assert.equal(file.url(), base + '/api' + path + '/export?format=llm');
-    assert.match(await readFile(await file.path(), 'utf8'), /<seo-audit/);
+    assert.match(await readFile(await file.path(), 'utf8'), /<sonjoo-seo-audit/);
     await context.grantPermissions(['clipboard-write','clipboard-read'], { origin:base });
-    const prompt = dialog.getByText(/^Analyze this SEO audit/);
+    const prompt = dialog.getByText(/^Follow Sonjoo’s findings and priorities/);
     assert.equal(await prompt.isVisible(), false);
     await exact(dialog, 'Copy prompt').click();
     await exact(dialog, 'Copied').waitFor();
@@ -130,22 +130,18 @@ try {
 
   await page.goto(base + legacy);
   await reportHeading();
-  await exact(main, 'Scoring model v8').waitFor();
-  await exact(focus, '81/100').waitFor();
-  await exact(focus, '55/100').waitFor();
+  assert.equal(await exact(main, 'Scoring model v8').count(), 0);
+  await exact(focus, 'Measured').first().waitFor();
+  assert.equal(await exact(focus, 'Measured').count(), 2);
   assert.equal((await json('/api' + legacy)).result.overallScore, 71);
-
-  const scoreMeter = main.getByRole('meter', { name:'Audit score', exact:true });
-  assert.equal(await scoreMeter.count(), 0);
-  await exact(main, 'Score details').click();
-  await exact(main, '71 / 100').waitFor();
-  assert.equal(await scoreMeter.getAttribute('value'), '71');
+  assert.equal(await main.getByRole('meter', { name:'Audit score', exact:true }).count(), 0);
+  assert.doesNotMatch(await main.innerText(), /(?:81|55|71)\s*\/\s*100|Score details/);
 
   const retained = await audit(labels, evidenceRules.join('\n'));
-  await exact(main, 'Scoring model v11').waitFor();
-  await exact(main, 'Insufficient data').waitFor();
-  await exact(main, 'Score details').click();
-  await exact(main, 'No score').waitFor();
+  assert.equal(await exact(main, 'Scoring model v11').count(), 0);
+  await exact(main.locator('.report-health'), 'Insufficient data').waitFor();
+  assert.equal(await main.locator('.report-health').getByText(/Insufficient data/).count(), 1);
+  assert.equal(await exact(main, 'Score details').count(), 0);
   await aiExport(retained);
   assert.equal(await main.getByRole('meter', { name: 'Audit score' }).count(), 0);
   for (const label of labels) await exact(focus, label).waitFor();
@@ -223,15 +219,17 @@ try {
   await heading('Sites').waitFor();
   const site = main.getByRole('row').filter({ has: page.getByRole('link', { name: 'localhost', exact: true }) });
   await site.getByRole('link', { name: 'Scoring model changed', exact: true }).click();
-  await exact(main, 'Scoring models differ. Each audit shows its recorded results.').waitFor();
+  await exact(main, 'Not comparable Scoring models differ. Each audit shows its recorded results.').waitFor();
   await exact(main, 'Not comparable').waitFor();
   const compare = await json('/api' + saved + '/compare');
   assert.equal(compare.previous.auditId, legacyId);
   assert.equal(compare.scoreDelta, null);
   assert(compare.categoryDeltas.every(({ delta }) => delta === null));
-  const scores = main.getByRole('region', { name: 'Category score changes' });
-  await exact(scores, '81').waitFor();
-  assert.equal(await exact(scores, 'Evidence only').count(), 2);
+  const categories = main.getByRole('region', { name: 'Coverage by category' });
+  await exact(categories, 'Measured').first().waitFor();
+  assert.equal(await exact(categories, 'Measured').count(), 2);
+  assert.equal(await exact(categories, 'Evidence only').count(), 2);
+  assert.equal(await exact(categories, '81').count(), 0);
 
   await page.setViewportSize({ width: 320, height: 780 });
   for (const path of [saved, saved + '#audit-comparison', '/history?domain=localhost', '/sites']) {
@@ -239,12 +237,13 @@ try {
     await heading(path === '/sites' ? 'Sites' : path.startsWith('/history') ? 'Reports' : 'Audit report').waitFor();
     if (path.includes('#audit-comparison')) await exact(main, 'Not comparable').waitFor();
     if (path.startsWith('/history')) {
-      await exact(main, 'No comparable scores available to plot.').waitFor();
-      assert.equal(await main.getByRole('img', { name: /audit score over time/i }).count(), 0);
-      await exact(main, 'View 1 recorded score').click();
-      const historicalScores = main.getByRole('table', { name: 'Recorded scores' });
-      await exact(historicalScores, 'Scoring model v8').waitFor();
-      assert.match(await historicalScores.innerText(), /71\s*\/\s*100/);
+      await exact(main, 'No comparable checks to plot.').waitFor();
+      assert.equal(await main.getByRole('img', { name: /failed checks over time/i }).count(), 0);
+      await exact(main, 'Audit history (2)').click();
+      const history = main.getByRole('table', { name: 'Audit history' });
+      await exact(history, 'Scoring model v8').waitFor();
+      assert.equal(await history.locator('tbody tr').count(), 2);
+      assert.doesNotMatch(await history.innerText(), /71\s*\/\s*100/);
     }
     if (path === '/sites' || path.startsWith('/history')) {
       const table = main.getByRole('table', { name: path === '/sites' ? 'Site portfolio' : 'Saved audits', exact: true });
@@ -288,7 +287,8 @@ try {
   assert.deepEqual(mixedResult.reportSummary.fixQueue, scoredResult.reportSummary.fixQueue);
   assert.equal(scoredResult.scoreReliability.state, 'incomplete', 'A selective score is provisional');
   assert.equal(scoredResult.scoreHeadlineAvailable, false);
-  await exact(main, 'Insufficient data').waitFor();
+  assert.deepEqual(scoredResult.scoreHeadline, {state:'withheld', value:null, reason:'selected-checks'});
+  await exact(main.locator('.report-health'), 'Coverage · Partial').waitFor();
   assert.equal(await exact(main, 'Provisional measured subset').isVisible(), false);
   const snapshot = main.locator('.report-snapshot');
   assert.equal(await snapshot.locator('.score-ring').count(), 0);
@@ -296,16 +296,31 @@ try {
   assert.equal(await main.getByRole('meter', { name: 'Provisional audit score' }).count(), 0);
   assert.equal(await main.getByRole('meter', { name: 'Audit score', exact: true }).count(), 0);
 
-  await exact(snapshot, 'Score details').press('Enter');
-  await exact(snapshot, 'Insufficient evidence').waitFor();
-  await exact(snapshot, 'Provisional measured subset').waitFor();
   await exact(snapshot, 'Only selected checks ran. Run all checks to assess the site.').waitFor();
   assert.doesNotMatch(await snapshot.innerText(), /0\.00 \/ 100/);
 
-  // An informative interval keeps the minimum score and explains both bounds.
+  // Share the CLI fixtures, including an archived report without a published headline.
+  const fixtures = JSON.parse(await readFile(new URL('../fixtures/score-headlines.json', import.meta.url)));
+  const sample = JSON.parse(await readFile(new URL('../../docs/examples/crawl-report.json', import.meta.url)));
+  for (const { result, headline } of [...fixtures, sample]) {
+    const saved = { ...result, scoreHeadline: result.scoringVersion ? undefined : headline };
+    await page.route(base + '/api' + scored + '/result', route =>
+      route.fulfill({ json: { ...scoredReport, result: { ...saved, url: scoredResult.url, categoryResults: scoredResult.categoryResults } } }),
+    { times: 1 });
+    await page.reload();
+    await reportHeading();
+    await exact(snapshot, result.auditHealth ?? 'Insufficient data').waitFor();
+    assert.doesNotMatch(await snapshot.textContent(), /Score details|Provisional|Estimated range/);
+    const summary = await snapshot.locator(':scope > :not(.metric-history)').allTextContents();
+    assert.doesNotMatch(summary.join(' '), /\/\s*100\b/);
+    assert.equal(await snapshot.getByRole('meter').count(), 0);
+  }
+
+  // A provisional interval cannot replace confirmed health or conceal missing evidence.
   await page.route(base + '/api' + scored + '/result', route => route.fulfill({ json: {
     ...scoredReport, result: {
-      ...scoredResult, overallScore: 81, overallScoreExact: 81, scoreHeadlineAvailable: true,
+      ...scoredResult, auditHealth:'Critical', auditCoverage:'Partial', overallScore: 81, overallScoreExact: 81, scoreHeadlineAvailable: true,
+      scoreHeadline: { state: 'provisional', value: 69.85, reason: 'lower-bound' },
       categoryResults: [{ ...scoredResult.categoryResults[0], results: [
         { ruleId: 'core-title-present', status: 'not-measured', scoringRole: 'unmeasured',
           reason: 'could-not-verify', message: 'Page content unavailable' },
@@ -317,17 +332,10 @@ try {
   } }), { times: 1 });
   await page.reload();
   await reportHeading();
-  const minimumScore = exact(snapshot, '69.85 / 100');
-  assert.equal(await minimumScore.isVisible(), false);
-  const range = exact(snapshot, 'Estimated range 69.85–92.18 / 100.');
-  assert.equal(await range.isVisible(), false);
-  await exact(snapshot, 'Score details').press('Enter');
-  await minimumScore.waitFor();
-  await range.waitFor();
-  await exact(snapshot, 'Provisional measured subset').waitFor();
-  assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range/);
+  await exact(snapshot, 'Critical').waitFor();
+  await exact(snapshot, 'Coverage · Partial').waitFor();
+  assert.doesNotMatch(await snapshot.textContent(), /69\.85|92\.18|Provisional|Estimated range|Score details/);
   assert.equal(await snapshot.getByRole('meter').count(), 0);
-  await main.getByText(/Missing measurements may raise the minimum score/).waitFor();
   await snapshot.getByRole('link', { name: 'Not measured (1)' }).click();
   const statusFilter = main.getByRole('combobox', { name: 'Status', exact: true });
   await statusFilter.waitFor();
@@ -351,16 +359,17 @@ try {
   const [row] = await json(recentPath);
   // Home refreshes the list again when the live stream announces the completed audit.
   await page.route(base + recentPath, route => route.fulfill({ json: [{ ...row,
-    overallScore: 81, scoreHeadlineAvailable: true,
+    failedCount: 123, overallScore: 81, scoreHeadlineAvailable: true,
     scoreReliability: { state: 'incomplete', lowerBound: 69.859, upperBound: 92.18 } }] }));
   await page.goto(base);
-  await exact(main.locator('.overview-reports'), '69.85 / 100').waitFor();
-  await exact(main.locator('.overview-reports'), '69.85 / 100 minimum').waitFor();
+  const recentReports = main.locator('.overview-reports');
+  await exact(recentReports, '123 failures').waitFor();
+  assert.doesNotMatch(await recentReports.innerText(), /69\.85|92\.18|\/\s*100/);
   await page.evaluate(() => localStorage.setItem('sonjoo-language', 'fa'));
   await page.reload();
-  const minimum = exact(main.locator('.overview-reports'), '69.85 / 100 حداقل');
-  await minimum.waitFor();
-  assert.equal(await minimum.locator('bdi').getAttribute('dir'), 'ltr');
+  await exact(recentReports, '۱۲۳ خطا').waitFor();
+  assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+  assert.doesNotMatch(await recentReports.innerText(), /69\.85|92\.18|\/\s*100/);
   await page.evaluate(() => localStorage.removeItem('sonjoo-language'));
   await page.unroute(base + recentPath);
 

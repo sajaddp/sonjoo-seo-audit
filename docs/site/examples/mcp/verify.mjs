@@ -68,6 +68,10 @@ for (const { name, client } of modes) {
       return result.structuredContent;
     }
 
+    const search = await call('list_rules', { query: 'title' });
+    assert.ok(search.items.some(({ id }) => id === titleRule));
+    assert.ok(search.items.every(({ id, name }) => /title/i.test(id) || /title/i.test(name)));
+
     const { auditId, summary } = await audit(call, { url: titleUrl, categories: ['core'], save: true });
     assert.ok(auditId);
     assert.equal(summary.schemaVersion, 3);
@@ -77,12 +81,8 @@ for (const { name, client } of modes) {
     if (name === 'typescript-modern') {
       const report = await invoke('get_audit', { id: auditId });
       assert.ok(!report.isError, JSON.stringify(report));
-      assert.match(report.structuredContent.report, /^<seo-audit /);
+      assert.match(report.structuredContent.report, /^<sonjoo-seo-audit /);
       assert.equal(report.content.find((part) => part.type === 'text').text, report.structuredContent.report);
-
-      const search = await call('list_rules', { query: 'title' });
-      assert.ok(search.items.some(({ id }) => id === titleRule));
-      assert.ok(search.items.every(({ id, name }) => /title/i.test(id) || /title/i.test(name)));
 
       const unsaved = await audit(call, { url: titleUrl, categories: ['core'], save: false });
       assert.equal(unsaved.auditId, null);

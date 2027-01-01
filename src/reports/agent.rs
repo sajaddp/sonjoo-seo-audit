@@ -554,6 +554,12 @@ impl<'de> Visitor<'de> for TextExtras<'_> {
         let mut record = crate::resource::json::Record::default();
         while let Some(key) = map.next_key::<String>()? {
             let part = match (&self.1, key.as_str()) {
+                (Extras, "fixValidation") => {
+                    if map.next_value::<Option<DiscardJson>>()?.is_some() {
+                        fields.insert(key, json!({}));
+                    }
+                    continue;
+                }
                 (Extras, "crawl") => Crawl,
                 (Extras, "custom") => Custom,
                 (Custom, "extractions") => Extractions,

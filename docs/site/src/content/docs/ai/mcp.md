@@ -13,7 +13,7 @@ For a client that supports native MCP bundles, download `sonjoo-vX.Y.Z.mcpb` and
 
 [Install Sonjoo](../../start/install/) and run `sonjoo --version` in your terminal. Every portable download includes the executable used below. If your client cannot find it, replace `sonjoo` in the launch command with the absolute executable path. To use [project settings](../../cli/configuration/), add `--config` and the absolute path to your `sonjoo.toml` to the server arguments.
 
-Sonjoo requires [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) over local stdio. Clients that start with an `initialize` handshake cannot connect. For the TypeScript SDK, set `versionNegotiation` to `{ mode: "auto" }` or pin the supported version. If your client lacks this protocol, update it or use the [CLI](../../cli/exports/).
+Sonjoo requires [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) over local stdio. Choose automatic negotiation or pin that version. Clients that only support the older `initialize` handshake cannot connect.
 
 The server reads one JSON-RPC request per newline, with a 1 MiB input frame limit and up to eight in-flight tool calls per stdio process. Audit jobs are limited separately to one active run per process. Each request must include the protocol version and client capabilities in `params._meta`. For example, a client can discover the server with this single line.
 
@@ -70,6 +70,45 @@ Show the matching rule ID.
 ```
 
 The result should include `core-title-present`. This checks tool discovery and a tool call without fetching a site.
+
+### Check an SDK connection
+
+The official Python SDK (`mcp==2.3.0`) and TypeScript SDK (`@modelcontextprotocol/client@2.4.0`) were tested with automatic negotiation and with MCP 2026-07-28 pinned. Both examples use the read-only check above. Install the matching package and put `sonjoo` on your PATH.
+
+**Python.** To pin the version, replace `mode="auto"` with `mode="2026-07-28"`.
+
+```text
+import asyncio
+from mcp import Client, StdioServerParameters
+
+async def main():
+    server = StdioServerParameters(command="sonjoo", args=["mcp"])
+    async with Client(server, mode="auto") as client:
+        print(client.protocol_version)
+        print([tool.name for tool in (await client.list_tools()).tools])
+        print(await client.call_tool("list_rules", {"query": "core-title-present"}))
+
+asyncio.run(main())
+```
+
+**TypeScript SDK.** Run as a Node.js module. To pin the version, use `mode: { pin: "2026-07-28" }`.
+
+```text
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+
+const client = new Client({ name: 'check', version: '1' }, { versionNegotiation: { mode: 'auto' } });
+try {
+  await client.connect(new StdioClientTransport({ command: 'sonjoo', args: ['mcp'] }));
+  console.log(client.getNegotiatedProtocolVersion());
+  console.log((await client.listTools()).tools.map(tool => tool.name));
+  console.log(await client.callTool({ name: 'list_rules', arguments: { query: 'core-title-present' } }));
+} finally {
+  await client.close();
+}
+```
+
+To reproduce all four combinations, follow the [SDK test instructions](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/site/README.md#edit-and-verify).
 
 ## Preview settings and authorize changes
 
@@ -233,6 +272,7 @@ In the default view, inspect `diagnostics` on `audit_url` and `audit_status`. Co
 | Signal | What to do |
 | --- | --- |
 | Client cannot start the server | Verify `sonjoo --version` and use the absolute executable path in the client configuration. |
+| `Invalid params: protocol version is required` or `initialize` rejected | Update the client and use [automatic negotiation](#check-an-sdk-connection). For manual requests, copy the `params._meta` object from the discovery example into every request. If your client only supports `initialize`, run `sonjoo explain core-title-present` or `sonjoo audit https://example.com/` in a terminal. |
 | Tools are unavailable after setup | Reconnect the client and run the `list_rules` check above. Confirm that the server entry uses stdio. |
 | `busy` | Poll the existing run or cancel it if you initiated it. Start the next audit after it finishes. |
 | `private-address` | For a trusted local fixture, allow its exact host and port with `--allow-host`. |

@@ -1,6 +1,6 @@
 # Sonjoo sample crawl report
 
-These four exports come from one saved audit. Sonjoo 1.9.0 checked four local URLs using only Core and Links. Three pages contributed to the measured subset. With only two categories selected, Sonjoo shows **Insufficient evidence** for the overall score. The loopback-link findings identify the fixture address. Timestamps and timings record the sample run.
+These four exports come from one saved audit. Sonjoo 1.9.0 checked four local URLs using only Core and Links. Three pages contributed to the measured subset. The report shows **Partial** coverage because only two categories ran. The loopback-link findings identify the fixture address. Timestamps and timings record the sample run.
 
 | Export | Use it to |
 | --- | --- |

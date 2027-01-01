@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
-import { auditHealth, impact, effort, citations, reviewNarrative } from '../ui/workbench/planning.js';
+import { impact, effort, citations, reviewNarrative } from '../ui/workbench/planning.js';
 import { summarize } from '../ui/workbench/distributions.js';
+
+import { briefEvidence } from '../ui/studio/src/report/evidence.js';
+
+assert.deepEqual(briefEvidence({ brokenLinks: [
+  { href: 'https://example.test/help#refunds', originalHref: '/help#refunds', fragment: 'refunds' },
+  { href: 'https://example.test/old#info', originalHref: '/old#info', fragment: 'hours', destination: 'https://example.test/help' },
+] }), ['/help#refunds · https://example.test/help#refunds', '/old#info · https://example.test/help#hours']);
 
 const overrides = new Map();
 const blocker = { ruleId:'security-https', status:'fail', priorityReason:'Access', affectedUrls:1 };
@@ -14,27 +21,6 @@ assert.equal(effort({ ...shared, hypothesis:false }, overrides), 'Unknown');
 overrides.set(shared.ruleId, 'Small');
 assert.equal(effort(shared, overrides), 'Small');
 assert.equal(impact(shared), 'High');
-
-const health = (repairQueue, scope = {}, pages = 10, scoredIssues = false) => auditHealth({
-  overallScore: 96, scoreReliability: { state: 'measured', measuredPages: pages, ...scope },
-  reportSummary: { repairQueue },
-}, pages, scoredIssues);
-const failed = { ...shared, scoringRole:'measured', failedPages:4 };
-assert.equal(health([]), 'Healthy');
-assert.equal(health([failed]), 'Needs attention');
-assert.equal(health([failed], {}, 8), 'Poor');
-assert.equal(health([{ ...failed, failedPages:1, affectedUrls:9 }]), 'Needs attention');
-assert.equal(health([blocker]), 'Poor');
-assert.equal(health([], { entryBlocker:'noindex', state:'unavailable' }, 0), 'Critical');
-assert.equal(health([], { blockedPages:5 }), 'Poor');
-assert.equal(health([], { blockedPages:10 }), 'Critical');
-assert.equal(health([], {}, 10, true), 'Needs attention');
-assert.equal(auditHealth({ reportSummary:{ fixQueue:[failed] } },10), 'Insufficient data');
-assert.equal(auditHealth({ scoreReliability:{ state:'incomplete' }, reportSummary:{ repairQueue:[failed] },
-  completionState:'completed-with-gaps' },10), 'Insufficient data');
-assert.equal(health([failed], { restrictedRuleSelection:true }), 'Insufficient data');
-assert.equal(health([{ ...blocker, reviewState:'needs-verification' }], { state:'incomplete' }), 'Insufficient data');
-assert.equal(health([{ status:'warn', scoringRole:'diagnostic' }]), 'Healthy');
 
 const evidence = citations({ page:{}, coverage:{ measured:2, attempted:3 }, categoryResults:[{}] },
   [{ id:'time', status:'fail', row:{ details:{ responseTimeMs:1250 } } }], [blocker, shared], overrides);

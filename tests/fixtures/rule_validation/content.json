@@ -4,7 +4,7 @@
   "contracts": [
     {
       "rule_id": "content-word-count",
-      "behavior": "Count Unicode word boundaries in collected main prose, excluding navigation, headers, footers and hidden markup. Apply editorial length guidance to eligible English samples.",
+      "behavior": "Count words where Unicode boundaries suffice. Apply English word targets only to eligible English samples. For supported non-English articles without a site comparison, flag a possible excerpt of at most 160 visible characters for review.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -19,7 +19,7 @@
           "basis": "recommendation"
         }
       ],
-      "evidence": "Word count where segmentation is supported, with threshold classification for eligible English samples.",
+      "evidence": "Word count where supported. The non-English article check reports the declared language, grapheme count, and excerpt threshold. It does not affect the score.",
       "required_modes": [
         "context"
       ],
@@ -51,18 +51,21 @@
           ]
         }
       },
-      "policy": "For eligible English samples, fewer than 100 words fail, 100–299 warn and 300+ pass. A passing detail calls 500–2500 words optimal and >2500 very long. These are local editorial heuristics.",
+      "policy": "For eligible English samples, fewer than 100 words fail, 100–299 warn and 300+ pass. A passing detail calls 500–2500 words optimal and >2500 very long. These are local editorial heuristics. For articles in Persian, Arabic, Hebrew, German, French, Spanish, Portuguese, Russian, Turkish, Simplified Chinese and Japanese, require a matching script and no measured site comparison. Warn through 160 Unicode graphemes, the scale of a short description, and pass above that. This identifies possible excerpts without judging quality.",
       "binary_defect_statuses": [
         "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "10203079bb15083c574d304ed0520c02d89fdf11b50f6feb79f704f75a4170d5",
-        "reviewer": "Static multilingual fixture review",
-        "date": "2026-12-06",
-        "note": "The English control keeps the exact four visible words and exclusion of navigation and hidden text. The Persian control keeps the exact 301-word evidence and asserts that editorial guidance is unmeasured.",
+        "content_digest": "9ee6f944369c2e78497e7359a65e7d64a889c24e2863e4a523b7de9dd47b4b9b",
+        "reviewer": "Independent Sonjoo contract review (Codex)",
+        "date": "2027-01-01",
+        "note": "Checked English boundaries and the Persian non-article control. A single declared Chinese article has 159, 160 or 161 graphemes. Only the first two prompt review and all three are diagnostic.",
         "case_ids": [
           "content-word-count.article-length",
+          "content-word-count.excerpt-159",
+          "content-word-count.excerpt-160",
+          "content-word-count.excerpt-161",
           "content-word-count.guidance-2499",
           "content-word-count.guidance-2500",
           "content-word-count.guidance-2501",
@@ -1919,6 +1922,78 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"fa\"><head><title>Pond field notes</title></head><body><main><p>می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "content-word-count.excerpt-159",
+      "rule_id": "content-word-count",
+      "intent": "boundary",
+      "scenario": "Exactly 159 Han characters in a single Simplified Chinese article without a comparison sample.",
+      "mode": "context",
+      "prerequisites": "Collected HTML identifies the article and declares Simplified Chinese.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/characterCount": 159,
+          "/details/basis": "article-excerpt",
+          "/details/maxExcerptCharacters": 160,
+          "/scoringRole": "diagnostic"
+        },
+        "advisory": false,
+        "report": {
+          "/overallScore": null
+        }
+      },
+      "input": {
+        "html": "<html lang=\"zh-Hans\"><article>{{repeat:159:文}}</article></html>"
+      }
+    },
+    {
+      "case_id": "content-word-count.excerpt-160",
+      "rule_id": "content-word-count",
+      "intent": "boundary",
+      "scenario": "Exactly 160 Han characters in a single Simplified Chinese article without a comparison sample.",
+      "mode": "context",
+      "prerequisites": "Collected HTML identifies the article and declares Simplified Chinese.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/characterCount": 160,
+          "/details/basis": "article-excerpt",
+          "/details/maxExcerptCharacters": 160,
+          "/scoringRole": "diagnostic"
+        },
+        "advisory": false,
+        "report": {
+          "/overallScore": null
+        }
+      },
+      "input": {
+        "html": "<html lang=\"zh-Hans\"><article>{{repeat:160:文}}</article></html>"
+      }
+    },
+    {
+      "case_id": "content-word-count.excerpt-161",
+      "rule_id": "content-word-count",
+      "intent": "boundary",
+      "scenario": "Exactly 161 Han characters in a single Simplified Chinese article without a comparison sample.",
+      "mode": "context",
+      "prerequisites": "Collected HTML identifies the article and declares Simplified Chinese.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/characterCount": 161,
+          "/details/basis": "article-excerpt",
+          "/details/maxExcerptCharacters": 160,
+          "/scoringRole": "diagnostic"
+        },
+        "advisory": false,
+        "report": {
+          "/overallScore": null
+        }
+      },
+      "input": {
+        "html": "<html lang=\"zh-Hans\"><article>{{repeat:161:文}}</article></html>"
       }
     },
     {

@@ -124,6 +124,13 @@ impl Store {
         };
         let mut results = Vec::new();
         let mut matched = 0;
+        let mut counts = std::collections::BTreeMap::from([
+            ("new", 0usize),
+            ("persistent", 0),
+            ("resolved", 0),
+            ("unverified", 0),
+            ("unconfirmed", 0),
+        ]);
         let mut rows = pairs.query(params![ids[0], ids[1]])?;
         while let Some(row) = rows.next()? {
             let rule = row.get_ref(1)?.as_str()?;
@@ -145,6 +152,7 @@ impl Store {
                 (Some(false), Some(true)) if same_model => "new",
                 _ => "unconfirmed",
             };
+            *counts.entry(change).or_default() += 1;
             if filter.is_empty() || filter == change {
                 if matched >= offset && results.len() < 25 {
                     results.push(json!({"url":row.get_ref(0)?.as_str()?,"ruleId":rule,
@@ -153,7 +161,7 @@ impl Store {
                 matched += 1;
             }
         }
-        Ok(json!({"available":true,"total":matched,"rows":results}))
+        Ok(json!({"available":true,"total":matched,"counts":counts,"rows":results}))
     }
 }
 
@@ -228,6 +236,11 @@ fn only_a_measured_pass_resolves_a_previous_url_issue() -> Result<()> {
     }
     let filtered = store.compare_findings("new", "old", "unverified", 1)?;
     assert_eq!(filtered["total"], 2);
+    assert_eq!(
+        all["counts"],
+        json!({"new":1,"resolved":1,"persistent":1,"unconfirmed":1,"unverified":2})
+    );
+    assert_eq!(filtered["counts"], all["counts"]);
     assert_eq!(filtered["rows"][0]["previous"]["message"], "old 5");
     assert!(filtered["rows"][0]["current"].is_null());
     save("other-model", 10, &["pass"])?;

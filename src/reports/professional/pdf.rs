@@ -293,7 +293,7 @@ li { margin-bottom: .8mm; }
 .metrics div { padding: 3mm; }
 .metrics div:first-child { background: var(--color-accent-soft); color: var(--color-accent); }
 .metrics dt { color: var(--color-muted); font-size: 8.5pt; }
-.metrics dd { margin: .6mm 0 0; font-size: 17pt; font-weight: 700; line-height: 1.2; }
+.metrics dd { margin: .6mm 0 0; font-size: 14pt; font-weight: 700; line-height: 1.2; }
 .note { border-inline-start: 1mm solid var(--color-gold); background: var(--color-soft); padding: 2.5mm 3mm; break-inside: avoid; }
 ul.note { list-style: none; }
 .note li { display: inline; }
@@ -341,13 +341,12 @@ bdi { unicode-bidi: isolate; }
   h2 { margin-top: 2rem; }
   .metrics div, th, td { padding: .85rem; }
   .metrics dt, .finding-meta, .recorded { font-size: .9rem; }
-  .metrics dd { font-size: 1.6rem; }
+  .metrics dd { font-size: 1.25rem; }
   .finding { padding-block: 1.1rem .5rem; }
   .print-hint { display: block; margin: 0; padding: .6rem 1rem; color: var(--color-muted); background: var(--color-soft); text-align: end; font-size: .875rem; }
 }
 @media screen and (max-width: 660px) {
   .metrics { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .metrics dd { font-size: 1.25rem; }
   .report table { table-layout: auto; font-size: .8125rem; }
   .report table th:first-child { width: auto; }
   .report thead th { overflow-wrap: normal; }
@@ -514,7 +513,7 @@ fn write_coverage(out: &mut impl Write, metadata: &Value) -> Result<()> {
     if scope["fixValidation"] == true {
         write!(
             out,
-            "<li>Fix validation: the score applies to the selected checks.</li>"
+            "<li>Fix validation covers only the selected checks.</li>"
         )?;
     }
     if let Some(line) = coverage(metadata) {
@@ -696,14 +695,9 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
         out,
         "<section><h2>Executive summary</h2><dl class=\"metrics\">"
     )?;
-    metric(
-        out,
-        super::super::score_heading(metadata),
-        &super::super::displayed_score(metadata),
-    )?;
-    if let Some(version) = metadata["scoringVersion"].as_u64() {
-        metric(out, "Scoring model", &version.to_string())?;
-    }
+    let (health, coverage) = super::super::assessment(metadata);
+    metric(out, "Audit health", health)?;
+    metric(out, "Coverage", coverage)?;
     if let Some(measured) = metadata["coverage"]["measured"].as_u64() {
         metric(out, "Pages measured", &measured.to_string())?;
     } else {
@@ -729,17 +723,10 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
             xml(s(first, "ruleName"))
         )?;
     }
-    if metadata["reportSummary"]["scoreCapped"] == true {
-        write!(
-            out,
-            "<p class=\"note\">A score limit applies to this audit. {}</p>",
-            xml(s(&metadata["scoreCap"]["caps"][0], "reason"))
-        )?;
-    }
     if let Some(notice) = super::super::browser_notice(metadata) {
         write!(out, "<p class=\"note\">{}</p>", xml(&notice))?;
     }
-    let reliability = summary::score_reliability_lines(metadata);
+    let reliability = summary::measurement_lines(metadata);
     if !reliability.is_empty() {
         write!(out, "<ul class=\"note\">")?;
         for line in reliability {
@@ -755,7 +742,7 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
     if let Some(sections) = &branding.sections {
         let coverage = &metadata["ruleCoverage"];
         let counts = [
-            ("Scored", "measuredResults"),
+            ("Measured", "measuredResults"),
             ("Advisory", "advisoryResults"),
             ("Diagnostic", "diagnosticResults"),
             ("Not measured", "notMeasuredResults"),
@@ -795,7 +782,7 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
         });
         distribution(
             out,
-            "Scored, diagnostic and unmeasured outcomes",
+            "Measured, diagnostic and unmeasured outcomes",
             &outcomes,
             sections.contains(&Section::OutcomesChart),
             sections.contains(&Section::OutcomesTable),
@@ -847,11 +834,6 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
                 out,
                 "<p>The recorded fix queue contains no prioritized findings for this scope.</p>"
             )?;
-        } else {
-            write!(
-                out,
-                "<p class=\"section-note\">Review the highest-priority repairs first. Estimated points refer to scored checks.</p>"
-            )?;
         }
         for finding in queue {
             let name = finding["ruleName"]
@@ -868,9 +850,6 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
             } else {
                 badge(out, s(finding, "status"))?;
                 write!(out, "Affected URL count unavailable")?;
-            }
-            if finding["estimatedPoints"].is_number() {
-                write!(out, " · {} estimated points", finding["estimatedPoints"])?;
             }
             if let Some(role) = super::super::role_label(finding) {
                 write!(out, " · {role}")?;
@@ -894,14 +873,14 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
     if branding.includes(Section::Categories) && !categories.is_empty() {
         write!(
             out,
-            "<section><h2>Scores by category</h2><table><thead><tr><th>Category</th><th>Score</th><th>Failed</th><th>Warnings</th><th>Not measured</th></tr></thead><tbody>"
+            "<section><h2>Results by category</h2><table><thead><tr><th>Category</th><th>Passed</th><th>Failed</th><th>Warnings</th><th>Not measured</th></tr></thead><tbody>"
         )?;
         for category in categories {
             let id = s(category, "categoryId");
             let name = category["categoryName"]
                 .as_str()
                 .unwrap_or_else(|| category_name(id));
-            let [_, warn, fail, unmeasured] = super::super::category_counts(category);
+            let [pass, warn, fail, unmeasured] = super::super::category_counts(category);
             let count = |field, derived: u64| {
                 if category["outcomes"].is_object() {
                     derived.to_string()
@@ -909,41 +888,17 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
                     displayed(&category[field])
                 }
             };
-            let scored = ["passCount", "failCount", "warnCount"].map(|key| category[key].as_u64());
-            let assessed = scored.iter().flatten().any(|&count| count > 0)
-                || metadata["scoringVersion"]
-                    .as_u64()
-                    .is_some_and(|version| version >= 10);
-            let score = if crate::engine::is_evidence_category(id)
-                || super::super::provisional_category(metadata, category)
-            {
-                super::super::category_score_label(metadata, category)
-            } else {
-                match (category["score"].as_u64(), assessed) {
-                    (Some(value), true) => format!("{value}/100"),
-                    (_, false) if scored == [Some(0); 3] => "Not measured".to_owned(),
-                    _ => "Unavailable".to_owned(),
-                }
-            };
             write!(
                 out,
                 "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 xml(name),
-                xml(&score),
+                xml(&count("passCount", pass)),
                 xml(&count("failCount", fail)),
                 xml(&count("warnCount", warn)),
                 xml(&count("notMeasuredCount", unmeasured))
             )?;
         }
         write!(out, "</tbody></table></section>")?;
-    }
-    let category_coverage = summary::category_coverage_lines(metadata);
-    if branding.includes(Section::Categories) && !category_coverage.is_empty() {
-        write!(out, "<section><h2>Score coverage by category</h2><ul>")?;
-        for line in category_coverage {
-            write!(out, "<li>{}</li>", xml(&line))?;
-        }
-        write!(out, "</ul></section>")?;
     }
     let evidence = array(&metadata["reportSummary"], "focusEvidence");
     if branding.includes(Section::Advisory) && !evidence.is_empty() {
@@ -1114,7 +1069,7 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
         &issue.evidence_rows.to_string(),
     )?;
     if let Some(role) = super::super::role_label(finding) {
-        metric(out, "Scoring role", role)?;
+        metric(out, "Check type", role)?;
     }
     for (field, label) in [
         ("failedPages", "Failed URLs"),
@@ -1183,7 +1138,7 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
                 text_paragraph(out, "Measurement reason", s(row, "reason"))?;
             }
             if let Some(role) = super::super::role_label(row) {
-                text_paragraph(out, "Scoring role", role)?;
+                text_paragraph(out, "Check type", role)?;
             }
             text_paragraph(out, "Observation", s(row, "message"))?;
             let recommendation = s(row, "recommendation");
@@ -1347,7 +1302,8 @@ mod tests {
         for expected in [
             r#"font-family:"Vazirmatn""#,
             "Executive summary",
-            "52/100",
+            "<dt>Audit health</dt>",
+            "<dt>Coverage</dt>",
             "Measured 2 of 3 pages",
             "URL discovery · 4 eligible URLs · 2 measured · 2 unmeasured",
             "Bright &lt;Studio&gt;",
@@ -1361,6 +1317,7 @@ mod tests {
         assert!(!html.contains("<script>"));
         assert!(html.find("Title Tag Present").unwrap() < html.find("Title Tag Length").unwrap());
         assert!(!html.contains("estimated points"));
+        assert!(!html.contains("52/100"));
         assert!(html.contains("SEO audit report | Sonjoo"));
         assert!(Branding::default().customize(true, Some(vec![])).is_err());
         let analytics = Branding::default()
@@ -1371,11 +1328,11 @@ mod tests {
             .unwrap();
         let html = write_html(&report, &analytics);
         assert!(html.contains("Measured 2 of 3 pages"));
-        assert!(html.contains("Scored · 36"));
+        assert!(html.contains("Measured · 36"));
         assert!(html.contains("width:90.00%"));
         assert!(html.contains("<td>Passed</td><td>4</td><td>57.1%"));
         assert!(html.contains("<td>Not measured</td><td>Unavailable</td>"));
-        assert!(!html.contains("<td>Scored</td>"));
+        assert!(!html.contains("<td>Measured</td>"));
         assert!(!html.contains("Prioritized findings"));
         let custom = branding
             .customize(true, Some(vec![Section::Categories]))
@@ -1383,41 +1340,39 @@ mod tests {
         let html = write_html(&report, &custom);
         for expected in [
             "<title>SEO audit report</title>",
-            "Scores by category",
+            "Results by category",
             "Measured 2 of 3 pages",
             "مشتری",
-            "52/100",
+            "<dt>Audit health</dt>",
+            "<dt>Coverage</dt>",
         ] {
             assert!(html.contains(expected));
         }
-        for omitted in ["Sonjoo", "Prioritized findings", "Title Tag Present"] {
+        for omitted in [
+            "Sonjoo",
+            "Prioritized findings",
+            "Title Tag Present",
+            "52/100",
+        ] {
             assert!(!html.contains(omitted));
         }
     }
 
     #[test]
-    fn pdf_score_range_rounds_outward_like_the_dashboard() {
-        let mut report = ExportReport {
-            header: json!({"overallScore":70,"scoreReliability":{
-                "state":"incomplete","lowerBound":60.219,"upperBound":82.1025641025641
+    fn pdf_reports_incomplete_measurements_without_numeric_grades() {
+        let report = ExportReport {
+            header: json!({"overallScore":70,"crawledPages":3,"scoreReliability":{
+                "state":"incomplete","lowerBound":60.219,"upperBound":82.1025641025641,
+                "measuredPages":3,"unmeasuredPages":2
             }}),
             inventory: None,
             issue: None,
         };
-        for (upper, expected) in [
-            (82.1025641025641, "82.11"),
-            (82.10, "82.10"),
-            (100., "100.00"),
-        ] {
-            report.header["scoreReliability"]["upperBound"] = json!(upper);
-            let html = write_html(&report, &Branding::default());
-            assert!(html.contains(&format!("Possible range: 60.21–{expected} / 100.")));
-        }
-        report.header["scoreReliability"]["lowerBound"] = json!(0);
         let html = write_html(&report, &Branding::default());
-        assert!(html.contains("Insufficient evidence"));
-        assert!(!html.contains(">0.00 / 100<"));
-        assert!(html.contains("Measured checks only: 70/100"));
+        assert!(html.contains("<dt>Coverage</dt><dd>Partial</dd>"));
+        assert!(html.contains("Pages missing required measurements: 2"));
+        assert!(!html.contains("70/100"));
+        assert!(!html.contains("Possible range") && !html.contains("60.21"));
     }
 
     #[test]

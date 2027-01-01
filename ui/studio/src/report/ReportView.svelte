@@ -1,7 +1,7 @@
 <script>
   import { mount, unmount, onMount, flushSync, untrack } from 'svelte';
   import { api, formatDate, urlDetailRoute } from '../../../workbench/core.js';
-  import { t } from '../../../workbench/locale.js';
+  import { language, t } from '../../../workbench/locale.js';
   import { evidence, reportSummary } from '../../../workbench/report.js';
   import { priorityTitle, decodeHash, reportSection } from './rules.js';
   import Header from './Header.svelte';
@@ -12,6 +12,7 @@
   import Validation from '../explorer/Validation.svelte';
 
   let { context, site, date, titleAddress, rerun, remember, entries, fixes, tabs, validation } = $props();
+  const crawl = $derived(context.result.extras?.crawl?.diagnostics);
   // Keep visited views mounted so filters and the inspector survive hash navigation.
   const sections = new Map();
   for (const [key, title, , unavailable] of untrack(() => tabs)) {
@@ -188,6 +189,13 @@
         hidden={activeSection !== key && !(underlay === key && section.mounted)} aria-busy={section.busy || undefined}>
         {#if section.mounted}
           {#if key === 'report'}
+            {#if (crawl?.stopReason === 'page-limit' || crawl?.stopReason === 'deadline') && crawl.maxPages && Number.isFinite(crawl.coverage?.attempted)}
+              <p class="report-snapshot-note">
+                {t(crawl.stopReason === 'page-limit' ? 'Page limit reached. More URLs remain.' : 'Crawl time limit reached.')}
+                {t('Pages attempted: {count} of {limit}.', { count: crawl.coverage.attempted.toLocaleString(language), limit: crawl.maxPages.toLocaleString(language) })}
+                {#if crawl.stopReason === 'page-limit'} <a href={rerun}>{t('Set a higher page limit')}</a>{/if}
+              </p>
+            {/if}
             <Summary {...reportSummary(context, entries, fixes)}/>
           {:else if key === 'fix-validation'}
             <Validation bind:this={section.view} {context}/>

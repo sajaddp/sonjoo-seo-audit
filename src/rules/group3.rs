@@ -2038,47 +2038,9 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
         }
     }
     r.push(if found.is_empty(){pass("links-local-file","No local file references found",Value::Null)}else{fail("links-local-file",format!("Found {} local file reference(s)",found.len()),json!({"localFileCount":found.len(),"localFiles":found.iter().take(10).collect::<Vec<_>>(),"recommendation":"Replace local file references with proper relative or absolute HTTP/HTTPS URLs"}))});
-    let document = normalized(c.document_url().as_str());
-    let frags: Vec<_> = internal
-        .iter()
-        .filter_map(|link| {
-            if normalized(&link.href) != document {
-                return None;
-            }
-            let url = Url::parse(&link.href).ok()?;
-            let fragment = url.fragment().filter(|fragment| !fragment.is_empty())?;
-            Some(json!({"href":link.href,"fragment":fragment}))
-        })
-        .collect();
-    let targets: HashSet<_> = c
-        .select("[id], a[name]")
-        .iter()
-        .flat_map(|element| {
-            let attrs = element.value();
-            [
-                attrs.attr("id"),
-                (attrs.name() == "a").then(|| attrs.attr("name")).flatten(),
-            ]
-        })
-        .flatten()
-        .map(str::to_owned)
-        .collect();
-    let broken = uniq(
-        frags
-            .iter()
-            .map(|value| value["fragment"].as_str().unwrap_or("").to_owned()),
-    )
-    .into_iter()
-    .filter(|fragment| {
-        if targets.contains(fragment) || fragment.eq_ignore_ascii_case("top") {
-            return false;
-        }
-        !crate::rules::group1::percent_decode(fragment).is_some_and(|decoded| {
-            targets.contains(&decoded) || decoded.eq_ignore_ascii_case("top")
-        })
-    })
-    .collect::<Vec<_>>();
-    r.push(if frags.is_empty(){pass("links-broken-fragment","No same-page fragment links found to check",json!({"fragmentLinksChecked":0}))}else if broken.is_empty(){pass("links-broken-fragment",format!("All {} same-page fragment link(s) have matching IDs",frags.len()),json!({"fragmentLinksChecked":frags.len()}))}else{warn("links-broken-fragment",format!("Found {} fragment link(s) pointing to non-existent IDs",broken.len()),json!({"brokenCount":broken.len(),"totalFragmentLinks":frags.len(),"brokenFragments":broken.iter().take(5).collect::<Vec<_>>(),"brokenLinks":frags.iter().filter(|v|broken.contains(&v["fragment"].as_str().unwrap_or("").to_string())).take(5).collect::<Vec<_>>(),"recommendation":"Add matching id attributes to target elements or update the fragment references"}))});
+    if c.rule_enabled("links-broken-fragment") {
+        r.push(fragment_links(c));
+    }
     r.push(if total>300{fail("links-excessive",format!("Page has {total} links, which exceeds the recommended maximum of 300"),json!({"totalLinks":total,"threshold":300,"recommendation":"Reduce the number of links to avoid diluting page authority and hurting crawl efficiency"}))}else if total>100{warn("links-excessive",format!("Page has {total} links, which is above the recommended 100"),json!({"totalLinks":total,"threshold":100,"recommendation":"Consider reducing links to improve page authority distribution"}))}else{pass("links-excessive",format!("Page has {total} link(s), within recommended limits"),json!({"totalLinks":total}))});
     let mut found = vec![];
     for sel in ["a[onclick]", "span[onclick], div[onclick], button[onclick]"] {
@@ -2168,6 +2130,118 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
     r.push(if found.is_empty(){pass("links-nofollow-internal","No internal links carry rel=nofollow",json!({"links":[]}))}else{warn("links-nofollow-internal",format!("{} internal link(s) carry rel=nofollow",found.len()),json!({"links":found,"recommendation":"Remove nofollow from links to your own pages. Keep it for untrusted, sponsored, or user-generated external links."}))});
     r.extend(inbound(c));
     r
+}
+
+pub(crate) fn fragment_parts(raw: &str) -> (&str, Option<String>) {
+    // Text fragment directives are consumed by the browser before ID lookup.
+    let raw = raw.split_once(":~:").map_or(raw, |(anchor, _)| anchor);
+    (raw, crate::rules::group1::percent_decode(raw))
+}
+
+fn fragment_links(c: &Context) -> Value {
+    const RULE: &str = "links-broken-fragment";
+    let document = c.document_url();
+    let rendered = c.peers.is_none().then(|| c.fragment_render()).flatten();
+    let local = std::cell::LazyCell::new(|| {
+        crate::peers::fragment_targets(rendered.as_ref().unwrap_or(&c.document))
+            .collect::<HashSet<_>>()
+    });
+    let mut checked = 0;
+    let mut unchecked = 0;
+    let mut unavailable = Vec::new();
+    let mut missing = HashSet::new();
+    let mut broken = Vec::new();
+    for (url, link) in c.raw_discovery_elements() {
+        let Some(raw) = url.fragment() else {
+            continue;
+        };
+        let (raw, decoded) = fragment_parts(raw);
+        if raw.is_empty()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || !document.username().is_empty()
+            || document.password().is_some()
+        {
+            continue;
+        }
+        let fragment = decoded.as_deref().unwrap_or(raw);
+        let result = if let Some(peers) = &c.peers {
+            peers
+                .capture(peers.fragment_target(&c.normalize_site_url(url.as_str()), raw, fragment))
+                .flatten()
+        } else if normalized(url.as_str()) == normalized(document.as_str()) {
+            Some((
+                document.to_string(),
+                local.contains(raw) || local.contains(fragment),
+                None,
+            ))
+        } else {
+            None
+        };
+        let evidence = || json!({"sourceUrl":document,"originalHref":link.attr("href"),"href":url,"fragment":raw});
+        let Some((destination, found, redirected)) = result else {
+            unchecked += 1;
+            if unavailable.len() < 5 {
+                unavailable.push(evidence());
+            }
+            continue;
+        };
+        let fragment = redirected.as_deref().unwrap_or(fragment);
+        if fragment.is_empty() {
+            continue;
+        }
+        checked += 1;
+        if !found
+            && !fragment.eq_ignore_ascii_case("top")
+            && missing.insert(url.as_str().to_owned())
+            && broken.len() < 5
+        {
+            let mut item = evidence();
+            item["destination"] = json!(destination);
+            item["fragment"] = json!(redirected.as_deref().unwrap_or(raw));
+            broken.push(item);
+        }
+    }
+    let mut details = json!({"fragmentLinksChecked":checked});
+    if unchecked > 0 {
+        details["uncheckedCount"] = json!(unchecked);
+        details["uncheckedLinks"] = json!(unavailable);
+    }
+    if !broken.is_empty() {
+        details["brokenCount"] = json!(missing.len());
+        details["brokenFragments"] = json!(
+            broken
+                .iter()
+                .map(|link| &link["fragment"])
+                .collect::<Vec<_>>()
+        );
+        details["brokenLinks"] = json!(broken);
+        details["totalFragmentLinks"] = json!(checked + unchecked);
+        details["recommendation"] =
+            json!("Update each link or add the missing ID to the destination page.");
+        warn(
+            RULE,
+            format!("Links to missing page sections: {}", missing.len()),
+            details,
+        )
+    } else if unchecked > 0 {
+        not_measured(
+            RULE,
+            format!(
+                "Unverified section links: {unchecked}. Include the destination HTML pages in the crawl."
+            ),
+            details,
+            "could-not-verify",
+        )
+    } else if checked == 0 {
+        pass(RULE, "No links to page sections found", details)
+    } else {
+        pass(
+            RULE,
+            format!("All links to page sections have matching targets ({checked} checked)"),
+            details,
+        )
+    }
 }
 
 fn link_redirect_chains(c: &Context, targets: &[String], allowed: &impl Fn(&Url) -> bool) -> Value {
@@ -4910,6 +4984,89 @@ fn unused_code(c: &Context, kind: &str) -> Value {
             d,
         )
     }
+}
+
+#[cfg(test)]
+#[test]
+fn fragment_targets_follow_the_base_redirect_and_rendered_dom_in_any_order() -> anyhow::Result<()> {
+    for order in [[0, 1], [1, 0]] {
+        let mut from = Context::from_html(
+            "https://example.test/start",
+            r#"
+          <base href="/docs/">
+          <a href="old#gone">Missing</a><a href="old#present">Present</a>
+          <a href="old#%D8%A2">Unicode</a><a href="new#named">Named</a>
+          <a href="old#TOP">Top</a><a href="old#">Empty</a>
+          <a href="old#:~:text=New">Text</a><a href="old#present:~:text=New">Section</a>
+          <a href="https://user:secret@example.test/docs/old#private">Private</a>
+          <a href="https://elsewhere.test/#away">External</a>"#,
+        );
+        let mut to = Context::from_html("https://example.test/docs/old", "<p id=gone>Old</p>");
+        to.redirect_chain = vec![json!({"url":"https://example.test/docs/new","statusCode":200})];
+        to.rendered_html =
+            Some("<p id=present>New</p><p id=آ>Persian</p><a name=named></a>".into());
+        let mut site = crate::peers::Peers::new()?;
+        for (i, index) in order.into_iter().enumerate() {
+            site.stage_fragments(i, [&from, &to][index])?;
+        }
+        from.peers = Some(Arc::new(site));
+        let result = fragment_links(&from);
+        assert_eq!(result["status"], "warn", "{result}");
+        let d = &result["details"];
+        assert_eq!(d["fragmentLinksChecked"], 6);
+        assert!(d.get("uncheckedCount").is_none());
+        assert!(!d.to_string().contains("secret"));
+        assert_eq!(d["brokenCount"], 1);
+        assert_eq!(d["brokenLinks"][0]["originalHref"], "old#gone");
+        assert_eq!(
+            d["brokenLinks"][0]["destination"],
+            "https://example.test/docs/new"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn fragment_redirect_overrides_apply_only_to_the_requested_alias() -> anyhow::Result<()> {
+    let mut from = Context::from_html(
+        "https://example.test/",
+        "<a href='/old#gone'>Redirect</a><a href='/new#gone'>Direct</a>",
+    );
+    for (location, checked) in [("/middle#shipping", 2), ("/middle#", 1)] {
+        let mut to = Context::from_html("https://example.test/old", "<p id=shipping>Shipping</p>");
+        to.redirect_chain = vec![
+            json!({"url":"https://example.test/old","statusCode":301,"location":"/first#gone"}),
+            json!({"url":"https://example.test/first","statusCode":301,"location":location}),
+            json!({"url":"https://example.test/middle","statusCode":301,"location":"/new"}),
+            json!({"url":"https://example.test/new","statusCode":200}),
+        ];
+        let mut site = crate::peers::Peers::new()?;
+        site.stage_fragments(0, &to)?;
+        from.peers = Some(Arc::new(site));
+        let result = fragment_links(&from);
+        let d = &result["details"];
+        assert_eq!(d["fragmentLinksChecked"], checked);
+        assert_eq!(d["brokenCount"], 1);
+        assert_eq!(d["brokenLinks"][0]["originalHref"], "/new#gone");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn fragment_links_exclude_redirects_with_credentials() -> anyhow::Result<()> {
+    let mut from = Context::from_html("https://example.test/", "<a href='/old#test'>Old</a>");
+    let mut to = Context::from_html("https://example.test/old", "<p>Public</p>");
+    to.redirect_chain =
+        vec![json!({"url":"https://user:secret@example.test/new","statusCode":200})];
+    let mut site = crate::peers::Peers::new()?;
+    site.stage_fragments(0, &to)?;
+    from.peers = Some(Arc::new(site));
+    let result = fragment_links(&from);
+    assert_eq!(result["status"], "not-measured");
+    assert!(!result.to_string().contains("secret"));
+    Ok(())
 }
 
 #[cfg(test)]

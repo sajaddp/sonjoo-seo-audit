@@ -33,9 +33,9 @@ Pass the existing crawl ID to `sonjoo crawl --resume`. Keep the original crawl o
 
 An unmeasured check lacks the evidence to determine an outcome, so treat its reason as part of the result. Examples include a missing render or a failed fetch. [Findings and coverage](/sonjoo-seo-audit/guides/reports-and-coverage/)
 
-## Why is my audit score unavailable?
+## How do I read audit health?
 
-**No score** means there were no usable scoring measurements. **Insufficient evidence** means the report cannot support an overall point headline. It still shows a conservative lower bound when supported by a valid interval and scoring evidence. [Understand score reliability](/sonjoo-seo-audit/guides/reports-and-coverage/#understand-score-reliability)
+Start with the problems in **Summary** and check **Coverage**. If health says **Insufficient data**, review missing measurements and run the relevant checks again. [Understand audit health](/sonjoo-seo-audit/guides/reports-and-coverage/#understand-audit-health)
 
 ## Does Sonjoo measure rankings or AI citations?
 

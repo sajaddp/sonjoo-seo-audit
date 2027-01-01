@@ -7,7 +7,6 @@
   let replay = $state('');
   import { PAGE_SIZE, pathFor } from '../../../workbench/library.js';
   import Table from './Table.svelte';
-  import Score from './Score.svelte';
   import Icon from '../Icon.svelte';
   import DomainFilter from './DomainFilter.svelte';
 
@@ -38,13 +37,13 @@
 
 <header class="page-header">
   <div class="page-heading"><h1>{t('Reports')}</h1>
-    <p class="page-description">{domain ? t('Saved reports and score history for {domain}.',{domain:isolateLtr(domain)}) : t('Find saved audits and follow how results change over time.')}</p>
+    <p class="page-description">{domain ? t('Saved reports for {domain}.',{domain:isolateLtr(domain)}) : t('Find saved audits and follow how results change over time.')}</p>
   </div>
   <div class="page-actions"><a class="button primary" href="/run">{t('New audit')}</a></div>
 </header>
 {#if domain}
   <section class="panel lib-panel lib-trend" aria-labelledby="history-trend-title">
-    <div class="lib-panel-head"><h2 id="history-trend-title">{t('Score history')}</h2>
+    <div class="lib-panel-head"><h2 id="history-trend-title">{t('Failed checks over time')}</h2>
       <a href="/history" class="lib-subtle-link">{t('All audit reports')}</a>
     </div>
     <Trend {domain} />
@@ -65,7 +64,7 @@
         <a href={page>1 ? historyUrl(1) : '/run'} class="button primary">{t(page>1 ? 'Back to first page':'Start an audit')}</a>
       </div>
     {:else}
-      <Table title={t('Saved audits')} type="lib-archive-table" headings={[[ 'Audit URL','lib-primary-cell'],['Date and time'],['Score'],['Pages'],['Scored checks'],['Source']]}>
+      <Table title={t('Saved audits')} type="lib-archive-table" headings={[[ 'Audit URL','lib-primary-cell'],['Date and time'],['Scoring model'],['Pages'],['Checks across pages'],['Source']]}>
         {#each data.rows as row (row.auditId)}
           <tr>
             <td class="lib-primary-cell"><div class="lib-identity lib-report-identity">
@@ -74,14 +73,14 @@
                 {#if row.hasCaptures}<button type="button" onclick={() => replay = '/api'+reportHref(row.auditId)+'/captures'}>{t('Replay crawl')}</button>{/if}
                 {#if row.projectName && row.projectName!=='default'}<div class="lib-meta">{row.projectName}</div>{/if}
                 <div class="lib-meta lib-archive-compact">{row.pages} · {row.sourceLabel}
-                  <div>{t('Scored checks')} · {row.failures}, {row.warnings}</div>
+                  <div>{row.failures} · {row.warnings}</div>
                 </div>
               </div>
             </div></td>
             <td><AuditStamp id={row.auditId} date={row.startedAt} /></td>
             <td>
               {#if row.source === 'validation'}<span class="muted" title={t('The result covers the selected checks.')}>{t('Scoped')}</span>
-              {:else}<Score audit={row} value={row.overallScore}/><span class="lib-meta">{scoringModelLabel(row.scoringVersion)}</span>{/if}
+              {:else}<span class="lib-meta">{scoringModelLabel(row.scoringVersion)}</span>{/if}
             </td>
             <td><span class="lib-number">{Number.isFinite(row.pagesAudited) ? row.pagesAudited : '—'}</span></td>
             <td><div class="lib-rule-counts">
@@ -92,7 +91,7 @@
           </tr>
         {/each}
       </Table>
-      <p class="muted lib-archive-note">{t('Counts cover scored checks across pages. Open a report to see diagnostic checks as well.')}</p>
+      <p class="muted lib-archive-note">{t('Counts include measured checks across pages. Open a report for diagnostics.')}</p>
       {#if page>1 || data.next}
         <nav class="lib-pagination" aria-label={t('Audit pages')}><span class="muted">{t('Page')} {page}</span><div class="row">
           {#if page>1}<a class="button lib-small-button" href={historyUrl(page-1)}>{t('Previous page')}</a>{/if}

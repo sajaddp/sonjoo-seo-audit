@@ -39,7 +39,6 @@
 :is(.overview-sites, .overview-reports) td:first-child a { display: flex; align-items: center; gap: 10px; color: var(--ink); }
 .overview-origin { display: block; font-size: var(--meta-size); }
 .overview-pages, .overview-mobile-action, .overview-unit { display: none; }
-.uncertain { color: var(--warning); }
 .overview-operations { display: flex; flex-wrap: wrap; gap: 6px 20px; }
 .overview-operations section { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; margin-block-end: 16px; }
 .overview-operations h2 { font-size: .875rem; }

@@ -21,6 +21,30 @@ TITLE_RULE = "core-title-present"
 CURRENT_SCORING_MODEL = 11
 
 
+def verify_handshake_errors(binary, workspace):
+    version = "io.modelcontextprotocol/protocolVersion"
+    capabilities = "io.modelcontextprotocol/clientCapabilities"
+    cases = [
+        ("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}}, -32602, "server/discover"),
+        ("tools/list", {}, -32602, version),
+        ("tools/list", {"_meta": {version: MODERN_VERSION, capabilities: []}}, -32602, capabilities),
+        ("server/discover", {"_meta": {version: "2099-01-01", capabilities: {}}}, -32022, "negotiation"),
+    ]
+    frames = "".join(
+        json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n"
+        for i, (method, params, _, _) in enumerate(cases)
+    )
+    proc = subprocess.run(
+        [binary, "mcp"], input=frames, text=True, capture_output=True, check=True, timeout=15,
+        cwd=workspace, env={**os.environ, "SONJOO_HOME": str(workspace / "handshakes")},
+    )
+    for i, (line, (_, _, code, hint)) in enumerate(zip(proc.stdout.splitlines(), cases, strict=True)):
+        reply = json.loads(line)
+        assert reply["jsonrpc"] == "2.0" and reply["id"] == i and "result" not in reply, reply
+        error = reply["error"]
+        assert error["code"] == code and MODERN_VERSION in error["message"] and hint in error["message"], reply
+
+
 async def verify_python(binary, workspace, origin, config, mode):
     address = origin.removeprefix("http://")
     home = workspace / f"python-{mode}"
@@ -59,6 +83,9 @@ async def verify_python(binary, workspace, origin, config, mode):
             text = json.loads(next(block.text for block in result.content if block.type == "text"))
             assert payload == ({"items": text} if isinstance(text, list) else text)
             return payload
+
+        rules = await call("list_rules", {"query": TITLE_RULE})
+        assert any(rule["id"] == TITLE_RULE for rule in rules["items"]), rules
 
         inbox = home / "log-input"
         inbox.mkdir()
@@ -246,6 +273,7 @@ def main():
     fixture = runpy.run_path(str(ROOT / "tests" / "fixtures" / "sites.py"))["FixtureServer"]
     with TemporaryDirectory(prefix="sonjoo-mcp-sdk-") as directory, fixture(("127.0.0.1", 0)) as server:
         workspace = Path(directory)
+        verify_handshake_errors(binary, workspace)
         config = workspace / "sonjoo.toml"
         config.write_text("[crawler]\nmax_pages = 1\n[output]\nsave = true\n", encoding="utf-8")
         origin = f"http://127.0.0.1:{server.server_port}"

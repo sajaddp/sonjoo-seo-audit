@@ -1,7 +1,7 @@
 <script>
   import { menu } from './menu.js';
   import { tick } from 'svelte';
-  import { api, counted, formatDate, reportHref, safeAddress, scoringModelLabel } from '../../../workbench/core.js';
+  import { api, counted, formatDate, reportHref, safeAddress } from '../../../workbench/core.js';
   import { t, isolateLtr } from '../../../workbench/locale.js';
   import { sheetDialog } from '../../../workbench/sheets.js';
   import Icon from '../Icon.svelte';
@@ -14,7 +14,6 @@
   const { audit, result, id, retained, saveFailed, base } = $derived(context);
   const validation = $derived(result.extras?.fixValidation);
   const review = $derived(result.run?.reviewRunId ?? audit?.run?.reviewRunId);
-  const version = $derived(result.run?.scoringVersion ?? result.scoringVersion ?? audit?.run?.scoringVersion ?? audit?.scoringVersion);
   const crawl = $derived(result.run?.crawl ?? audit?.run?.crawl);
   const scope = $derived({ sitemap:t('XML sitemap'), linked:t('Website crawl'), list:t('URL list') }[result.extras?.crawlIndex?.scope?.mode]
     ?? (crawl === false ? t('Single page') : crawl ? t('Website crawl') : null));
@@ -126,8 +125,6 @@
   <span class="report-chip" data-tone={saveFailed?'warn':'record'}>{label}</span>
   {#if (result.run?.networkProfile ?? audit?.run?.networkProfile)?.authenticated}<strong>{t('Private · signed-in observations')}</strong>{/if}
   {#if scope}<span>{scope}</span>{/if}
-  <span>{scoringModelLabel(version)}</span>
-  {#if validation && Number.isFinite(result.overallScore)}<span>{t('Score covers the selected checks.')}</span>{/if}
   {#if result.completionState === 'completed-with-gaps'}<span class="report-chip" data-tone="warn">{t('Completed with gaps')}</span>{/if}
   {#if retained}
     <span>{t('An unsaved report stays available for up to 15 minutes or until another audit starts.')}

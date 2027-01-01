@@ -245,6 +245,8 @@ impl Peers {
         db.execute_batch("CREATE TABLE peer(id INTEGER PRIMARY KEY, url TEXT, normalized TEXT, resource TEXT, document TEXT, data BLOB NOT NULL);
           CREATE TABLE anchors(page INTEGER, data BLOB NOT NULL);
           CREATE INDEX anchors_for_page ON anchors(page);
+          CREATE TABLE fragment_pages(url TEXT PRIMARY KEY, destination TEXT, page INTEGER, redirect TEXT, decoded TEXT) WITHOUT ROWID;
+          CREATE TABLE fragment_targets(page INTEGER, target TEXT, PRIMARY KEY(page,target)) WITHOUT ROWID;
           CREATE INDEX exact ON peer(url);
           CREATE INDEX normalized ON peer(normalized);
           CREATE INDEX resource ON peer(resource);
@@ -287,6 +289,91 @@ impl Peers {
         }
         tx.commit()?;
         Ok(self.len)
+    }
+
+    /// Index the effective document once, before evaluating any referring page.
+    pub(crate) fn stage_fragments(&mut self, id: usize, page: &Context) -> Result<()> {
+        let media = page
+            .header("content-type")
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap()
+            .trim();
+        if !(200..300).contains(&page.status)
+            || page.status == 206
+            || !crate::explorer::is_html(page, media)
+        {
+            return Ok(());
+        }
+        let destination = page.document_url();
+        if !destination.username().is_empty() || destination.password().is_some() {
+            return Ok(());
+        }
+        let db = self
+            .db
+            .get_mut()
+            .map_err(|_| anyhow!("Peer index lock failed"))?;
+        let tx = db.transaction()?;
+        // A Location without a fragment inherits the previous one. An explicit # resets it.
+        let redirect = page.redirect_chain.iter().rev().find_map(|hop| {
+            let (_, fragment) = hop["location"].as_str()?.split_once('#')?;
+            Some(crate::rules::group3::fragment_parts(fragment))
+        });
+        // A direct capture takes precedence over an alias, regardless of crawl order.
+        tx.execute(
+            "INSERT OR REPLACE INTO fragment_pages VALUES (?1,?2,?3,?4,?5)",
+            params![
+                page.normalize_site_url(page.url.as_str()),
+                destination.as_str(),
+                id,
+                redirect.as_ref().map(|(raw, _)| *raw),
+                redirect.and_then(|(_, decoded)| decoded)
+            ],
+        )?;
+        if destination.as_ref() != &page.url {
+            tx.execute(
+                "INSERT OR IGNORE INTO fragment_pages VALUES (?1,?2,?3,NULL,NULL)",
+                params![
+                    page.normalize_site_url(destination.as_str()),
+                    destination.as_str(),
+                    id
+                ],
+            )?;
+        }
+        {
+            let mut add =
+                tx.prepare_cached("INSERT OR IGNORE INTO fragment_targets VALUES (?1, ?2)")?;
+            let rendered = page.fragment_render();
+            for target in fragment_targets(rendered.as_ref().unwrap_or(&page.document)) {
+                add.execute(params![id, target])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn fragment_target(
+        &self,
+        url: &str,
+        raw: &str,
+        decoded: &str,
+    ) -> Result<Option<(String, bool, Option<String>)>> {
+        let db = self
+            .db
+            .lock()
+            .map_err(|_| anyhow!("Peer index lock failed"))?;
+        Ok(db
+            .prepare_cached(
+                "SELECT destination, EXISTS(
+                SELECT 1 FROM fragment_targets t WHERE t.page=p.page
+                AND t.target IN (coalesce(p.redirect,?2),coalesce(p.decoded,p.redirect,?3))
+                ), coalesce(p.decoded,p.redirect) FROM fragment_pages p WHERE p.url=?1",
+            )?
+            .query_row(params![url, raw, decoded], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .optional()?)
     }
 
     pub(crate) fn visit_anchors(
@@ -631,7 +718,31 @@ impl Peers {
     }
 }
 
+pub(crate) fn fragment_targets(document: &scraper::Html) -> impl Iterator<Item = &str> {
+    static TARGETS: std::sync::LazyLock<scraper::Selector> =
+        std::sync::LazyLock::new(|| scraper::Selector::parse("[id], a[name]").unwrap());
+    document
+        .select(&TARGETS)
+        .flat_map(|el| {
+            let node = el.value();
+            [
+                node.attr("id"),
+                (node.name() == "a").then(|| node.attr("name")).flatten(),
+            ]
+        })
+        .flatten()
+}
+
 impl Context {
+    pub(crate) fn fragment_render(&self) -> Option<scraper::Html> {
+        let html = self
+            .rendered_html
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())?;
+        (self.rendered_document_url()?.origin() == self.document_url().origin())
+            .then(|| scraper::Html::parse_document(html))
+    }
+
     pub(crate) fn peer_count(&self) -> usize {
         self.peers.as_ref().map_or(self.site_pages.len(), |p| p.len)
     }

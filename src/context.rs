@@ -357,14 +357,18 @@ pub(crate) fn fold_text(value: &str) -> String {
 }
 
 pub(crate) fn english_document(document: &Html) -> bool {
+    document_language(document).is_some_and(|id| id.language.as_str() == "en")
+        && matching_body_language(document, "en")
+}
+
+pub(crate) fn matching_body_language(document: &Html, language: &str) -> bool {
     static LANG: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
         Selector::parse(r"body [lang], body [xml\:lang], body[lang], body[xml\:lang]").unwrap()
     });
-    document_language(document).is_some_and(|id| id.language.as_str() == "en")
-        && document.select(&LANG).all(|e| {
-            declared_language(e).is_some_and(|id| id.language.as_str() == "en")
-                || e.text().all(|text| !text.chars().any(char::is_alphabetic))
-        })
+    document.select(&LANG).all(|e| {
+        declared_language(e).is_some_and(|id| id.language.as_str() == language)
+            || e.text().all(|text| !text.chars().any(char::is_alphabetic))
+    })
 }
 
 fn html_title_elements(document: &Html) -> impl Iterator<Item = ElementRef<'_>> {

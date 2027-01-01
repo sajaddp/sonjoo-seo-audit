@@ -24,6 +24,7 @@ try {
   const sitemaps = main.getByRole('checkbox', { name: 'Discover URLs from XML sitemaps' });
   const render = main.getByRole('checkbox', { name: 'Render with Chromium' });
   const limit = main.getByRole('spinbutton', { name: 'Page limit', exact: true });
+  const raiseLimit = main.getByRole('link', { name: 'Set a higher page limit' });
   const options = async () => {
     await page.goto(base + '/run?' + new URLSearchParams({ url: target, timeout: '5000' }));
     await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
@@ -71,12 +72,16 @@ try {
 
   await options();
   await main.getByRole('radio', { name: 'Single page', exact: true }).check();
+  assert.equal(await limit.isVisible(), false);
+  await main.getByText('One page', { exact: true }).waitFor();
   assert.equal(await sitemaps.isVisible(), false, 'Single-page audits do not offer sitemap discovery');
   await main.getByRole('radio', { name: 'URL list', exact: true }).check();
   assert.equal(await sitemaps.isVisible(), false, 'Imported URLs keep explicit list scope');
   await main.getByRole('radio', { name: 'Website crawl', exact: true }).check();
   await page.waitForFunction(() => document.getElementById('audit-page-limit')?.value === '50');
   assert.equal(await limit.inputValue(), '50');
+  await main.getByText('You can raise this default for free.').waitFor();
+  await main.getByText('Up to 50 pages', { exact: true }).waitFor();
   assert.equal(await sitemaps.isChecked(), true);
   assert.equal(await render.isChecked(), true);
   const mobile = main.getByRole('checkbox', { name: /Mobile parity/ });
@@ -95,22 +100,49 @@ try {
   await sitemaps.uncheck();
   await render.uncheck();
   await limit.fill('5000000');
+  await main.getByText('Up to 5000000 pages', { exact: true }).waitFor();
   const baseline = await submit({ enabled: false, pageLimit: 5000000 });
   assert.equal(baseline.result.extras.crawl.diagnostics.maxPages, 5000000);
   assert.equal(baseline.result.extras.crawl.diagnostics.stopReason, 'frontier-exhausted');
   await main.getByText('Collection details', { exact: true }).click();
   await main.getByText('Page budget 5000000', { exact: false }).waitFor();
+  assert.equal(await raiseLimit.count(), 0);
   assert.deepEqual(baseline.result.coverage.pages.sort(), [target, staticUrl].sort());
   await openCrawl();
   assert.equal(await discoveryCoverage.isVisible(), false);
+
+  await options();
+  await main.getByText('Up to 50 pages', { exact: true }).waitFor();
+  await sitemaps.uncheck();
+  await render.uncheck();
+  await limit.fill('2');
+  const exact = await submit({ enabled: false, pageLimit: 2 });
+  assert.equal(exact.result.extras.crawl.diagnostics.stopReason, 'frontier-exhausted');
+  await main.getByText('Customize summary', { exact: true }).waitFor();
+  assert.equal(await raiseLimit.count(), 0, 'Reaching the limit with an empty queue is not a page-limit stop');
+  await page.route(base + '/api' + exact.path, async route => {
+    const report = await (await route.fetch()).json();
+    report.result.extras.crawl.diagnostics.stopReason = 'deadline';
+    await route.fulfill({ json: report });
+  }, { times: 1 });
+  await page.reload();
+  await main.getByText('Crawl time limit reached. Pages attempted: 2 of 2.', { exact: true }).waitFor();
+  assert.equal(await raiseLimit.count(), 0);
 
   await options();
   await main.getByRole('radio', { name: 'Website crawl', exact: true }).check();
   await sitemaps.check();
   await render.check();
   await limit.fill('1');
+  await main.getByText('Up to 1 page', { exact: true }).waitFor();
   const capped = await submit({ enabled: true, pageLimit: 1 });
   assert.equal(capped.result.extras.crawl.diagnostics.stopReason, 'page-limit');
+  await main.getByText('Page limit reached. More URLs remain. Pages attempted: 1 of 1.').waitFor();
+  assert.equal(await raiseLimit.getAttribute('href'), await main.getByRole('link', { name: 'Audit again' }).getAttribute('href'));
+  await raiseLimit.click();
+  await main.locator('#audit-profile option[value="recorded"]').waitFor({ state: 'attached' });
+  assert.equal(await limit.inputValue(), '1', 'A higher budget requires an explicit edit before starting');
+  await page.goBack();
   assert.deepEqual(capped.result.coverage.pages, [target]);
   assert.deepEqual(capped.result.coverage.discovery.bySource.sitemap, counts(3, 0, 3));
   assert.deepEqual(capped.result.coverage.discovery.bySource.javascript, counts(2, 0, 2));

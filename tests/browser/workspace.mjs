@@ -216,7 +216,7 @@ try {
   const priorities = await api('/api' + first + '?view=priorities');
   assert.deepEqual(priorities.map(fix => fix.ruleId),
     evidence.result.reportSummary.repairQueue.slice(0, 3).map(fix => fix.ruleId));
-  await main.locator('.report-metrics').getByText(/scored · .*diagnostic/).first().waitFor();
+  await main.locator('.report-metrics').getByText(/measured · .*diagnostic/).first().waitFor();
   await tab('Compare').click();
   await main.getByText('Save another audit to compare.', { exact: true }).waitFor();
   await page.waitForFunction(() => !document.body.textContent.includes('Finding the preceding audit'));
@@ -240,6 +240,7 @@ try {
   assert(await main.evaluate((element) => document.activeElement === element));
   await main.getByRole('link', { name: 'Audit again' }).click();
   await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
+  await main.locator('#audit-address:enabled').waitFor();
   assert(await main.getByRole('radio', { name: 'Single page', exact: true }).isChecked());
   assert.equal(await main.getByLabel('Website URL').inputValue(), fixture('/healthy?remove-title=1'));
 
@@ -334,7 +335,7 @@ try {
 
   await open(crawl, 'Audit report');
   for (const [label, expected] of [['Offline HTML', /SEO Audit Report/], ['JSON', /categoryResults/],
-    ['Markdown', /# Sonjoo SEO Audit Report/], ['AI-readable text', /<seo-audit/]]) {
+    ['Markdown', /# Sonjoo SEO Audit Report/], ['AI-readable text', /<sonjoo-seo-audit/]]) {
     await main.getByText('Export report', { exact: true }).click();
     const download = page.waitForEvent('download');
     await main.getByRole('link', { name: label, exact: true }).click();
@@ -503,9 +504,10 @@ try {
   await main.getByText('Not comparable', { exact: true }).waitFor();
   const comparisonStatus = main.locator('#audit-comparison .sr-only[role="status"]');
   await comparisonStatus.getByText('Audit comparison ready.', { exact: true }).waitFor();
-  const categoryScores = main.getByRole('region', { name: 'Category score changes' });
-  const differences = await categoryScores.locator('tbody td:last-child').allTextContents();
-  assert(differences.length && differences.every((difference) => difference === '—'));
+  const categories = main.getByRole('region', { name: 'Coverage by category' });
+  await categories.locator('tbody tr').first().waitFor();
+  assert.equal(await categories.locator('thead th').count(), 3);
+  assert.doesNotMatch(await categories.innerText(), /Score|Difference/);
   const byRule = main.locator('summary').filter({ hasText: 'Affected URLs by rule' });
   await byRule.press('Enter');
   const changes = main.getByRole('region', {name:'Affected URLs by rule'});
@@ -527,9 +529,15 @@ try {
   await main.getByText('Findings by URL', { exact: true }).click();
   const pairs = main.getByRole('region', { name: 'Findings by URL' });
   await pairs.locator('tbody tr').first().waitFor();
+  const findingTotals = main.locator('.finding-totals');
+  const findingSummary = await findingTotals.innerText();
+  assert.match(findingSummary, /New\s+\d+/);
+  assert.match(findingSummary, /Persistent\s+[1-9]/);
+  assert.match(findingSummary, /Resolved\s+\d+/);
   await main.getByLabel('Finding change').selectOption('persistent');
   await pairs.getByText('Persistent', { exact: true }).first().waitFor();
   assert(await pairs.locator('a[href*="#finding-"]').count() >= 2);
+  assert.equal(await findingTotals.innerText(), findingSummary);
   assert.equal(archivePages, 0, 'Later archive pages are fetched on demand');
   await main.getByRole('button', { name: 'Load more reports', exact: true }).click();
   await main.getByRole('button', { name: 'Retry loading reports', exact: true }).click();
@@ -626,6 +634,7 @@ try {
   assert(!await main.locator('.activity-scan').isVisible());
   await main.getByRole('link', { name: 'Reopen audit setup' }).click();
   await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
+  await main.locator('#audit-address:enabled').waitFor();
   assert.equal(await main.getByLabel('Website URL').inputValue(), slow);
 
   await open('/run?mode=list&save=false', 'New audit');
@@ -734,9 +743,9 @@ try {
     .evaluate((link) => document.activeElement === link), 'Paging focuses the first newly shown rule');
   await open('/history', 'Reports');
   const reportsTable = main.getByRole('table', { name: 'Saved audits', exact: true });
-  await reportsTable.getByRole('columnheader', { name: 'Score', exact: true }).waitFor();
+  await reportsTable.getByRole('columnheader', { name: 'Scoring model', exact: true }).waitFor();
   assert(await reportsTable.evaluate((table) => table.parentElement.scrollWidth <= table.parentElement.clientWidth),
-    'The mobile report list shows full scores without horizontal scrolling');
+    'The mobile report list shows check counts without horizontal scrolling');
   await page.goto(`${base}${newer}#fix-queue`);
   const priorityFix = main.getByRole('region', { name: 'Priority fixes' }).getByRole('link').first();
   await priorityFix.waitFor();

@@ -53,3 +53,35 @@ fn terminal_sanitizer_removes_controls_without_changing_keys_or_printable_unicod
     assert!(!text.contains('\u{0080}'));
     assert!(!text.contains('\u{0007}'));
 }
+
+#[test]
+fn json_preserves_numeric_contract_while_terminal_shows_only_assessment() -> Result<()> {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../tests/fixtures/score-headlines.json"))?;
+    for case in cases {
+        let mut result = case["result"].clone();
+        result["scoreHeadline"] = score_headline(&result);
+        assert_eq!(result["scoreHeadline"], case["headline"]);
+        let mut output = Vec::new();
+        write_audit_brief(&result, &Value::Null, &mut output)?;
+        let brief = String::from_utf8(output)?;
+        assert!(!brief.contains(s(&case, "label")));
+        assert!(brief.contains("Audit health: Insufficient data"));
+    }
+    let sample: Value =
+        serde_json::from_str(include_str!("../../docs/examples/crawl-report.json"))?;
+    let mut result = sample["result"].clone();
+    assert_eq!(result["overallScore"], 85);
+    result["scoreHeadline"] = score_headline(&result);
+    assert_eq!(
+        result["scoreHeadline"],
+        json!({"state":"withheld","value":null,"reason":"selected-checks"})
+    );
+    let mut output = Vec::new();
+    write_audit_brief(&result, &Value::Null, &mut output)?;
+    let brief = String::from_utf8(output)?;
+    assert!(brief.contains("Coverage: Partial"));
+    assert!(brief.contains("Only selected checks ran"));
+    assert!(!brief.contains("85 / 100"));
+    Ok(())
+}

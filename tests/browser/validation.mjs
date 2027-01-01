@@ -190,7 +190,7 @@ try {
   await page.goto(`${base}${baselinePath}#finding-${duplicateRule}`);
   const findings = main.locator('#report-findings .report-inspector');
   await findings.locator(`#finding-${duplicateRule}`).waitFor();
-  await findings.locator('.report-issue-meta').getByText('Scored', { exact: true }).waitFor();
+  await findings.locator('.report-issue-meta').getByText('Measured', { exact: true }).waitFor();
   const fixQueue = main.locator('#fix-queue .report-inspector');
   await page.goto(`${base}${baselinePath}#fix-${duplicateRule}`);
   const crossAction = await openAction(fixQueue.locator('summary[aria-label="Validate fix"]'), 'Website crawl');
@@ -244,14 +244,14 @@ try {
     assert(linkedHistory.some(({ auditId, status }) => auditId === path.split('/').at(-1)
       && status === validation.outcome.status), 'Each persisted attempt belongs to the original audit');
   }
-  const scoreTrend = await json(`/api/domains/${new URL(fixture()).hostname}/trend?limit=100`);
-  assert(scoreTrend.some(({ auditId }) => auditId === baselineId));
-  assert(!scoreTrend.some(({ auditId }) => linkedHistory.some((row) => row.auditId === auditId)),
-    'Scoped validations do not enter the ordinary audit score history');
+  const trend = await json(`/api/domains/${new URL(fixture()).hostname}/trend?limit=100`);
+  assert(trend.some(({ auditId }) => auditId === baselineId));
+  assert(!trend.some(({ auditId }) => linkedHistory.some((row) => row.auditId === auditId)),
+    'Scoped validations do not enter the ordinary audit history');
   await page.goto(base);
   const latestOrdinary = main.locator('.health-current').getByRole('link', { name: 'Open report', exact: true });
   await latestOrdinary.waitFor();
-  assert.equal(await latestOrdinary.getAttribute('href'), baselinePath, 'Overview shows the latest ordinary audit score');
+  assert.equal(await latestOrdinary.getAttribute('href'), baselinePath, 'Overview shows the latest ordinary audit');
 
   // Saved validation results are discoverable from Reports and preserve the original evidence link.
   await page.goto(base + '/history');

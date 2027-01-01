@@ -277,7 +277,7 @@ with ZipFile(argv[1]) as archive:
     assert(!data.includes('/Title (' + omitted + ')'));
     assert(!data.includes('SEO audit report | Sonjoo'));
   };
-  checkOutline(await readFile(whitePath), 'Prioritized findings', 'Scores by category');
+  checkOutline(await readFile(whitePath), 'Prioritized findings', 'Results by category');
   checkOutline(await readFile(whitePath), 'HTTP status class', 'Rule coverage');
   await dialog.waitFor({ state: 'hidden' });
   const empty = await page.request.post(base + '/api' + saved + '/export?format=pdf',
@@ -288,7 +288,7 @@ with ZipFile(argv[1]) as archive:
       logo: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAG0lEQVR4nGMQ0XUnCTGMahiiGn4czCcJjUgNAPv3JBBW1uukAAAAAElFTkSuQmCC' } });
   assert(logoReport.ok());
   const logoBytes = await logoReport.body();
-  checkOutline(logoBytes, 'Scores by category', 'Prioritized findings');
+  checkOutline(logoBytes, 'Results by category', 'Prioritized findings');
   await writeFile(join(artifacts, 'white-logo.pdf'), logoBytes);
   await page.goto(base + saved + '#fix-core-title-present');
   const exportIssue = main.getByText('Export issue', { exact: true });
@@ -362,8 +362,8 @@ with ZipFile(argv[1]) as archive:
     assert.equal(await main.getByText('Export evidence', { exact: true }).count(), 0);
     const scored = await download(main.getByRole('link', { name: 'Issue Excel workbook', exact: true }), `authored-reference-${format}`, 'xlsx');
     const [scoredHeaders, ...scoredRecords] = issueWorkbook(scored);
-    assert.deepEqual(scoredHeaders.slice(0, 5), ['Affected URL', 'Outcome', 'Score', 'Recorded observation', 'Recommended fix']);
-    assert.deepEqual(scoredRecords.map((record) => record.slice(0, 3)), [[brokenReference, 'warn', '90']]);
+    assert.deepEqual(scoredHeaders.slice(0, 5), ['Affected URL', 'Outcome', 'Check type', 'Recorded observation', 'Recommended fix']);
+    assert.deepEqual(scoredRecords.map((record) => record.slice(0, 3)), [[brokenReference, 'warn', 'Measured']]);
   }
   console.log('Playwright verified Google Sheets previews, client and branded HTML and PDF, scored issues, advisory evidence, filtered inventory and retained exports.');
 } finally {

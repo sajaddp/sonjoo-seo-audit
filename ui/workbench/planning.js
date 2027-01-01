@@ -8,29 +8,6 @@ export function impact(fix) {
   return broad ? 'Moderate' : 'Limited';
 }
 
-// Describe the recorded scope independently of numeric scoring and CI gates.
-export function auditHealth(result, pages, scoredIssues) {
-  const evidence = result.scoreReliability;
-  const blocked = evidence?.blockedPages ?? 0;
-  // Measured and blocked public pages are disjoint populations.
-  if (evidence?.entryBlocker || (blocked > 0 && blocked >= evidence.measuredPages))
-    return 'Critical';
-  if (blocked > 0) return 'Poor';
-
-  const repairs = result.reportSummary?.repairQueue;
-  if (!pages || !repairs || !['measured', 'incomplete'].includes(evidence?.state)
-      || evidence.restrictedRuleSelection || result.scoreHeadlineAvailable === false
-      || result.completionState === 'completed-with-gaps') return 'Insufficient data';
-
-  const confirmed = repairs.filter(fix => impact(fix) !== 'Verify first');
-  if (confirmed.some(fix => fix.priorityReason || (fix.status === 'fail'
-      && fix.scoringRole === 'measured' && fix.failedPages > 1 && fix.failedPages * 2 >= pages)))
-    return 'Poor';
-  if (scoredIssues || confirmed.some(fix => fix.status === 'fail' || fix.scoringRole !== 'diagnostic'))
-    return 'Needs attention';
-  return evidence.state === 'measured' ? 'Healthy' : 'Insufficient data';
-}
-
 export function effort(fix, overrides) {
   if (overrides.has(fix.ruleId)) return overrides.get(fix.ruleId);
   if (impact(fix) === 'Verify first') return 'Unknown';

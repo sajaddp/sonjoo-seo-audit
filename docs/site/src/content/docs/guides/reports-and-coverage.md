@@ -1,13 +1,13 @@
 ---
 title: Read Sonjoo findings and coverage
-description: Interpret a Sonjoo score, review prioritized fixes, distinguish page coverage from rule coverage, and find evidence for a URL.
+description: Understand audit health, review prioritized fixes, distinguish page coverage from rule coverage, and find evidence for a URL.
 ---
 
 Open **Issues** to see the [prioritized repair queue](../../features/dashboard-reports/#prioritize-and-investigate-findings). Check **Summary → Rule coverage** to see what Sonjoo measured.
 
 ## Inspect a sample crawl report
 
-These four exports come from one saved audit. Sonjoo 1.9.0 checked four local URLs using only Core and Links. Three pages contributed to the measured subset. With only two categories selected, the dashboard shows **Insufficient data**. Expand **Score details** to see why the overall score is unavailable. Open the [interactive sample report](../../#what-a-finding-looks-like) and find `links-broken-internal` to see which page links to a missing destination.
+These four exports come from one saved audit. Sonjoo 1.9.0 checked four local URLs using only Core and Links. Three pages contributed to the measured subset. The report shows **Partial** coverage because the audit ran only two categories. Open the [interactive sample report](../../#what-a-finding-looks-like) and find `links-broken-internal` to see which page links to a missing destination.
 
 Use JSON to verify exact response codes. The AI-readable text can truncate the evidence.
 
@@ -28,7 +28,7 @@ In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. 
 
 **Page coverage** is `coverage.measured` divided by `coverage.attempted`. If Sonjoo measured 8 of 10 URLs in that set, page coverage is 80%. The attempted set includes crawl records such as failures, and can include known URLs left unfetched at a deadline or after repeated host failures. It does not estimate the share of an entire website audited. Use `coverage.failed`, `coverage.notFetched`, and `coverage.rateLimited` to inspect the gaps alongside the crawl scope and stop reason.
 
-**Browser coverage** is separate from HTTP page coverage and score reliability. If Chromium cannot start, Sonjoo keeps the HTTP findings and shows a notice next to the score. Run `sonjoo self doctor`, check your Chromium installation, and retry. A partial render means some pages lack browser evidence. JavaScript and page speed checks on those pages may be incomplete. Using `--no-render` intentionally turns rendering off.
+**Browser coverage** is separate from HTTP page coverage. If Chromium cannot start, Sonjoo keeps the HTTP findings and shows a notice in the summary. Run `sonjoo self doctor`, check your Chromium installation, and retry. A partial render means some pages lack browser evidence. JavaScript and page speed checks on those pages may be incomplete. Using `--no-render` intentionally turns rendering off.
 
 In JSON, `coverage.browser` records the state, attempted pages and usable rendered pages (`measured`). A missing browser measurement never counts as a pass. A failed CI gate has its own explanation in `gate.reason`.
 
@@ -40,7 +40,7 @@ In **Issues → All checks**, filter by **Not measured** when a check lacks reli
 
 **Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. `unmeasuredReasons` explains measurement gaps. When `inferred` is true, Sonjoo derived the selection from recorded rule IDs. Inspect the rule evidence to identify a simulated reading.
 
-A crawl can reach its requested page or depth limit and still have a measurable score for that scope. A limited crawl describes the URLs it recorded. Check for gaps within that scope separately, such as unfinished collection or missing requested browser measurements.
+A crawl can reach its requested page or depth limit before checking every URL on a site. A limited crawl describes the URLs it recorded. Check for gaps within that scope separately, such as unfinished collection or missing requested browser measurements.
 
 Your high, low and ignore preferences take precedence. Within each priority, verified barriers to crawling, indexing or delivering public pages and immediate safety risks come first. A confirmed 5xx error or broken internal link comes before missing security headers, even when many pages share the header problem. Severity, evidence and distinct affected URLs also influence the order. Rule IDs break remaining ties. A `noindex` on a private login page alone does not establish a public indexing problem. When a repair moves up for a verified risk, `priorityReason` explains why. Estimated score gains do not determine this order.
 
@@ -48,15 +48,15 @@ Your high, low and ignore preferences take precedence. Within each priority, ver
 
 Measured outcomes contribute to the score. Diagnostic findings can still warrant repairs, and advisory observations are available for review. A not-measured result lacks required evidence. Not applicable means the check does not apply, and unknown applicability means the evidence could not establish whether it applies.
 
-## Understand score reliability
+## Understand audit health
 
-Open **Summary → Score details** for the numeric score within the recorded scope. When measurements are incomplete but support a useful minimum, the dashboard shows that minimum rounded down to two decimal places. For example, a lower bound of 69.859 appears as **69.85 / 100**. The same section shows the measured subset and estimated range when available, with links to unresolved checks. **Score coverage** shows how much evidence contributed to scoring. If the evidence cannot support a headline score, the dashboard shows **Insufficient evidence**.
+Read **Audit health** and **Coverage** together. Health describes confirmed issues. Coverage tells you whether evidence is complete, partial or insufficient. A limited crawl can reveal urgent repairs. Run all relevant checks and review missing measurements before treating the site as healthy.
 
-A broken link to a missing page still appears in **Issues**. A 404 or 410 on a linked URL alone no longer forces the minimum score to zero. If the missing URL is the audit entry or appears in the sitemap, check the reported access blocker.
+A broken link to a missing page still appears in **Issues**. If the missing URL is the audit entry or appears in the sitemap, check the reported access blocker.
 
 Optional observations such as missing share buttons appear in **All checks** as advisories. They carry no points and do not count as warnings.
 
-A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Open **Issues → All checks** to see results beyond the repair queue. Check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
+Open **Issues → All checks** to see results beyond the repair queue. JSON integrations and CI can still use the [scoring methodology](../scoring-methodology/) and [score fields](../../api/runs-and-findings/#read-findings-and-url-evidence).
 
 ## Why was a rule not measured?
 

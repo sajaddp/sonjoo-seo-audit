@@ -382,6 +382,12 @@ class Handler(BaseHTTPRequestHandler):
             status, extra, body = inventory_response(path, f'http://127.0.0.1:{self.server.server_port}')
         elif path == '/url-detail' or (path.startswith('/url-detail/') and path != '/url-detail/asset.png'):
             status, extra, body = detail_response(path, address.query, f'http://127.0.0.1:{self.server.server_port}')
+        elif path == '/cli-audit/':
+            body = ''.join(f'<a href="/cli-audit/{i}">Article {i}</a>' for i in range(50))
+        elif path == '/cli-audit/slow':
+            body = '<a href="/cancel-slow">Slow article</a>'
+        elif path.startswith('/cli-audit/'):
+            body = '<p>Missing title, description and heading.</p>'
         elif path == '/crawl-redirect': status=302; extra['Location']='/crawl-branch/'; body='Moved'
         elif path == '/crawl-branch/':
             body='<!doctype html><html><head><title>Crawl branch</title><meta property="og:image" content="/crawl-fixture.png"></head><body><a href="first">First<img src="/crawl-fixture.png" alt="Fixture"></a><a href="second">Second</a></body></html>'

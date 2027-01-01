@@ -15,7 +15,7 @@
       try {
         const report = row.auditId === current.id ? current : recorded(await api('/api/audits/' + encodeURIComponent(row.auditId)));
         const item = report.rules.get(rule);
-        points.push({ report, value: rule ? item?.affected : report.score, measured: rule ? item?.measured : report.pages });
+        points.push({ report, value: rule ? item?.affected : report.failures, measured: rule ? item?.measured : report.pages });
       } catch {
         points.push({ report: { id: row.auditId, date: row.completedAt ?? row.startedAt, unavailable: true } });
       }
@@ -36,7 +36,7 @@
   {:then points}
     {#if points}
       <small>{t('Latest 10 saved runs. Changes require matching settings, versions and measured populations. Select a date for evidence.')}</small>
-      <DataTable label={t('History')} headers={['Audit', rule ? 'Affected pages' : 'Score / 100', 'Measured pages', 'Change']}>
+      <DataTable label={t('History')} headers={['Audit', rule ? 'Affected pages' : 'Failed checks', 'Measured pages', 'Change']}>
         {#each points as { report, value, measured, change }}
           <tr>
             <td>
@@ -45,7 +45,7 @@
             </td>
             <td>
               {#if value == null}{report.unavailable ? t('Unavailable') : 'Unmeasured'}
-              {:else}<span>{value} <meter min="0" max={rule ? Math.max(measured, value) : 100} {value} aria-label={String(value)}></meter></span>{/if}
+              {:else}{value}{#if rule && measured > 0} <meter min="0" max={Math.max(measured, value)} {value} aria-label={String(value)}></meter>{/if}{/if}
             </td>
             <td>{measured ?? '—'}</td><td>{change}</td>
           </tr>

@@ -195,7 +195,7 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
     }
     let xml = reports::render(&report, "llm").unwrap();
     assert!(xml.contains(" crawlScopeLimited=\"true\""));
-    assert!(xml.contains(" scoreState=\"provisional\""));
+    assert!(xml.contains(" coverage=\"Partial\""));
     let payload = serde_json::to_vec(&report).unwrap();
     let compact = read_summary(payload.as_slice()).unwrap();
     assert_eq!(compact["crawlScopeLimited"], true);
@@ -426,11 +426,11 @@ fn requested_entry_without_sitemap_can_be_blocked_and_other_intent_can_be_unknow
     let guard = &blocked["scoreCap"]["caps"][0];
     assert_eq!(guard["ceiling"], 49);
     assert!(guard["id"].as_str().is_some_and(|id| !id.is_empty()));
-    assert!(
-        reports::render(&blocked, "llm")
-            .unwrap()
-            .contains("ceiling=\"49\"")
-    );
+    let text = reports::render(&blocked, "llm").unwrap();
+    let root = text.split_once('>').unwrap().0;
+    assert!(root.contains(" health=\"Critical\""), "{root}");
+    assert!(text.contains("<blocker>The intended public entry page declares noindex.</blocker>"));
+    assert!(!text.contains(" ceiling=\""));
 
     let (selected_without_access_rule, _) = audit(
         vec![page(ENTRY, true, noindex, "<h1>Timetable</h1>")],
@@ -459,7 +459,9 @@ fn requested_entry_without_sitemap_can_be_blocked_and_other_intent_can_be_unknow
     assert_ne!(unknown["scoreReliability"]["state"], "measured");
     let text = reports::render(&unknown, "llm").unwrap();
     let root = text.split_once('>').unwrap().0;
-    assert!(!root.contains("grade=\"A\""), "{root}");
+    assert!(root.contains(" coverage=\"Partial\""), "{root}");
+    assert!(!root.contains(" health=\"Healthy\""), "{root}");
+    assert!(!root.contains(" grade=\""), "{root}");
 
     let (intentional, _) = audit(
         vec![
@@ -543,7 +545,7 @@ fn requested_browser_measurement_and_diagnostic_scope_cannot_clear_numeric_gate(
     assert!(row(&partial, "js", "js-rendered-title", ENTRY)["score"].is_null());
     let llm = reports::render(&partial, "llm").unwrap();
     let root = llm.split_once('>').unwrap().0;
-    assert!(root.contains("scoreState=\"provisional\""), "{root}");
+    assert!(root.contains("coverage=\"Partial\""), "{root}");
     assert!(
         !root.contains(" score=") && !root.contains(" grade="),
         "{root}"

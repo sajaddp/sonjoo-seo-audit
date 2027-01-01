@@ -22,7 +22,26 @@ sonjoo audit 'https://example.com/' --crawl --max-pages 30 \
 
 Use these signals to choose pages for editorial or template review. Estimated snippet width does not predict exactly how a search engine will display a title or description. Repetition heuristics do not measure search demand or establish intent.
 
-Title and heading checks preserve the original characters and compare canonically equivalent spellings where relevant. The built-in snippet-width estimate applies to ASCII text. English length guidance requires an applicable English sample. Text that needs dictionary-based word segmentation can leave word counts, word-based similarity, and local answer matching unmeasured. Structural findings remain available. [Unicode text segmentation](https://www.unicode.org/reports/tr29/)
+Title and heading checks preserve the original characters and compare canonically equivalent spellings where relevant. The built-in snippet-width estimate applies to ASCII text. English word targets require an English sample.
+
+### Is this the full article?
+
+If a short article appears in the report, check whether readers can see the full text. A brief answer may be complete. Neither length check affects the audit score.
+
+- **Site comparison** (`content-thin-vs-site`) needs at least four pages of the same kind and language with usable word counts. It flags pages below half the median.
+- **Possible excerpt** (`content-word-count`) applies when that comparison is unavailable. An article of 160 characters or fewer fits Sonjoo’s default description budget. This is a local review cue. The report records the character count, threshold and any available word count separately.
+
+Sonjoo counts visible characters as [Unicode grapheme clusters](https://www.unicode.org/reports/tr29/). An article needs article markup, article structured data or a recognized editorial path such as `/blog/`. Missing language evidence, conflicting scripts and samples without letters leave the excerpt check unmeasured.
+
+| Declared HTML language | Required script | Word counting |
+| --- | --- | --- |
+| Persian, Arabic | Arabic | Unicode word boundaries |
+| Hebrew, Russian | Hebrew or Cyrillic, respectively | Unicode word boundaries |
+| German, French, Spanish, Portuguese, Turkish | Latin | Unicode word boundaries |
+| Simplified Chinese (`zh-Hans`, `zh-CN`, `zh-SG`) | Han | Characters only |
+| Japanese | Han, hiragana or katakana | Characters only |
+
+Sonjoo has no dictionary segmentation for Chinese or Japanese. Word-based similarity and local answer matching may also be unavailable.
 
 ## Persian content
 
@@ -38,6 +57,8 @@ The last two checks compare Arabic and Persian yeh and kaf together and ignore v
 ## Link health and site architecture
 
 Sonjoo checks internal links for invalid URLs, broken targets or fragments, redirect chains, empty or vague anchors, unsuitable nofollow, and suspicious target protocols. It also reports link counts and dead ends. For a [linked crawl](../crawling/), it can measure depth and incoming links in the observed graph, identify URLs with no or weak inbound links, and distinguish body links from links confined to navigation, headers, or footers. These findings cover the audited pages and link evidence, so an orphan finding can change when you crawl a broader portion of the website.
+
+A link such as `/help#refunds` can open the right page but miss the intended section. The [fragment check](../rules/links/#links-broken-fragment) uses captured HTML, including rendered targets when available. It makes no extra requests. If the destination was skipped or returned no usable HTML, the link stays unverified.
 
 Use **Crawl Explorer** to filter URLs, open a URL's incoming and outgoing links, or download **HTTP error inlinks CSV** for destinations with a recorded 4xx or 5xx status in the inventory. Rule probes can separately confirm failures on targets that the crawl did not fetch as pages. Check the [broken internal links rule](../rules/links/#links-broken-internal) and its affected-page evidence as well as the [filtered CSV](../history-scheduling/#filter-and-compare-crawl-inventories). Other relevant checks include [link depth](../rules/links/#links-depth) and [orphan pages](../rules/links/#links-orphan-pages).
 

@@ -6,7 +6,7 @@
   import { focusItem } from './comparison.js';
   import DataTable from '../start/DataTable.svelte';
 
-  let { label, help, endpoint, query, controls, headers, children, review } = $props();
+  let { label, help, endpoint, query, controls, headers, children, review, changes } = $props();
   let pager, output, detail = $state();
   let selected = $state.raw(null);
   let data = $state.raw(null);
@@ -64,6 +64,15 @@
 
 <div class="investigation-stack comparison-results">
   <p class="muted">{t(help)}</p>
+  {#if changes && data?.counts}
+    <div class="row finding-totals">
+      {#each Object.entries(changes) as [key, title]}
+        {#if data.counts[key] || ['new','persistent','resolved'].includes(key)}
+          <span>{t(title)} <strong>{quantity(data.counts[key])}</strong></span>
+        {/if}
+      {/each}
+    </div>
+  {/if}
   <div class="investigation-picker">
     {#each controls as [name, title, choices]}
       <div class="field investigation-field">

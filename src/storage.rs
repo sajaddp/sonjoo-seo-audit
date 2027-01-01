@@ -1287,7 +1287,7 @@ impl Store {
                 let mut point = json!({"auditId":row["auditId"],"score":observed_history_score(&row),
                     "date":row["startedAt"],"engineVersion":row["engineVersion"],"scoringVersion":row["scoringVersion"]});
                 for key in [
-                    "scoringMethod", "scoreState",
+                    "failedCount", "warningCount", "pagesAudited", "scoringMethod", "scoreState",
                     "scoreScopeComparable", "scoreHeadlineAvailable", "scoreReliability",
                 ] {
                     if let Some(value) = row.get(key) {
@@ -3675,6 +3675,10 @@ mod tests {
         let dashboard: Value = serde_json::from_slice(&bytes)?;
         let (file, _) = store.spool_json_report(&id)?.unwrap();
         let download: Value = serde_json::from_reader(file)?;
+        for key in ["auditHealth", "auditCoverage"] {
+            assert!(dashboard["result"][key].is_string());
+            assert!(download["result"].get(key).is_none());
+        }
         for report in [dashboard, download] {
             for queue in ["fixQueue", "repairQueue"] {
                 let action = &report["result"]["reportSummary"][queue][0];
@@ -3898,10 +3902,7 @@ mod tests {
         let trend = store.trend("example.com", 1).unwrap();
         for row in [&list[0], &domains[0]["latest"], &trend[0]] {
             assert_eq!(row["scoreReliability"], report["scoreReliability"]);
-            assert_eq!(
-                crate::reports::history_score_note(row).as_deref(),
-                Some("Insufficient evidence")
-            );
+            assert_eq!(row["scoreHeadlineAvailable"], false);
         }
         let envelope = store.detail(&id).unwrap();
         assert!(envelope["audit"].get("scoreReliability").is_none());

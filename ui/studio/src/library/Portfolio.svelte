@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick } from 'svelte';
   import { t } from '../../../workbench/locale.js';
-  import { api, scoreHeadlineWithheld } from '../../../workbench/core.js';
+  import { api } from '../../../workbench/core.js';
   import { pathFor, websiteOrigin, PAGE_SIZE } from '../../../workbench/library.js';
   import Table from './Table.svelte';
   import SiteRow from './SiteRow.svelte';
@@ -9,11 +9,10 @@
   const sorters = {
     recent: null,
     domain: (a,b) => a.domain.localeCompare(b.domain),
-    score: (a,b) => (scoreHeadlineWithheld(a.latest) ? Infinity : a.latest?.overallScore ?? Infinity)
-      - (scoreHeadlineWithheld(b.latest) ? Infinity : b.latest?.overallScore ?? Infinity),
-    change: (a,b) => (a.scoreDelta ?? Infinity) - (b.scoreDelta ?? Infinity)
+    failed: (a,b) => (b.latest?.failedCount ?? -1) - (a.latest?.failedCount ?? -1),
+    warnings: (a,b) => (b.latest?.warningCount ?? -1) - (a.latest?.warningCount ?? -1)
   };
-  const labels = {recent:'Most recent', domain:'Domain A–Z', score:'Lowest score', change:'Lowest score difference'};
+  const labels = {recent:'Most recent', domain:'Domain A–Z', failed:'Most failed checks', warnings:'Most warnings'};
   const states = {'':'All schedules',active:'Active',paused:'Paused',none:'Unscheduled'};
   let order = $state(Object.hasOwn(sorters,params.get('sort')) ? params.get('sort') : 'recent');
   let filter = $state(Object.hasOwn(states,params.get('state')) ? params.get('state') : '');
@@ -111,10 +110,7 @@
         <div class="empty-state"><h2>{t('No sites match these filters')}</h2><p>{t('Try another domain or clear the monitoring filter.')}</p>
           <button onclick={() => {search=filter=''; apply(); input.focus();}}>{t('Clear filters')}</button></div>
       {:else}
-        {#if matching.some(site=>Number.isFinite(site.scoreDelta))}
-          <p class="lib-comparison-note muted">{t('Check audit scope and settings before interpreting score differences.')}</p>
-        {/if}
-        <Table title={t('Site portfolio')} type="lib-sites-table" headings={[[ 'Domain','lib-primary-cell'],['Latest score','lib-nowrap'],['Score difference'],['Reports'],['Schedule'],['Action','lib-end']]}>
+        <Table title={t('Site portfolio')} type="lib-sites-table" headings={[[ 'Domain','lib-primary-cell'],['Checks across pages'],['Compare audits'],['Reports'],['Schedule'],['Action','lib-end']]}>
           {#each matching.slice(0,visible) as site (site.domain)}<SiteRow {site} {schedules}/>{/each}
         </Table>
         {#if matching.length > visible}<button class="lib-more" onclick={more}>{t('Show more sites')}</button>{/if}

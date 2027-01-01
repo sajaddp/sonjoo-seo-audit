@@ -2,7 +2,7 @@
   import { t } from '../../../workbench/locale.js';
   import SummaryFacts from './SummaryFacts.svelte';
 
-  let { categories, classes, outcomes, explain, focus } = $props();
+  let { categories, classes, outcomes, focus } = $props();
 </script>
 
 {#if categories}
@@ -33,9 +33,6 @@
 {#if outcomes}
   <section class="report-summary-block">
     <h3>{t('Recorded outcomes')}</h3>
-    {#if explain}
-      <p class="muted">{t('These counts show finding severity. Scoring uses the evidence verified for each criterion.')}</p>
-    {/if}
     <SummaryFacts items={outcomes}/>
   </section>
 {/if}

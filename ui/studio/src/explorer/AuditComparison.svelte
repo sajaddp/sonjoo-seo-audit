@@ -1,6 +1,6 @@
 <script>
-  import { isolateLtr, t } from '../../../workbench/locale.js';
-  import { formatDate, historyScoreNote, reportHref, scoringModelLabel } from '../../../workbench/core.js';
+  import { t } from '../../../workbench/locale.js';
+  import { formatDate, categoryStatus, reportHref, scoringModelLabel } from '../../../workbench/core.js';
   import { ruleOutcomes, items } from './comparison.js';
   import { quantity } from './coverage.js';
   import DataTable from '../start/DataTable.svelte';
@@ -19,46 +19,28 @@
     added: items(data.evidenceChanges?.added),
     removed: items(data.evidenceChanges?.removed),
   });
-  const bothMeasured = $derived(coverage.previousScoreMeasured && coverage.currentScoreMeasured);
   const notice = $derived.by(() => {
     if (data.scoringModelChanged) return 'Scoring models differ. Each audit shows its recorded results.';
     if (coverage.scopeDiffers) return 'Audit scope differs. Use matching scope and settings to verify changes.';
-    if (!coverage.settingsRecorded) return 'At least one audit has no recorded settings. Rerun both with matching settings to compare scores.';
+    if (!coverage.settingsRecorded) return 'At least one audit has no recorded settings. Rerun both with matching settings.';
     if (settings.some(({ material }) => material)) return 'Measurement settings differ. Use matching settings to verify changes.';
-    if (comparable && data.scoreDelta == null) return bothMeasured
-      ? 'The audits scored different categories. Compare the category scores and their coverage.'
-      : 'At least one audit has no scored results. Open its findings to check measurement coverage.';
     return '';
   });
   const changes = {
     new: 'New', persistent: 'Persistent', resolved: 'Resolved',
     unverified: 'Not re-evaluated', unconfirmed: 'No comparable baseline',
   };
-  const labels = { 'evidence-only': 'Evidence only', 'not-applicable': 'Not applicable', 'not-selected': 'Not selected' };
 </script>
 
-{#snippet delta(value)}
-  {#if Number.isFinite(value)}
-    <span dir="ltr" class={['pill', { ok: value > 0, danger: value < 0 }]}>{value > 0 ? '+' : value < 0 ? '−' : ''}{quantity(Math.abs(value))}</span>
-  {:else}—{/if}
-{/snippet}
-
-{#snippet categoryScore(score, state)}
-  {#if !Number.isFinite(score)}{t(labels[state] ?? 'Not measured')}
-  {:else if state === 'incomplete'}{t('{score} (provisional)', { score: quantity(score) })}
-  {:else if score < 0 || score > 100 || !comparable}{quantity(score)}
-  {:else}
-    <span class="comparison-score"><span class="bucket-track" aria-hidden="true"><span class="bucket-line" style:width={score + '%'}></span></span>{quantity(score)}</span>
-  {/if}
-{/snippet}
-
 <div class="investigation-stack">
-  {#if notice}<p class="investigation-notice">{t(notice)}</p>{/if}
+  {#if !comparable || notice}
+    <p class="investigation-notice">{#if !comparable}<strong>{t('Not comparable')}</strong>{' '}{/if}{t(notice)}</p>
+  {/if}
   {#if data.engineChanged}
     <p class="investigation-notice">{t('Audit engine changed from {before} to {after}.', { before: previous.engineVersion, after: current.engineVersion })}</p>
   {/if}
   <dl class="investigation-audit-strip">
-    {#each [['Baseline audit', previous, coverage.previousScoreMeasured], ['Current audit', current, coverage.currentScoreMeasured]] as [label, report, measured]}
+    {#each [['Baseline audit', previous], ['Current audit', current]] as [label, report]}
       <div>
         <dt>{t(label)}</dt>
         <dd>
@@ -66,19 +48,11 @@
           <span class="investigation-audit-metadata">
             {formatDate(report.startedAt)} · <bdi dir="ltr">{report.auditId}</bdi>
             {#if report.pagesAudited != null} · {t('{count} checked', { count: quantity(report.pagesAudited) })}{/if}
-            · {historyScoreNote(report) ?? (measured ? isolateLtr(quantity(report.overallScore) + '/100') : t('No score'))}
             · {scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion)}
           </span>
         </dd>
       </div>
     {/each}
-    <div>
-      <dt>{t('Score difference')}</dt>
-      <dd>
-        {#if Number.isFinite(data.scoreDelta)}{@render delta(data.scoreDelta)}
-        {:else}{t(data.scoringModelChanged || bothMeasured ? 'Not comparable' : 'No score')}{/if}
-      </dd>
-    </div>
   </dl>
   {#if data.ruleChanges?.length}
     <EvidenceDisclosure label={t('Affected URLs by rule')} size={data.ruleChanges.length} detail={false}>
@@ -86,7 +60,7 @@
     </EvidenceDisclosure>
   {/if}
   <EvidenceDisclosure label={t('Findings by URL')} detail={false}>
-    <ComparisonTable label={t('Findings by URL')} endpoint={context.base + '/compare'}
+    <ComparisonTable {changes} label={t('Findings by URL')} endpoint={context.base + '/compare'}
       query={{ against: previous.auditId, view: 'findings' }}
       help="Only a recorded pass for the same rule, URL and scoring model confirms a resolution. Site-wide checks stay in the rule summary."
       controls={[['change', 'Finding change', { '': 'All changes', ...changes }]]}
@@ -134,16 +108,15 @@
         </div>
       {/if}
     </div>
-    <div class="investigation-findings category-scores">
+    <div class="investigation-findings category-coverage">
       <MeasurementDifferences {settings}/>
-      <h3>{t('Category scores')}</h3>
-      <DataTable headers={['Category', 'Previous', 'Current', 'Difference']} label={t('Category score changes')}>
+      <h3>{t('Coverage by category')}</h3>
+      <DataTable headers={['Category', 'Previous', 'Current']} label={t('Coverage by category')}>
         {#each items(data.categoryDeltas) as row}
           <tr>
             <td>{row.categoryName}</td>
-            <td>{@render categoryScore(row.previousScore, row.previousState)}</td>
-            <td>{@render categoryScore(row.currentScore, row.currentState)}</td>
-            <td>{@render delta(row.delta)}</td>
+            <td>{categoryStatus(row.previousState)}</td>
+            <td>{categoryStatus(row.currentState)}</td>
           </tr>
         {/each}
       </DataTable>

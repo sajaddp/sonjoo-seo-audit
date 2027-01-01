@@ -393,7 +393,7 @@ test('the sample report filters the saved fix queue and exposes evidence to keyb
     await visible.first().locator('summary').first().focus();
     await page.keyboard.press('Enter');
     assert.match(await visible.first().innerText(), /Affected URLs and evidence.*How to fix it/s);
-    assert.match(await report.getByRole('complementary', { name: 'Audit coverage' }).innerText(), /4 of 4.*54 of 402.*0–100/s);
+    assert.match(await report.getByRole('complementary', { name: 'Audit coverage' }).innerText(), /4 of 4.*54 of 402.*Partial coverage.*Only Core and Links ran/s);
   } finally {
     await page.close();
   }

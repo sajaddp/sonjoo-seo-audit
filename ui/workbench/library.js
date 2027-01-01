@@ -3,7 +3,7 @@ import Portfolio from '../studio/src/library/Portfolio.svelte';
 import Site from '../studio/src/library/Site.svelte';
 import Schedules from '../studio/src/library/Schedules.svelte';
 import History from '../studio/src/library/History.svelte';
-import { isolateLtr, t } from './locale.js';
+import { t } from './locale.js';
 import { safeAddress } from './core.js';
 import ProfilePage from '../studio/src/library/ProfilePage.svelte';
 import SiteMenu from '../studio/src/library/SiteMenu.svelte';
@@ -20,18 +20,10 @@ export function websiteOrigin(value) {
   return url ? new URL(url).origin : undefined;
 }
 
-export function magnitude(value) {
-  return Number.isFinite(value) ? `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}` : '—';
-}
-
 export function cadence(schedule) {
   if (!schedule) return { label: t('Unscheduled'), tone: 'neutral' };
   if (!schedule.enabled) return { label: t('Paused'), tone: 'warning' };
   return { label: schedule.monitorMinutes ? schedule.monitorMinutes + ' min' : schedule.intervalHours === 24 ? t('Daily') : t('Weekly'), tone: 'positive' };
-}
-
-export function pointChange(value) {
-  return t(Math.abs(value) === 1 ? '{value} point' : '{value} points', { value: isolateLtr(magnitude(value)) });
 }
 
 export function binding(value) {

@@ -118,7 +118,7 @@
       return count ? t(count === 1 ? '{count} URL entry' : '{count} URL entries', { count }) : t('URL list');
     }
     if (!crawling) return t('One page');
-    let text = t('Up to {count} pages', { count: fields.maxPages || '—' });
+    let text = t(Number(fields.maxPages) === 1 ? 'Up to 1 page' : 'Up to {count} pages', { count: fields.maxPages || '—' });
     if (linked && fields.maxDepth != null && fields.maxDepth !== '') text += Number(fields.maxDepth) === 0
       ? t(', starting URLs only') : t(', crawl depth limit {depth}', { depth: fields.maxDepth });
     return text;
@@ -610,7 +610,8 @@
               aria-describedby="audit-page-limit-hint" bind:value={fields.maxPages} />
             <button type="button" class="button" aria-label={t('Increase page limit')} aria-disabled={fields.maxPages >= Number.MAX_SAFE_INTEGER} onclick={() => step(1)}>+</button>
           </div>
-          <span class="run-hint" id="audit-page-limit-hint">{t('Maximum pages to collect.')}</span>
+          <span class="run-hint" id="audit-page-limit-hint">{t(!selectedProfile && defaults && Number(fields.maxPages) === defaults.maxPages
+            ? 'You can raise this default for free.' : 'Maximum pages to collect.')}</span>
         </div>
       </div>
       <div class="run-list-fields" hidden={!listing}>

@@ -25,7 +25,7 @@ pub(crate) enum ExportInventory<'a> {
 }
 
 pub(crate) struct ExportReport {
-    /// Audit identity, scope, coverage, category scores and ranked fixes, without raw options.
+    /// Audit identity, scope, coverage, category results and ranked fixes, without raw options.
     pub header: Value,
     /// A scope and coverage summary and the public inventory columns, in display order.
     pub inventory: Option<Inventory>,
@@ -244,14 +244,10 @@ impl ExportReport {
             &[
                 "url",
                 "timestamp",
-                "overallScore",
-                "overallScoreExact",
-                "scoreHeadlineAvailable",
                 "crawledPages",
                 "completionState",
                 "ruleCoverage",
                 "reportSummary",
-                "scoreCap",
                 "scoreReliability",
             ],
         );
@@ -330,9 +326,7 @@ const CATEGORY_FIELDS: &[&str] = &[
     "categoryId",
     "categoryName",
     "score",
-    "scoreExact",
     "scoreState",
-    "scoreCoverage",
     "outcomes",
     "passCount",
     "failCount",
@@ -650,7 +644,7 @@ impl<'a> IssueRows<'a> {
             status(row)
         };
         let mut projected = json!({
-            "pageUrl":url,"status":outcome,"score":row["score"],"message":row["message"],
+            "pageUrl":url,"status":outcome,"message":row["message"],
             "details":row["details"],"recommendation":finding_recommendation(row, self.id, rule_name, advisory),
         });
         if row["scoringRole"].is_string() {
@@ -1166,7 +1160,7 @@ mod tests {
             ] {
                 let header = export.unwrap().header;
                 assert_eq!(header["scoringRulesSelected"], true);
-                assert_eq!(super::super::score_label(&header), "Unavailable");
+                assert_eq!(super::super::assessment(&header).1, "Insufficient data");
             }
         }
     }

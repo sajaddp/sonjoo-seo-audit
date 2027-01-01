@@ -12,6 +12,46 @@ def wait(url,process):
     raise RuntimeError(f'Server did not start: {url}')
 
 
+def verify_audit_brief(cli, workdir, target):
+    help_text = ' '.join(cli(['audit', '--help']).stdout.split())
+    assert 'only the starting page' in help_text and '50 is configurable' in help_text
+    config = workdir / 'brief.toml'
+    config.write_text('[rules]\nenable = ["core-title-present"]\n', encoding='utf-8')
+
+    def brief(url, *args, code=0):
+        run = cli(['audit', url, '--no-render', '--config', str(config), '--no-save', *args], code)
+        assert len(run.stdout.splitlines()) <= 40, run.stdout
+        assert '--verbose' in run.stdout and 'Saved report:' not in run.stdout
+        if code:
+            assert 'CI gate failed' in run.stdout and run.stderr.startswith('Exit 1:'), run.stderr
+        else:
+            assert not run.stderr, run.stderr
+        return run.stdout
+
+    clean = brief(target)
+    assert 'Audit health: Insufficient data · Coverage: Partial' in clean and 'No priority repairs recorded' in clean
+    assert '/ 100' not in clean and 'Audit score' not in clean
+    assert 'Page budget' not in clean and '--max-pages' not in clean
+    brief(target + '?remove-title=1', '--fail-under', '100', code=1)
+    verbose = cli(['audit', target, '--config', str(config), '--no-render', '--no-save', '--verbose'])
+    assert 'SONJOO SEO AUDIT REPORT' in verbose.stdout and 'Auditing one page' in verbose.stderr
+
+    config.write_text('[crawler]\nmax_pages = 36\ndelay_ms = 0\nper_host_delay_ms = 0\n', encoding='utf-8')
+    root = target.rsplit('/', 1)[0] + '/cli-audit/'
+    crawl = ['--crawl', '--no-discover-sitemaps']
+    noisy = brief(root, *crawl, '--categories', 'core,technical,security')
+    assert 'Pages checked: 36' in noisy and 'Page budget 36 · Stop reason page-limit' in noisy
+    assert '--max-pages 500' in noisy and '36 affected URLs' in noisy
+    assert '\n5. ' in noisy and '\n6. ' not in noisy and 'more repairs' in noisy
+    small = brief(root + '0', *crawl, '--categories', 'core')
+    assert '1 attempted · Page budget 36 · Stop reason frontier-exhausted' in small
+    exact = brief(root, *crawl, '--categories', 'core', '--max-pages', '51')
+    assert '51 attempted · Page budget 51 · Stop reason frontier-exhausted' in exact
+    assert '--max-pages' not in small + exact
+    timed = brief(root + 'slow', *crawl, '--categories', 'core', '--max-duration', '1')
+    assert 'Stop reason deadline' in timed and '--max-pages' not in timed
+
+
 def verify_rule_reporting(cli, workdir, target, catalog_size):
     title = 'core-title-present'
     unique = 'core-title-unique'
@@ -158,7 +198,8 @@ def verify_discovery_cli(cli, workdir, target):
     assert configured['coverage']['measured'] == 4
     assert not any(url.endswith('/discovery/javascript') for url in configured['coverage']['pages'])
 
-    cli(['crawl', target, '--discover-sitemaps', '--render', '--max-pages', '1'])
+    limited = cli(['crawl', target, '--discover-sitemaps', '--render', '--max-pages', '1'])
+    assert 'More URLs remain. Continue with: sonjoo crawl --resume' in limited.stdout and '--max-pages 500' in limited.stdout
     result = json.loads(cli([
         'analyze', '--latest', '--json', '--categories', 'core', '--no-save', '--fail-under', '0',
     ]).stdout)
@@ -388,6 +429,8 @@ def main():
                 assert counts in cli(['report', ids[0]]).stdout
                 compared=json.loads(cli(['compare','127.0.0.1','--json']).stdout);assert compared['current'] and compared['previous']
                 checks.append('CLI help, invalid options/URLs, CI exit1, explain, stored crawl/analyze, report and compare')
+                verify_audit_brief(cli, pathlib.Path(tmp), target)
+                checks.append('CLI brief reports, full detail, failed gates and recorded crawl limits')
                 verify_rule_reporting(cli, pathlib.Path(tmp), target, info['ruleCount'])
                 checks.append('Audit and analysis enforce only configured gates and honor explicit zero overrides')
                 checks.append('Controlled title removal preserves findings, coverage and scoring across CLI JSON, HTML and stored crawl analysis. Disabled llms.txt checks suppress probes.')
@@ -446,7 +489,7 @@ def main():
                     env=dict(pw_env, SCORING_TEST_DATABASE=str(pathlib.Path(tmp) / 'audits.db'),
                              SCORING_TEST_PYTHON=sys.executable), check=True, timeout=180,
                 )
-                checks.append('Browser scoring models: evidence-only setup, findings and exports, mixed scores, versioned comparisons, history, mobile, and accessibility')
+                checks.append('Browser scoring models: evidence-only setup, findings and exports, audit health, versioned comparisons, history, mobile, and accessibility')
                 verify_discovery_cli(cli, pathlib.Path(tmp), discovery_url)
                 checks.append('CLI discovery honors crawler configuration, and stored crawl analysis retains both discovery sources and capped coverage')
                 subprocess.run(
@@ -564,7 +607,7 @@ def main():
                              MODEL11_SCREENSHOTS=str((args.output / 'model11').resolve())),
                     check=True, timeout=180,
                 )
-                checks.append('Browser audit health: model 11 repair counterfactuals, intentional exclusions, blocked entry, saved and retained parity, provisional Dashboard and XML')
+                checks.append('Browser audit health: model 11 repair counterfactuals, intentional exclusions, blocked entry, saved and retained parity, partial coverage in dashboard and XML')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):
