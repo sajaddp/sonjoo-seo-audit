@@ -1,0 +1,22 @@
+[
+  {
+    "result": {"overallScore": 92, "scoreReliability": {"state": "measured"}},
+    "headline": {"state": "measured", "value": 92, "reason": "measured"},
+    "label": "92 / 100"
+  },
+  {
+    "result": {"overallScore": 81, "scoreReliability": {"state": "incomplete", "lowerBound": 69.859, "upperBound": 92.18}},
+    "headline": {"state": "provisional", "value": 69.85, "reason": "lower-bound"},
+    "label": "69.85 / 100"
+  },
+  {
+    "result": {"overallScore": null, "scoreReliability": {"state": "unavailable"}},
+    "headline": {"state": "unavailable", "value": null, "reason": "no-score"},
+    "label": "No score"
+  },
+  {
+    "result": {"scoringVersion": 8, "overallScore": 71},
+    "headline": {"state": "measured", "value": 71, "reason": "measured"},
+    "label": "71 / 100"
+  }
+]

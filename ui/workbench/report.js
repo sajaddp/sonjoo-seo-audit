@@ -192,13 +192,17 @@ export function reportSummary(context, entries, fixes) {
   const pages = result.coverage?.measured ?? result.crawledPages ?? audit?.pagesAudited;
   const count = (status) => entries.filter((entry) => entry.status === status).length;
   const score = result.overallScore;
-  const withheld = scoreHeadlineWithheld(result);
+  const headline = result.scoreHeadline;
   const reliability = result.scoreReliability;
   const provisional = provisionalScore(result);
   const bounds = conservativeScoreBounds(result);
-  const insufficient = withheld || (reliability?.state === 'unavailable' && bounds != null) || bounds?.uninformative || provisional && !bounds;
-  const measured = !withheld && !provisional && !bounds && Number.isFinite(score);
-  const lowerScore = insufficient ? null : bounds?.lower;
+  const unavailable = ['unavailable', 'not-applicable'].includes(reliability?.state ?? result.scoreState);
+  const insufficient = scoreHeadlineWithheld(result) || headline?.state === 'withheld' ||
+    unavailable && !!bounds || bounds?.uninformative || provisional && !bounds;
+  const minimum = headline ? headline.state === 'provisional' : !insufficient && !!bounds;
+  const candidate = headline ? headline.value : minimum ? Number(bounds.lower) : score;
+  const value = !insufficient && !unavailable && Number.isFinite(candidate) && candidate >= 0 && candidate <= 100
+    ? candidate : null;
   const status = result.completionState === 'completed-with-gaps' ? t('Completed with gaps') : null;
   const failures = recordedOutcomeCount(result, 'measured', 'fail');
   const warnings = recordedOutcomeCount(result, 'measured', 'warn');
@@ -214,7 +218,7 @@ export function reportSummary(context, entries, fixes) {
   }
   const overview = {
     health: auditHealth(result, pages, failures > 0 || warnings > 0), partial: provisional, metrics, insufficient,
-    score: measured ? score : lowerScore ?? null, minimum: lowerScore != null,
+    score: value, minimum,
     subset: provisional && Number.isFinite(score) ? score : null,
   };
   const browser = result.coverage?.browser;
@@ -251,8 +255,8 @@ export function reportSummary(context, entries, fixes) {
   let scoreCoverage;
   if (reliability?.state) {
     const qualifier = {
-      incomplete: withheld ? t('The available evidence cannot support an overall headline score.')
-        : lowerScore != null ? null
+      incomplete: insufficient ? t('The available evidence cannot support an overall headline score.')
+        : minimum ? null
         : t('Unresolved measurements may change the final result.'),
       unavailable: t('A score could not be calculated from the available evidence.'),
       'not-applicable': t('No scoring criterion applies to this evidence.'),
@@ -333,7 +337,7 @@ export function reportSummary(context, entries, fixes) {
     coverage: [t('Rule coverage'), coverage],
   };
   const offer = context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
-      && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0;
+      && !browser?.notice && value != null && Number.isSafeInteger(pages) && pages > 0;
   // Send only rule identifiers, outcomes and counts. Never include captured
   // text, URLs, finding messages, configuration or the raw report.
   function chatSummary(question) {
@@ -357,7 +361,7 @@ export function reportSummary(context, entries, fixes) {
     };
   }
   return {
-    widgets, pages, attempted, result, bounds, lowerScore, count, status, offer, broken, chatSummary, answer: askReport(entries, fixes, context.fixesByRule),
+    widgets, pages, attempted, result, bounds, count, status, offer, broken, chatSummary, answer: askReport(entries, fixes, context.fixesByRule),
     context, setup, settings, scope,
   };
 }

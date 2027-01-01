@@ -975,7 +975,7 @@
     },
     {
       "rule_id": "links-broken-fragment",
-      "behavior": "Resolve same-document fragments using HTML's matching rules, including percent-encoded Unicode and the special top target.",
+      "behavior": "Resolve internal fragment links against the document base. Check IDs, named anchors, percent-encoded Unicode and the special top target in the destination HTML, including redirects captured during a crawl.",
       "page_types": "Any HTML document",
       "prerequisites": "A document collected for audit",
       "kinds": [
@@ -989,9 +989,10 @@
           "basis": "requirement"
         }
       ],
-      "evidence": "Checked fragment count and missing fragments with source links.",
+      "evidence": "Number checked, missing fragments with source, original link and final destination, and counts and examples of links without usable destination HTML.",
       "required_modes": [
-        "context"
+        "context",
+        "crawl"
       ],
       "intents": {
         "healthy": {
@@ -1016,21 +1017,25 @@
           ]
         },
         "unavailable": {
-          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "bcefd3e92a228a32454d7a4602c16c7b71c9c5e7eebe65f0649e02513b51f86a",
-        "reviewer": "Independent content and standards reviewer",
-        "date": "2026-11-26",
-        "note": "Reviewed WHATWG fragment navigation, including the special top target and matching ID/name constraints. Checked percent-encoded Persian ZWNJ and wrong-document controls.",
+        "content_digest": "09be7268d8913696642924f680837667f1fcfd5a3b964431af50423cb4037b39",
+        "reviewer": "Independent Sonjoo contract review (Codex)",
+        "date": "2027-01-01",
+        "note": "Checked WHATWG ID and anchor matching, encoded Persian, empty and top fragments. The crawl checks both links with one request and separates one missing target from unavailable evidence.",
         "case_ids": [
+          "links-broken-fragment.empty-fragment",
           "links-broken-fragment.missing-target",
           "links-broken-fragment.ordinary-target",
           "links-broken-fragment.other-page-fragment",
+          "links-broken-fragment.other-page-missing-target",
           "links-broken-fragment.top-target",
           "links-broken-fragment.unicode-target",
           "links-broken-fragment.unrelated-name"
@@ -4633,7 +4638,7 @@
     {
       "case_id": "links-broken-fragment.other-page-fragment",
       "rule_id": "links-broken-fragment",
-      "intent": "not-applicable",
+      "intent": "unavailable",
       "scenario": "An anchor targeting another document cannot be checked against this DOM.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
@@ -4641,11 +4646,69 @@
         "html": "<a href=\"/market#hours\">Market opening hours</a>"
       },
       "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/fragmentLinksChecked": 0,
+          "/details/uncheckedCount": 1
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "links-broken-fragment.empty-fragment",
+      "rule_id": "links-broken-fragment",
+      "intent": "not-applicable",
+      "scenario": "An empty fragment selects no named target.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"#\">Top</a>"
+      },
+      "expected": {
         "status": "pass",
         "evidence": {
           "/details/fragmentLinksChecked": 0
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "links-broken-fragment.other-page-missing-target",
+      "rule_id": "links-broken-fragment",
+      "intent": "defect",
+      "scenario": "The destination has shipping but no refunds section. Only the missing fragment should be reported.",
+      "mode": "crawl",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "route": "/start",
+        "target_route": "/start",
+        "routes": {
+          "/start": {
+            "body": "<html><body><a href=\"/help#refunds\">Refunds</a><a href=\"/help#shipping\">Shipping</a></body></html>"
+          },
+          "/help": {
+            "body": "<html><body><h2 id=\"shipping\">Shipping</h2></body></html>"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/fragmentLinksChecked": 2,
+          "/details/brokenCount": 1,
+          "/details/brokenLinks/0/sourceUrl": "{{origin}}/start",
+          "/details/brokenLinks/0/originalHref": "/help#refunds",
+          "/details/brokenLinks/0/destination": "{{origin}}/help",
+          "/details/brokenLinks/0/fragment": "refunds"
+        },
+        "advisory": false,
+        "requests": {
+          "/help": {
+            "min": 1,
+            "max": 1
+          }
+        }
       }
     },
     {

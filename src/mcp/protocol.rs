@@ -45,17 +45,25 @@ fn request_id(value: &Value) -> bool {
 
 fn validate_metadata(request: &Value, id: &Value) -> std::result::Result<(), Value> {
     let params = &request["params"];
-    let meta = params.get("_meta");
-    if meta.is_some_and(|value| !value.is_object()) {
-        return Err(error(id, -32602, "Invalid params: _meta must be an object"));
+    if request["method"] == "initialize" {
+        return Err(error(
+            id,
+            -32602,
+            format!(
+                "Invalid params: Sonjoo requires MCP {PROTOCOL_VERSION}. Update your client to use server/discover instead of initialize."
+            ),
+        ));
     }
+    let meta = params.get("_meta");
     match meta.and_then(|value| value.get(VERSION_KEY).map(|version| (value, version))) {
         Some((meta, version)) if version == PROTOCOL_VERSION => {
             if !meta[CLIENT_CAPABILITIES_KEY].is_object() {
                 return Err(error(
                     id,
                     -32602,
-                    "Invalid params: clientCapabilities must be an object",
+                    format!(
+                        "Invalid params: MCP {PROTOCOL_VERSION} requires an object at params._meta['{CLIENT_CAPABILITIES_KEY}']. Use {{}} for no capabilities."
+                    ),
                 ));
             }
             if meta
@@ -71,19 +79,22 @@ fn validate_metadata(request: &Value, id: &Value) -> std::result::Result<(), Val
             Ok(())
         }
         Some((_, version)) if version.is_string() => {
-            let mut reply = error(id, -32022, "Unsupported protocol version");
+            let mut reply = error(
+                id,
+                -32022,
+                format!(
+                    "Unsupported protocol version. Set your client to MCP {PROTOCOL_VERSION} or use automatic negotiation."
+                ),
+            );
             reply["error"]["data"] = json!({"supported": [PROTOCOL_VERSION], "requested": version});
             Err(reply)
         }
-        Some(_) => Err(error(
+        _ => Err(error(
             id,
             -32602,
-            "Invalid params: protocol version must be a string",
-        )),
-        None => Err(error(
-            id,
-            -32602,
-            "Invalid params: protocol version is required",
+            format!(
+                "Invalid params: MCP requires a params._meta object with '{VERSION_KEY}' set to \"{PROTOCOL_VERSION}\" and '{CLIENT_CAPABILITIES_KEY}' set to an object."
+            ),
         )),
     }
 }

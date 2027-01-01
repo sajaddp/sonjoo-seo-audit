@@ -57,6 +57,17 @@ Check `result.completionState`, `result.coverage`, and `result.ruleCoverage` bef
 
 `result.scoreReliability.crawlScopeLimited: true` indicates that coverage is limited to the recorded crawl. A limited crawl can complete the requested scope. Use `completionState` for execution gaps and `scoreReliability.state` for measurement reliability.
 
+Use `result.scoreHeadline` for the number shown in **Score details** and the terminal. The dashboard's **Audit health** describes how serious and widespread the issues are. It is separate from the numeric score.
+
+| `state` | `value` | `reason` |
+| --- | --- | --- |
+| `measured` | Audit score, the displayed integer | `measured` |
+| `provisional` | Minimum audit score, rounded down to two decimal places | `lower-bound` |
+| `withheld` | `null` (insufficient evidence) | `selected-checks`, `wide-range` or `insufficient-evidence` |
+| `unavailable` | `null` (no score) | `no-score` |
+
+Never substitute `overallScore` for a null headline. For example, the sample crawl scored 85 on measured checks, but the possible range is 0–100. Run all checks or retry missing measurements before comparing scores. Older reports can omit `scoreHeadline`.
+
 Read `result.scoreReliability.state` before using `result.overallScoreExact`. The current result has an exact number for a `measured` or `incomplete` score and `null` for `unavailable`. With `incomplete`, the number describes the provisional measured subset. `lowerBound` and `upperBound` in `scoreReliability` are numbers or `null`. For a provisional report with valid bounds, present the conservative lower bound first and keep the measured-subset number secondary. Round the lower bound downward at presentation. If `result.scoreHeadlineAvailable` is explicitly `false`, retain the insufficient-evidence state. A recorded interval with neither a scored observation nor a verified blocker supplies no numerical indicator. A missing flag does not establish that the score was measured. [Scoring methodology](../../guides/scoring-methodology/)
 
 New reports include `result.reportSummary.repairQueue` with prioritized actionable findings. When exact counts are available, `failedPages` and `warningPages` give the distinct URL counts at each severity. An action can include `sharedCause` when the recorded evidence identifies a broken destination shared by multiple sources. Use the per-rule pages endpoint to check individual URL evidence and each row's `scoringRole`. [Scoring fields](../reference/#routes) · [Dashboard repair workflow](../../features/dashboard-reports/#prioritize-and-investigate-findings)

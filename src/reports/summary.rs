@@ -1642,10 +1642,9 @@ pub(super) fn finding_scope(row: &Value) -> String {
             None => format!("{classification}Site-wide · affected targets: {count}"),
         };
     }
-    format!(
-        "{classification}{severity} · {} affected URLs",
-        n(row, "affectedUrls")
-    )
+    let count = n(row, "affectedUrls");
+    let unit = if count == 1 { "URL" } else { "URLs" };
+    format!("{classification}{severity} · {count} affected {unit}")
 }
 
 #[cfg(test)]

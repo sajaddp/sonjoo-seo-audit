@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import { auditHealth, impact, effort, citations, reviewNarrative } from '../ui/workbench/planning.js';
 import { summarize } from '../ui/workbench/distributions.js';
 
+import { briefEvidence } from '../ui/studio/src/report/evidence.js';
+
+assert.deepEqual(briefEvidence({ brokenLinks: [
+  { href: 'https://example.test/help#refunds', originalHref: '/help#refunds', fragment: 'refunds' },
+  { href: 'https://example.test/old#info', originalHref: '/old#info', fragment: 'hours', destination: 'https://example.test/help' },
+] }), ['/help#refunds · https://example.test/help#refunds', '/old#info · https://example.test/help#hours']);
+
 const overrides = new Map();
 const blocker = { ruleId:'security-https', status:'fail', priorityReason:'Access', affectedUrls:1 };
 const shared = { ruleId:'core-title-missing', status:'fail', affectedUrls:4, hypothesis:true };

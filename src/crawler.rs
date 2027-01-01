@@ -907,7 +907,7 @@ impl Discovery<'_, '_> {
             }
             previous = next;
         }
-        if self.use_html_base {
+        if self.use_html_base || context.has("base[href]") {
             for (url, element) in context.raw_discovery_elements() {
                 if self.filter.excluded_by(element).is_some() {
                     continue;

@@ -26,7 +26,7 @@
   }
 
   let props = $props();
-  const { context, setup, settings, scope, widgets, answer, chatSummary, pages, attempted, result, bounds, lowerScore, count, status, offer, broken } = untrack(() => props);
+  const { context, setup, settings, scope, widgets, answer, chatSummary, pages, attempted, result, bounds, count, status, offer, broken } = untrack(() => props);
   let history = $state.raw([]), historyError = $state(false);
   const controller = new AbortController();
   async function loadHistory() {
@@ -149,7 +149,7 @@
               <p class="muted">{t(result.scoreReliability?.restrictedRuleSelection
                 ? 'Only selected checks ran. Run all checks to assess the site.'
                 : 'Some measurements are missing. Review the findings before comparing scores.')}</p>
-            {:else if lowerScore != null && bounds.lower !== bounds.upper}
+            {:else if data.minimum && bounds && bounds.lower !== bounds.upper}
               <strong class="block">{t('Estimated range')} <bdi dir="ltr">{bound.format(bounds.lower)}–{bound.format(bounds.upper)} / {score.format(100)}</bdi>.</strong>
               <p class="muted">{t('Missing measurements may raise the minimum score.')}</p>
             {/if}

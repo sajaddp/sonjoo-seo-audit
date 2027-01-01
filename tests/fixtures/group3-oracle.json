@@ -516,7 +516,7 @@
       {
         "ruleId": "links-broken-fragment",
         "status": "pass",
-        "message": "No same-page fragment links found to check",
+        "message": "No links to page sections found",
         "score": 100,
         "details": {
           "fragmentLinksChecked": 0
@@ -1530,7 +1530,7 @@
       {
         "ruleId": "links-broken-fragment",
         "status": "pass",
-        "message": "No same-page fragment links found to check",
+        "message": "No links to page sections found",
         "score": 100,
         "details": {
           "fragmentLinksChecked": 0
@@ -2601,7 +2601,7 @@
       {
         "ruleId": "links-broken-fragment",
         "status": "pass",
-        "message": "No same-page fragment links found to check",
+        "message": "No links to page sections found",
         "score": 100,
         "details": {
           "fragmentLinksChecked": 0
@@ -3724,7 +3724,7 @@
       {
         "ruleId": "links-broken-fragment",
         "status": "pass",
-        "message": "No same-page fragment links found to check",
+        "message": "No links to page sections found",
         "score": 100,
         "details": {
           "fragmentLinksChecked": 0
@@ -5030,7 +5030,7 @@
       {
         "ruleId": "links-broken-fragment",
         "status": "pass",
-        "message": "No same-page fragment links found to check",
+        "message": "No links to page sections found",
         "score": 100,
         "details": {
           "fragmentLinksChecked": 0
@@ -6093,7 +6093,7 @@
       {
         "ruleId": "links-broken-fragment",
         "status": "pass",
-        "message": "No same-page fragment links found to check",
+        "message": "No links to page sections found",
         "score": 100,
         "details": {
           "fragmentLinksChecked": 0
@@ -7100,7 +7100,7 @@
       {
         "ruleId": "links-broken-fragment",
         "status": "pass",
-        "message": "No same-page fragment links found to check",
+        "message": "No links to page sections found",
         "score": 100,
         "details": {
           "fragmentLinksChecked": 0

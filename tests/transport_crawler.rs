@@ -4110,6 +4110,66 @@ fn phase_two_audit(site: &Server, crawler: serde_json::Value, rule: &str) -> ser
     engine::audit_configured(&opts, &config, Arc::default(), |_| {}).unwrap()
 }
 
+fn fragment_row<'a>(result: &'a serde_json::Value, site: &Server) -> &'a serde_json::Value {
+    result["categoryResults"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|cat| cat["results"].as_array().unwrap())
+        .find(|r| {
+            r["ruleId"] == "links-broken-fragment" && r["details"]["pageUrl"] == site.url("/")
+        })
+        .unwrap()
+}
+
+#[test]
+fn fragment_links_follow_the_document_base_and_use_the_final_html_once() {
+    let site = Server::new(|r| match r.path.as_str() {
+        "/" => Response::html(
+            "<base href='/docs/'><a href='old#ok'>Ok</a><a href='old#missing'>Missing</a>",
+        ),
+        "/docs/old" => Response::new(301, "").header("Location", "/docs/help"),
+        "/docs/help" => Response::html("<h2 id='ok'>Ok</h2>"),
+        _ => Response::new(404, ""),
+    });
+    let result = phase_two_audit(
+        &site,
+        serde_json::json!({"max_pages":5,"per_host_delay_ms":0,"delay_ms":0}),
+        "links-broken-fragment",
+    );
+    let d = &fragment_row(&result, &site)["details"];
+    assert_eq!(d["fragmentLinksChecked"], 2, "{d}");
+    assert_eq!(d["brokenCount"], 1);
+    assert_eq!(d["brokenLinks"][0]["originalHref"], "old#missing");
+    assert_eq!(d["brokenLinks"][0]["destination"], site.url("/docs/help"));
+    assert_eq!(site.count("/old"), 0);
+    assert_eq!(site.count("/docs/old"), 1);
+    assert_eq!(site.count("/docs/help"), 1);
+}
+
+#[test]
+fn fragment_links_do_not_probe_blocked_unfetched_or_non_html_pages() {
+    for budget in [1, 5] {
+        let site = Server::new(|r| match r.path.as_str() {
+            "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /hidden\n"),
+            "/" => Response::html("<a href='/hidden#x'>Blocked</a><a href='/data#x'>Data</a>"),
+            "/data" => Response::new(200, "plain text").header("Content-Type", "text/plain"),
+            _ => Response::new(404, ""),
+        });
+        let result = phase_two_audit(
+            &site,
+            serde_json::json!({"max_pages":budget,"per_host_delay_ms":0,"delay_ms":0}),
+            "links-broken-fragment",
+        );
+        let row = fragment_row(&result, &site);
+        assert_eq!(row["status"], "not-measured", "{row}");
+        assert_eq!(row["details"]["uncheckedCount"], 2);
+        assert_eq!(row["details"]["fragmentLinksChecked"], 0);
+        assert_eq!(site.count("/hidden"), 0);
+        assert_eq!(site.count("/data"), usize::from(budget > 1));
+    }
+}
+
 #[test]
 fn phase_two_simulation_keeps_probes_within_the_worker_policy() {
     let site = Server::new(|r| match r.path.as_str() {

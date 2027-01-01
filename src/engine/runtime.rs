@@ -1149,6 +1149,7 @@ fn analyze_contexts_with_rows(
         )?;
         external = Some(check);
     }
+    let check_fragments = active_ids.contains("links-broken-fragment");
     if opts.crawl && !stored_analysis {
         let mut last_inventory = crate::sitemap::LastInventory::default();
         let mut missing_url = false;
@@ -1183,6 +1184,9 @@ fn analyze_contexts_with_rows(
                     row["_sonjooBodyNonBlank"] = json!(!page.html.trim().is_empty());
                 } else {
                     row["html"] = json!(page.html);
+                }
+                if check_fragments {
+                    site.stage_fragments(index, page)?;
                 }
                 if rendered_discovery {
                     row["_sonjooAnchorPage"] = json!(site.stage_anchors(page)?);
@@ -1277,6 +1281,14 @@ fn analyze_contexts_with_rows(
         let site = Arc::new(site);
         disk.peers = Some(site.clone());
         pages.attach_site(site);
+    } else if opts.crawl && check_fragments {
+        // Stored crawls have captured documents but no live discovery inventory.
+        let mut site = crate::peers::Peers::new()?;
+        for index in 0..pages.len() {
+            aborted(&cancel)?;
+            pages.with_context(index, |page| site.stage_fragments(index, page))??;
+        }
+        pages.attach_site(Arc::new(site));
     }
     let cats = category_definitions()
         .iter()
@@ -1765,6 +1777,7 @@ fn analyze_contexts_with_rows(
         result["run"]["maxDepth"] = json!(depth);
     }
     scoring.publish(&mut result);
+    result["scoreHeadline"] = crate::reports::score_headline(&result);
     if let Some((complete, gaps)) = sitemap {
         result["coverage"]["sitemapComplete"] = json!(complete);
         if let Some(gaps) = gaps {
@@ -2182,6 +2195,10 @@ mod result_sink_tests {
         let (file, _) = store.spool_json_report(&id)?.unwrap();
         let exported: Value = serde_json::from_reader(std::io::BufReader::new(file))?;
         assert_eq!(report["reportSummary"], exported["result"]["reportSummary"]);
+        assert_eq!(
+            exported["result"]["scoreHeadline"],
+            crate::reports::score_headline(&report)
+        );
         for rule in [canonical, incoming] {
             let row = rows
                 .iter()

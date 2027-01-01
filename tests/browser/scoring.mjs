@@ -288,6 +288,7 @@ try {
   assert.deepEqual(mixedResult.reportSummary.fixQueue, scoredResult.reportSummary.fixQueue);
   assert.equal(scoredResult.scoreReliability.state, 'incomplete', 'A selective score is provisional');
   assert.equal(scoredResult.scoreHeadlineAvailable, false);
+  assert.deepEqual(scoredResult.scoreHeadline, {state:'withheld', value:null, reason:'selected-checks'});
   await exact(main, 'Insufficient data').waitFor();
   assert.equal(await exact(main, 'Provisional measured subset').isVisible(), false);
   const snapshot = main.locator('.report-snapshot');
@@ -302,10 +303,29 @@ try {
   await exact(snapshot, 'Only selected checks ran. Run all checks to assess the site.').waitFor();
   assert.doesNotMatch(await snapshot.innerText(), /0\.00 \/ 100/);
 
+  // Share the CLI fixtures, including an archived report without a published headline.
+  const fixtures = JSON.parse(await readFile(new URL('../fixtures/score-headlines.json', import.meta.url)));
+  const sample = JSON.parse(await readFile(new URL('../../docs/examples/crawl-report.json', import.meta.url)));
+  for (const { result, headline, label } of [...fixtures, { ...sample, label: 'Insufficient evidence' }]) {
+    const saved = { ...result, scoreHeadline: result.scoringVersion ? undefined : headline };
+    await page.route(base + '/api' + scored + '/result', route =>
+      route.fulfill({ json: { ...scoredReport, result: { ...saved, url: scoredResult.url, categoryResults: scoredResult.categoryResults } } }),
+    { times: 1 });
+    await page.reload();
+    await reportHeading();
+    await exact(snapshot, 'Score details').click();
+    await exact(snapshot, label).waitFor();
+    if (result === sample.result) {
+      await exact(snapshot, 'Provisional measured subset').waitFor();
+      assert.equal(await snapshot.getByRole('meter').count(), 0);
+    }
+  }
+
   // An informative interval keeps the minimum score and explains both bounds.
   await page.route(base + '/api' + scored + '/result', route => route.fulfill({ json: {
     ...scoredReport, result: {
       ...scoredResult, overallScore: 81, overallScoreExact: 81, scoreHeadlineAvailable: true,
+      scoreHeadline: { state: 'provisional', value: 69.85, reason: 'lower-bound' },
       categoryResults: [{ ...scoredResult.categoryResults[0], results: [
         { ruleId: 'core-title-present', status: 'not-measured', scoringRole: 'unmeasured',
           reason: 'could-not-verify', message: 'Page content unavailable' },

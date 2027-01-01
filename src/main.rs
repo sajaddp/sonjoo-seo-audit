@@ -59,7 +59,11 @@ impl Format {
         }
     }
 }
+const PAGE_LIMIT_HELP: &str =
+    "Crawl up to this many pages. The default of 50 is configurable, not a license limit.";
+
 #[derive(Args)]
+#[command(after_help = "Example: sonjoo audit https://example.com/ --crawl --max-pages 500")]
 struct AuditArgs {
     url: String,
     /// Look for a matching answer passage on the entry page using local text matching.
@@ -77,6 +81,7 @@ struct AuditArgs {
     /// Write full JSON to a new --output file and print only a structured summary.
     #[arg(long, requires = "output", conflicts_with = "verbose")]
     summary: bool,
+    /// Follow internal links. Without --crawl or --sitemap, only the starting page is audited.
     #[arg(long)]
     crawl: bool,
     /// Audit only the URLs listed in the supplied XML sitemap or sitemap index.
@@ -88,7 +93,7 @@ struct AuditArgs {
     /// Disable sitemap-driven URL discovery.
     #[arg(long, requires = "crawl", conflicts_with = "discover_sitemaps")]
     no_discover_sitemaps: bool,
-    #[arg(short='m',long,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+    #[arg(short='m',long,help=PAGE_LIMIT_HELP,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
     max_pages: Option<usize>,
     /// Limit linked crawl scheduling depth (zero schedules only seeds).
     #[arg(long, requires="crawl", value_parser=clap::value_parser!(u16).range(0..=10000))]
@@ -123,6 +128,7 @@ struct AuditArgs {
     /// Require a measured score at least this high (0 disables). Overrides ci.fail_under. Off by default.
     #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
     fail_under: Option<u8>,
+    /// Show progress and the full console report, including finding details.
     #[arg(short = 'v', long)]
     verbose: bool,
     #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
@@ -179,7 +185,7 @@ enum Commands {
         /// Resume a saved crawl using its existing URL and settings.
         #[arg(long, value_name = "CRAWL_ID")]
         resume: Option<String>,
-        #[arg(short='m',long,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+        #[arg(short='m',long,help=PAGE_LIMIT_HELP,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
         max_pages: Option<usize>,
         /// Limit crawl scheduling depth (zero schedules only seeds).
         #[arg(long, conflicts_with="resume", value_parser=clap::value_parser!(u16).range(0..=10000))]
@@ -501,15 +507,13 @@ fn write_json_stdout(write_json: impl FnOnce(&mut dyn Write) -> Result<()>) -> R
     Ok(())
 }
 fn persist_audit(
-    header: &Value,
     config: &Value,
     no_save: bool,
     explicit_save: bool,
-    console: bool,
     save: impl FnOnce(Store, &str) -> Result<String>,
-) -> Result<()> {
+) -> Result<Option<String>> {
     if no_save || (!explicit_save && config["output"]["save"] == false) {
-        return Ok(());
+        return Ok(None);
     }
     let project = config["project"]["name"]
         .as_str()
@@ -523,14 +527,7 @@ fn persist_audit(
                 storage::home().join("audits.db").display()
             )
         })?;
-    if console {
-        let domain = url::Url::parse(header["url"].as_str().unwrap_or(""))
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_owned))
-            .unwrap_or_default();
-        println!("  Saved as {id} — compare with: sonjoo compare {domain}");
-    }
-    Ok(())
+    Ok(Some(id))
 }
 
 fn write_audit_json_output(
@@ -607,11 +604,8 @@ fn text(v: &Value) -> String {
         .map(str::to_owned)
         .unwrap_or_else(|| v.to_string())
 }
-fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
+fn cli_progress(state: &Value, format: &str, crawl: bool) {
     let console = format == "console";
-    if !console && !verbose {
-        return;
-    }
     let log = |line: &str| {
         if console {
             println!("{line}")
@@ -621,14 +615,14 @@ fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
     };
     match state["event"].as_str() {
         Some("category-start") => {
-            if verbose && !console {
+            if !console {
                 eprintln!("Auditing {}...", text(&state["categoryName"]));
             } else if !crawl {
                 eprintln!("- Auditing {}...", text(&state["categoryName"]));
             }
         }
         Some("rule-complete") => {
-            if verbose && !console {
+            if !console {
                 let icon = match state["result"]["status"].as_str() {
                     Some("pass") => "✓",
                     Some("warn") => "⚠",
@@ -683,7 +677,7 @@ fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
             ));
         }
         _ => {
-            if verbose && state["pages"]["completed"].as_u64().is_some_and(|n| n > 0) {
+            if state["pages"]["completed"].as_u64().is_some_and(|n| n > 0) {
                 eprintln!(
                     "  [{}/{}] {}",
                     state["pages"]["completed"],
@@ -772,53 +766,20 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let show_update = updates::background(
                 format == "console" && !a.json && !a.summary && output.is_none(),
             );
-            // Console crawls report page progress. Structured output shows rule events in verbose mode.
-            config["_runtime"]["cliProgress"] = json!(if format == "console" {
-                !opts.crawl
-            } else {
-                a.verbose
-            });
-            // The CLI uses the page counters and explicit rule/category events.
+            let brief = format == "console" && !a.verbose && output.is_none();
+            config["_runtime"]["cliProgress"] =
+                json!(a.verbose && (format != "console" || !opts.crawl));
             config["_runtime"]["compactPageProgress"] = json!(true);
-            if format == "console" {
-                println!(
-                    "\n {}\n\n  v{}  •  {}\n{}",
-                    sonjoo::PRODUCT_NAME,
-                    env!("CARGO_PKG_VERSION"),
-                    env!("CARGO_PKG_REPOSITORY"),
-                    "─".repeat(50)
-                );
-                println!(
-                    "Config: {}",
-                    config_path
-                        .as_ref()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_else(|| "(none, using defaults)".into())
-                );
-                println!(
-                    "Auditing: {}",
-                    url::Url::parse(&opts.url)
-                        .ok()
-                        .and_then(|u| u.host_str().map(str::to_owned))
-                        .unwrap_or_else(|| opts.url.clone())
-                );
-                if opts.crawl {
-                    println!("Max pages: {}", config["crawler"]["max_pages"]);
-                }
-                println!("\n");
-            } else if a.verbose {
-                eprintln!();
+            if a.verbose
+                && let Some(path) = config_path
+            {
+                eprintln!("Config: {}", path.display());
             }
-            if opts.crawl && (format == "console" || a.verbose) {
-                let message = format!(
-                    "\nCrawling and auditing up to {} pages...\n(Each page runs {} SEO checks across 20 categories)\n",
-                    opts.max_pages,
-                    engine::rule_count()
-                );
-                if format == "console" {
-                    println!("{message}")
+            if a.verbose || (brief && io::stderr().is_terminal()) {
+                if opts.crawl {
+                    eprintln!("Crawling up to {} pages...", opts.max_pages);
                 } else {
-                    eprintln!("{message}")
+                    eprintln!("Auditing one page...");
                 }
             }
             let started = std::time::Instant::now();
@@ -834,7 +795,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                             text(&state["checkpointId"])
                         );
                     }
-                    cli_progress(&state, format, a.verbose, opts.crawl)
+                    if a.verbose {
+                        cli_progress(&state, format, opts.crawl)
+                    }
                 },
                 opts.save.then_some((database.as_path(), "cli")),
             )?;
@@ -842,7 +805,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let gate = &report.header["gate"];
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let header = &report.header;
-            if format == "console" {
+            if format == "console" && a.verbose {
                 println!(
                     "\n✓ Audited {} {} in {:.1}s",
                     header["crawledPages"],
@@ -854,28 +817,32 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     started.elapsed().as_secs_f64()
                 );
             }
-            persist_audit(
-                header,
-                &config,
-                a.no_save,
-                a.save,
-                format == "console",
-                |store, project| {
-                    store.save_spooled_with(&report, "cli", Some(project), Some(&config))
-                },
-            )?;
+            let saved = persist_audit(&config, a.no_save, a.save, |store, project| {
+                store.save_spooled_with(&report, "cli", Some(project), Some(&config))
+            })?;
             let writes_to_file = output.is_some();
             let completed = header["completionState"]
                 .as_str()
                 .is_none_or(|state| state == "completed");
             let gate_reason = header["gate"]["reason"].as_str().map(str::to_owned);
             write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
-                if gzip || format == "json" {
+                if brief {
+                    reports::write_audit_brief(header, &report.report_summary, writer)
+                } else if gzip || format == "json" {
                     reports::write_spooled_audit(&report, writer)
                 } else {
                     reports::write_spooled_presentation(&report, format, writer)
                 }
             })?;
+            if format == "console" {
+                if let Some(id) = saved {
+                    println!("Saved report: sonjoo report {id}");
+                } else if brief {
+                    println!(
+                        "Not saved. For full details, repeat the same command with --verbose."
+                    );
+                }
+            }
             if a.summary {
                 let summary = reports::agent::summarize(header, Some(&report.report_summary));
                 write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &summary)?))?;
@@ -1000,6 +967,12 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             );
             if let Some(reason) = reason.as_str() {
                 println!("  Stop reason: {reason}");
+                if reason == "page-limit" {
+                    let more = opts.max_pages.saturating_mul(2).max(500);
+                    println!(
+                        "  More URLs remain. Continue with: sonjoo crawl --resume {id} --max-pages {more}"
+                    );
+                }
             }
             for line in coverage {
                 println!("  {line}");
@@ -1087,16 +1060,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let gate = &report.header["gate"];
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let gate_reason = gate["reason"].as_str().map(str::to_owned);
-            persist_audit(
-                &report.header,
-                &config,
-                no_save,
-                save,
-                false,
-                |store, project| {
-                    store.save_spooled_with(&report, "cli", Some(project), Some(&config))
-                },
-            )?;
+            persist_audit(&config, no_save, save, |store, project| {
+                store.save_spooled_with(&report, "cli", Some(project), Some(&config))
+            })?;
             if let Some(o) = report.header.as_object_mut() {
                 o.remove("completionState");
             }

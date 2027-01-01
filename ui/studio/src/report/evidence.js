@@ -40,7 +40,12 @@ export function structuredEvidence(details, translate = t) {
   const broken = brokenTargets(details);
   const signals = !details.pageType ? [] : (details.signals ?? []).map(signal =>
     typeof signal === 'string' ? signal : join([signal.type,signal.value]));
-  const sources = details.sources ?? [];
+  const sources = details.sources ?? (Array.isArray(details.brokenLinks) ? details.brokenLinks
+    .filter(link => link?.fragment && link.href)
+    .map(link => {
+      const url = link.destination ? link.destination.split('#')[0] + '#' + link.fragment : link.href;
+      return { label: link.originalHref === url ? '' : link.originalHref, url };
+    }) : []);
   const access = Array.isArray(details.access) ? details.access.map(bot => [
     join([bot.provider,bot.token]), join([bot.purpose,bot.state,bot.directive ?? 'No matching directive']),
   ]) : [];

@@ -243,10 +243,14 @@ fn provisional_score(result: &Value) -> bool {
     ScoreMetadata::provisional(result)
 }
 
-fn minimum_score(result: &Value) -> Option<String> {
+fn minimum_value(result: &Value) -> Option<f64> {
     let (lower, upper) = conservative_bounds(result)?;
     (provisional_score(result) && !score_is_withheld(result) && upper - lower < 50.)
-        .then(|| lower_bound_label(lower))
+        .then(|| lower_bound_value(lower))
+}
+
+fn minimum_score(result: &Value) -> Option<String> {
+    minimum_value(result).map(|score| format!("{score:.2}"))
 }
 
 fn score_heading(result: &Value) -> &'static str {
@@ -261,9 +265,44 @@ pub(crate) fn score_is_withheld(result: &Value) -> bool {
     ScoreMetadata::withheld(result)
 }
 fn headline_score(result: &Value) -> Option<u64> {
+    if score_is_withheld(result)
+        || provisional_score(result)
+        || matches!(
+            result["scoreReliability"]["state"]
+                .as_str()
+                .or(result["scoreState"].as_str()),
+            Some("unavailable" | "not-applicable")
+        )
+    {
+        return None;
+    }
     ScoreMetadata::read(result)
         .overall
-        .filter(|_| !score_is_withheld(result) && !provisional_score(result))
+        .filter(|score| *score <= 100)
+}
+
+/// Publish the same decision used for human reports without changing scoring or gates.
+pub(crate) fn score_headline(result: &Value) -> Value {
+    let (state, value, reason) = if let Some(score) = headline_score(result) {
+        ("measured", Value::from(score), "measured")
+    } else if let Some(minimum) = minimum_value(result) {
+        ("provisional", Value::from(minimum), "lower-bound")
+    } else if provisional_score(result)
+        || score_is_withheld(result)
+        || conservative_bounds(result).is_some()
+    {
+        let reason = if result["scoreReliability"]["restrictedRuleSelection"] == true {
+            "selected-checks"
+        } else if conservative_bounds(result).is_some_and(|(lo, hi)| hi - lo >= 50.) {
+            "wide-range"
+        } else {
+            "insufficient-evidence"
+        };
+        ("withheld", Value::Null, reason)
+    } else {
+        ("unavailable", Value::Null, "no-score")
+    };
+    serde_json::json!({"state": state, "value": value, "reason": reason})
 }
 
 const LIMITED_CRAWL_SCOPE: &str = "Coverage is limited to the recorded crawl.";
@@ -293,12 +332,16 @@ fn conservative_bounds(result: &Value) -> Option<(f64, f64)> {
     (0. <= lower && lower <= upper && upper <= 100.).then_some((lower, upper))
 }
 
-fn lower_bound_label(lower: f64) -> String {
+fn lower_bound_value(lower: f64) -> f64 {
     let mut cents = (lower * 100.).round();
     if cents / 100. > lower {
         cents -= 1.;
     }
-    format!("{:.2}", cents / 100.)
+    cents / 100.
+}
+
+fn lower_bound_label(lower: f64) -> String {
+    format!("{:.2}", lower_bound_value(lower))
 }
 
 fn upper_bound_label(upper: f64) -> String {
@@ -1514,6 +1557,136 @@ fn console_report_from(
     Ok(String::from_utf8(out)?)
 }
 
+fn crawl_stop(result: &Value) -> Option<String> {
+    let d = &result["extras"]["crawl"]["diagnostics"];
+    let limit = d["maxPages"].as_u64()?;
+    let reason = d["stopReason"].as_str()?;
+    let attempted = d["coverage"]["attempted"]
+        .as_u64()
+        .unwrap_or_else(|| n(result, "crawledPages"));
+    let mut line =
+        format!("Crawl: {attempted} attempted · Page budget {limit} · Stop reason {reason}");
+    if reason == "frontier-exhausted" {
+        line.push_str(" (no more eligible URLs)");
+    } else if reason == "deadline" {
+        line.push_str(" (time limit reached)");
+    } else if reason == "page-limit" {
+        let more = limit.saturating_mul(2).max(500);
+        line.push_str(&format!(
+            "\nMore URLs remain. Repeat with --max-pages {more} to check more pages."
+        ));
+    }
+    Some(line)
+}
+
+/// Read the precomputed queue directly. The default terminal view never scans finding rows.
+pub fn write_audit_brief(
+    result: &Value,
+    summary: &Value,
+    out: &mut dyn std::io::Write,
+) -> Result<()> {
+    let site = url::Url::parse(s(result, "url")).ok();
+    writeln!(
+        out,
+        "Sonjoo · {}",
+        site.as_ref()
+            .and_then(url::Url::host_str)
+            .unwrap_or("Audit")
+    )?;
+    let headline = &result["scoreHeadline"];
+    match s(headline, "state") {
+        "measured" => writeln!(out, "Audit score: {} / 100", headline["value"])?,
+        "provisional" => {
+            writeln!(
+                out,
+                "Minimum audit score: {} (provisional)",
+                displayed_score(result)
+            )?;
+            if let Some((lo, hi)) = conservative_bounds(result) {
+                writeln!(
+                    out,
+                    "Possible range: {}–{} / 100",
+                    lower_bound_label(lo),
+                    upper_bound_label(hi)
+                )?;
+            }
+        }
+        "withheld" => {
+            writeln!(out, "Audit score: Insufficient evidence")?;
+            writeln!(
+                out,
+                "{}",
+                if headline["reason"] == "selected-checks" {
+                    "Only selected checks ran. Run all checks to assess the site."
+                } else {
+                    "Review missing measurements and retry before comparing scores."
+                }
+            )?;
+        }
+        _ => writeln!(
+            out,
+            "Audit score: No score. No scoring checks could be measured."
+        )?,
+    }
+    let checked = result["coverage"]["measured"]
+        .as_u64()
+        .unwrap_or_else(|| n(result, "crawledPages"));
+    writeln!(out, "Pages checked: {checked}")?;
+    if let Some(stop) = crawl_stop(result) {
+        writeln!(out, "{stop}")?;
+    }
+    if let Some(gap) = coverage(result) {
+        writeln!(out, "{gap}")?;
+    }
+    if let Some(notice) = browser_notice(result) {
+        writeln!(out, "{}", clean(&notice, false).replace('\n', " "))?;
+    } else if result["coverage"]["browser"]["state"] == "disabled" {
+        writeln!(out, "Browser rendering was turned off.")?;
+    }
+    if result["coverage"]["sitemapComplete"] == false && result["run"]["discoverSitemaps"] != false
+    {
+        writeln!(out, "Sitemap coverage is incomplete.")?;
+    }
+    let missing = n(&result["ruleCoverage"], "notMeasuredResults");
+    if missing > 0 {
+        writeln!(out, "Checks without measurements: {missing} page results.")?;
+    }
+    if result["gate"]["exitCode"] == 1 {
+        writeln!(out, "CI gate failed. See the error output for details.")?;
+    }
+    for line in summary::aeo_lines(result) {
+        writeln!(out, "{}", clean(&line, false).replace('\n', " "))?;
+    }
+    let fixes = summary::repair_queue(summary).unwrap_or_default();
+    if fixes.is_empty() {
+        writeln!(out, "No priority repairs recorded.")?;
+    } else {
+        writeln!(out, "\nPriority repairs (one example each)")?;
+        for (i, row) in fixes.iter().take(5).enumerate() {
+            let verify = if row["reviewState"] == "needs-verification" {
+                "Verify first: "
+            } else {
+                ""
+            };
+            let example = row["evidence"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| s(row, "ruleName"));
+            writeln!(
+                out,
+                "{}. {verify}{} · {}",
+                i + 1,
+                truncate(&clean(example, false).replace('\n', " "), 90),
+                summary::finding_scope(row)
+            )?;
+        }
+        if fixes.len() > 5 {
+            writeln!(out, "{} more repairs in the full report.", fixes.len() - 5)?;
+        }
+    }
+    Ok(())
+}
+
 fn write_console(
     result: &Value,
     terminal: TerminalGroups,
@@ -1562,12 +1735,8 @@ fn write_console(
     if let Some(c) = coverage(result) {
         lines.push(format!("  {c}"));
     }
-    let diagnostics = &result["extras"]["crawl"]["diagnostics"];
-    if let (Some(limit), Some(reason)) = (
-        diagnostics["maxPages"].as_u64(),
-        diagnostics["stopReason"].as_str(),
-    ) {
-        lines.push(format!("  Page budget {limit} • Stop reason {reason}"));
+    if let Some(stop) = crawl_stop(result) {
+        lines.push(format!("  {stop}"));
     }
     for (title, section) in summary::sections(result, usize::MAX) {
         lines.extend([String::new(), title.into()]);

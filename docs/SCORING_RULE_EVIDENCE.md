@@ -128,7 +128,7 @@ Weights `10, 7, 3, 1, 0` express local audit priorities. FCP, LCP and CLS use th
 | `links-orphan-pages` | 3 | `links/observed-isolation` (document), discrete | A zero-inlink page in the measured graph is a navigation maintenance issue, never proof that no search engine can find it. One observed source is sufficient. |
 | `links-localhost` | 3 | `links/unusable-local-reference` (document), discrete | An exact explicit local-only destination is observable. A port number alone cannot establish unreachability. |
 | `links-local-file` | 3 | `links/local-file-reference` (document), discrete | Flag file URL schemes and unambiguous unescaped Windows drive paths rather than conflating URL pathname segments with local files. |
-| `links-broken-fragment` | 3 | `links/same-document-fragment` (document), discrete | Inspect same-document named destinations. Links for other documents do not prove a checked local fragment. |
+| `links-broken-fragment` | 3 | `links/same-document-fragment` (document), discrete | Check IDs and named anchors in the destination HTML, including other crawled pages. An unavailable destination cannot prove a missing section. |
 | `links-excessive` | 0 | Evidence only | Count eligible anchor elements and report exceptionally dense link lists according to Sonjoo policy. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
 | `links-onclick` | 7 | `links/usable-link-reference` (document), discrete | A direct navigation in an inline element with no real href serves as an exact crawlability problem. Mere handler presence remains diagnostic. |
 | `links-whitespace-href` | 7 | `links/usable-link-reference` (document), discrete | An authored whitespace-only destination cannot establish the intended target. Trim-only cleanup remains a minor concern. |
@@ -249,7 +249,7 @@ Weights `10, 7, 3, 1, 0` express local audit priorities. FCP, LCP and CLS use th
 
 | Rule | Weight | Criterion and scope | Observation policy |
 | --- | ---: | --- | --- |
-| `content-word-count` | 0 | Evidence only | Count Unicode words in collected main prose, excluding navigation, headers, footers and hidden markup; classify length with Sonjoo’s editorial heuristic. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
+| `content-word-count` | 0 | Evidence only | Count words where Unicode boundaries suffice. English samples retain the editorial word targets. In supported non-English articles without a site comparison, at most 160 graphemes prompt an excerpt review. Brevity alone cannot establish quality. |
 | `content-reading-level` | 0 | Evidence only | Use the Flesch Reading Ease estimate only for explicitly English text and adequate samples. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
 | `content-keyword-stuffing` | 0 | Evidence only | Flag unexpectedly concentrated terms in sufficient content samples after excluding stopwords and obvious network strings. Keep findings editorial. The threshold is a review aid and lacks verified effect or page-purpose applicability. |
 | `content-article-links` | 0 | Evidence only | Measure links per 100 main-text words, excluding navigation and non-HTTP mechanisms. Compare with editorial policy. Link density is a review heuristic without a justified target. |
