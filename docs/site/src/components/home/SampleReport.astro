@@ -23,14 +23,13 @@ const findings = [example, ...queue.filter(({ ruleId }) => ruleId !== exampleRul
 const categories = [...new Set(queue.map(({ categoryName }) => categoryName))];
 const outcomes = report.categoryResults.flatMap(({ results }) => results);
 const coverageGuide = pageUrl('guides/reports-and-coverage').pathname;
-const { lowerBound, upperBound } = report.scoreReliability;
 ---
 
 <section class="sample-report" aria-labelledby={homeSections.report.id}>
   <div class="report-intro">
     <h2 id={homeSections.report.id}>{homeSections.report.title}</h2>
     <p>This pre-generated sample comes from a crawl Sonjoo ran on a synthetic test site. Open a finding to see the affected URL, recorded evidence, and suggested fix.</p>
-    <a class="report-scope-jump" href="#sample-coverage">Audit coverage and scoring ↓</a>
+    <a class="report-scope-jump" href="#sample-coverage">Audit coverage ↓</a>
   </div>
 
   <sonjoo-sample-report class="report-sheet">
@@ -124,9 +123,9 @@ const { lowerBound, upperBound } = report.scoreReliability;
           <dd><strong>{report.ruleCoverage.selectedRules}</strong> of {report.ruleCoverage.catalogSize} in the sample catalog</dd>
         </div>
       </dl>
-      <h4>Insufficient evidence</h4>
-      <p>Only Core and Links ran, with browser measurements off. The range of {lowerBound}–{upperBound} is too wide to rate the site. Run all checks for a fuller assessment.</p>
-      <a class="report-link" href={`${coverageGuide}#what-does-coverage-mean`}>How coverage and scoring work</a>
+      <h4>Partial coverage</h4>
+      <p>Only Core and Links ran, with browser measurements off. Run all checks for a fuller assessment.</p>
+      <a class="report-link" href={`${coverageGuide}#what-does-coverage-mean`}>How coverage works</a>
       <a class="report-link" href={`${coverageGuide}#inspect-a-sample-crawl-report`}>Download or reproduce the sample</a>
       <a class="report-link" href={pageUrl('start/first-audit').pathname}>Run your first SEO audit</a>
     </aside>

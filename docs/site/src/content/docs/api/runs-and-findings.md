@@ -57,11 +57,11 @@ Check `result.completionState`, `result.coverage`, and `result.ruleCoverage` bef
 
 `result.scoreReliability.crawlScopeLimited: true` indicates that coverage is limited to the recorded crawl. A limited crawl can complete the requested scope. Use `completionState` for execution gaps and `scoreReliability.state` for measurement reliability.
 
-Use `result.scoreHeadline` for the number shown in **Score details** and the terminal. The dashboard's **Audit health** describes how serious and widespread the issues are. It is separate from the numeric score.
+The dashboard reads `result.auditHealth` (severity and reach) and `result.auditCoverage` (completeness). The terminal and human-readable exports use the same assessment. For numeric automation, `result.scoreHeadline` retains these states.
 
 | `state` | `value` | `reason` |
 | --- | --- | --- |
-| `measured` | Audit score, the displayed integer | `measured` |
+| `measured` | Recorded integer | `measured` |
 | `provisional` | Minimum audit score, rounded down to two decimal places | `lower-bound` |
 | `withheld` | `null` (insufficient evidence) | `selected-checks`, `wide-range` or `insufficient-evidence` |
 | `unavailable` | `null` (no score) | `no-score` |

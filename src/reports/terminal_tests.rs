@@ -55,7 +55,7 @@ fn terminal_sanitizer_removes_controls_without_changing_keys_or_printable_unicod
 }
 
 #[test]
-fn json_and_terminal_agree_on_dashboard_score_fixtures() -> Result<()> {
+fn json_preserves_numeric_contract_while_terminal_shows_only_assessment() -> Result<()> {
     let cases: Vec<Value> =
         serde_json::from_str(include_str!("../../tests/fixtures/score-headlines.json"))?;
     for case in cases {
@@ -64,7 +64,9 @@ fn json_and_terminal_agree_on_dashboard_score_fixtures() -> Result<()> {
         assert_eq!(result["scoreHeadline"], case["headline"]);
         let mut output = Vec::new();
         write_audit_brief(&result, &Value::Null, &mut output)?;
-        assert!(String::from_utf8(output)?.contains(s(&case, "label")));
+        let brief = String::from_utf8(output)?;
+        assert!(!brief.contains(s(&case, "label")));
+        assert!(brief.contains("Audit health: Insufficient data"));
     }
     let sample: Value =
         serde_json::from_str(include_str!("../../docs/examples/crawl-report.json"))?;
@@ -78,7 +80,8 @@ fn json_and_terminal_agree_on_dashboard_score_fixtures() -> Result<()> {
     let mut output = Vec::new();
     write_audit_brief(&result, &Value::Null, &mut output)?;
     let brief = String::from_utf8(output)?;
-    assert!(brief.contains("Insufficient evidence"));
+    assert!(brief.contains("Coverage: Partial"));
+    assert!(brief.contains("Only selected checks ran"));
     assert!(!brief.contains("85 / 100"));
     Ok(())
 }

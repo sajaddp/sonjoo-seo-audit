@@ -2,49 +2,39 @@
 
 **URL:** [http://127\.0\.0\.1:18765/crawl](http://127\.0\.0\.1:18765/crawl)
 **Date:** 12/29/2026, 5:38:26 AM
-**Scoring model:** 11
 **Pages Audited:** 4
 
-## Overall Score
+**Audit health:** Poor
 
-**Audit score:** Insufficient evidence
+**Coverage:** Partial
 
 ## Category Breakdown
 
-| Category | Score | Passed | Warnings | Failed | Not measured |
-|----------|-------|--------|----------|--------|--------------|
-| Core | 96/100 (provisional) | 73 | 9 | 3 | 1 |
-| Links | 77/100 (provisional) | 80 | 8 | 4 | 5 |
-| Mobile | 75/100 (provisional) | 0 | 0 | 0 | 0 |
+| Category | Passed | Warnings | Failed | Not measured |
+|----------|--------|----------|--------|--------------|
+| Core | 73 | 9 | 3 | 1 |
+| Links | 80 | 8 | 4 | 5 |
+| Mobile | 0 | 0 | 0 | 0 |
 
 ## Recorded outcomes
 
-- Scored checks: 59 passed, 2 warnings, 6 failures
-- Diagnostic checks: 94 passed, 15 warnings, 1 failures
+- Measured checks: 59 passed, 2 with warnings, 6 failed
+- Diagnostic checks: 94 passed, 15 with warnings, 1 failed
 - Advisory observations: 8
 - Unavailable measurements: 6
-- Outside scoring scope: 25
-- Counts show recorded finding severity\. Scoring uses the evidence verified for each criterion\.
+- Not applicable: 25
 
-## Score reliability
+## Measurement details
 
-- Provisional\. Unresolved measurements may change the final result\.
+- Only selected checks ran\.
 - Coverage is limited to the recorded crawl\.
-- Insufficient evidence\. The available evidence cannot support an overall headline score\.
-- Possible range: 0\.00–100\.00 / 100\.
-- Available measurements cannot establish a useful positive lower bound\.
-- Measured checks only: 85/100 \(provisional\)\.
 - Measured pages: 3
 - Pages with unknown applicability: 1
-- Measured category weight: 30
-- Applicable category weight: 30
-- Nominal category weight: 100
 
-## Score coverage by category
+## Missing checks by category
 
-- Core · category weight 14 · measured 24 of 24 applicable criterion weight \(24 nominal\) · bounds 0\.00–100\.00 / 100
-- Links · category weight 9 · measured 25 of 28 applicable criterion weight \(31 nominal\) · bounds 0\.00–100\.00 / 100
-- Mobile · category weight 7 · measured 3 of 3 applicable criterion weight \(26 nominal\) · bounds 0\.00–100\.00 / 100
+- Core · 1 not measured
+- Links · 5 not measured
 
 ## URL discovery coverage
 
@@ -67,19 +57,15 @@
 
 ## Fix queue
 
-- Your preferences come first, then verified access, delivery and safety issues\. Severity, evidence and affected URLs break ties\. Estimated points refer to scored checks\.
-- 1\. Broken Internal · 1 failed · 1 affected URLs · Scored
-- 2\. Localhost · 3 failed · 3 affected URLs · Scored
-- 3\. Description Present · 1 failed · 1 affected URLs · Scored
-- 4\. Viewport Present · 1 failed · 1 affected URLs · Scored
+- 1\. Broken Internal · 1 failed · 1 affected URL · Measured
+- 2\. Localhost · 3 failed · 3 affected URLs · Measured
+- 3\. Description Present · 1 failed · 1 affected URL · Measured
+- 4\. Viewport Present · 1 failed · 1 affected URL · Measured
 - 5\. Weak Inbound · 3 with warnings · 3 affected URLs · Diagnostic
-- 6\. Title Unique · 2 with warnings · 2 affected URLs · Scored · Hypothesis · The repeated title may come from a shared template\. Check the title source on each page before changing it\.
+- 6\. Title Unique · 2 with warnings · 2 affected URLs · Measured · Hypothesis · The repeated title may come from a shared template\. Check the title source on each page before changing it\.
 - 7\. Dead End Pages · 2 with warnings · 2 affected URLs · Diagnostic
 - 8\. Internal Present · 2 with warnings · 2 affected URLs · Diagnostic
-- 9\. Invalid · 1 with warnings · 1 affected URLs · Diagnostic
-
-## Estimated points lost by category
-
+- 9\. Invalid · 1 with warnings · 1 affected URL · Diagnostic
 
 ## :x: Failures
 
@@ -90,7 +76,7 @@ Found 5 failing checks, most important first:
 - **Category:** Links
 - **Status:** :x: Failed
 - **Message:** Found 1 localhost/development URL reference\(s\)
-- **Scoring role:** Scored
+- **Check type:** Measured
 - **Affects:** 3 of 4 pages — http://127\.0\.0\.1:18765/crawl, http://127\.0\.0\.1:18765/healthy, http://127\.0\.0\.1:18765/noindex
 - **Details:**
   - localhostCount: `1`
@@ -103,7 +89,7 @@ Found 5 failing checks, most important first:
 - **Category:** Core
 - **Status:** :x: Failed
 - **Message:** No &lt;link rel="canonical"&gt; tag found in the document
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - found: `false`
@@ -114,7 +100,7 @@ Found 5 failing checks, most important first:
 - **Category:** Core
 - **Status:** :x: Failed
 - **Message:** No &lt;meta name="description"&gt; tag found in the document
-- **Scoring role:** Scored
+- **Check type:** Measured
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - found: `false`
@@ -125,7 +111,7 @@ Found 5 failing checks, most important first:
 - **Category:** Core
 - **Status:** :x: Failed
 - **Message:** No &lt;meta name="viewport"&gt; tag found in the document
-- **Scoring role:** Scored
+- **Check type:** Measured
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - found: `false`
@@ -136,7 +122,7 @@ Found 5 failing checks, most important first:
 - **Category:** Links
 - **Status:** :x: Failed
 - **Message:** Found 1 broken internal link\(s\) out of 1 checked
-- **Scoring role:** Scored
+- **Check type:** Measured
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - totalChecked: `1`
@@ -156,7 +142,7 @@ Found 10 warnings, most important first:
 - **Category:** Core
 - **Status:** :warning: Warning
 - **Message:** Meta description is too long \(164 characters\)\. Recommended: 120\-160 characters
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Affects:** 3 of 4 pages — http://127\.0\.0\.1:18765/crawl, http://127\.0\.0\.1:18765/healthy, http://127\.0\.0\.1:18765/noindex
 - **Details:**
   - length: `164`
@@ -170,7 +156,7 @@ Found 10 warnings, most important first:
 - **Category:** Links
 - **Status:** :warning: Warning
 - **Message:** Only one dofollow internal link points at this page
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Affects:** 3 of 4 pages — http://127\.0\.0\.1:18765/healthy, http://127\.0\.0\.1:18765/broken, http://127\.0\.0\.1:18765/noindex
 - **Details:**
   - from: `http://127\.0\.0\.1:18765/crawl`
@@ -183,7 +169,7 @@ Found 10 warnings, most important first:
 - **Category:** Core
 - **Status:** :warning: Warning
 - **Message:** Duplicate title found on 2 pages
-- **Scoring role:** Scored
+- **Check type:** Measured
 - **Affects:** 2 of 3 pages — http://127\.0\.0\.1:18765/crawl, http://127\.0\.0\.1:18765/healthy
 - **Details:**
   - title: `A Practical Guide to Website SEO Auditing`
@@ -198,7 +184,7 @@ Found 10 warnings, most important first:
 - **Category:** Links
 - **Status:** :warning: Warning
 - **Message:** Page is a dead\-end with no outgoing internal links
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Affects:** 2 of 4 pages — http://127\.0\.0\.1:18765/healthy, http://127\.0\.0\.1:18765/noindex
 - **Details:**
   - internalLinkCount: `0`
@@ -210,7 +196,7 @@ Found 10 warnings, most important first:
 - **Category:** Links
 - **Status:** :warning: Warning
 - **Message:** No internal links found on this page
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Affects:** 2 of 4 pages — http://127\.0\.0\.1:18765/healthy, http://127\.0\.0\.1:18765/noindex
 - **Details:**
   - internalLinkCount: `0`
@@ -223,7 +209,7 @@ Found 10 warnings, most important first:
 - **Category:** Core
 - **Status:** :warning: Warning
 - **Message:** No &lt;meta name="description"&gt; tag found in the document
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - found: `false`
@@ -234,7 +220,7 @@ Found 10 warnings, most important first:
 - **Category:** Core
 - **Status:** :warning: Warning
 - **Message:** Multiple &lt;h1&gt; tags found \(2\)\. Best practice is to have only one &lt;h1&gt; per page
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - count: `2`
@@ -246,7 +232,7 @@ Found 10 warnings, most important first:
 - **Category:** Core
 - **Status:** :warning: Warning
 - **Message:** Restrictive indexing directives found: robots: "noindex", robots: "nofollow"
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Page:** http://127\.0\.0\.1:18765/noindex
 - **Details:**
   - issues: `\["robots: \\"noindex\\"","robots: \\"nofollow\\""\]`
@@ -260,7 +246,7 @@ Found 10 warnings, most important first:
 - **Category:** Core
 - **Status:** :warning: Warning
 - **Message:** Title is too short \(1 characters\)\. Recommended: 30\-60 characters
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - length: `1`
@@ -274,7 +260,7 @@ Found 10 warnings, most important first:
 - **Category:** Links
 - **Status:** :warning: Warning
 - **Message:** Found 1 invalid link\(s\): 1 javascript: link\(s\)
-- **Scoring role:** Diagnostic
+- **Check type:** Diagnostic
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - invalidCount: `1`
@@ -285,7 +271,7 @@ Found 10 warnings, most important first:
 
 ## Link Score
 
-Internal link strength of the 4 crawled pages, 0 to 100. A metric: it changes no score.
+Internal link strength of the 4 crawled pages, 0 to 100.
 
 **Best linked**
 

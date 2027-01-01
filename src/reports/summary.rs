@@ -1222,7 +1222,7 @@ pub(super) fn repair_queue(summary: &Value) -> Option<&[Value]> {
 }
 
 pub(super) fn outcome_lines(result: &Value) -> Vec<String> {
-    let mut lines = super::outcome_totals(result)
+    super::outcome_totals(result)
         .into_iter()
         .flat_map(|totals| super::OUTCOME_ROLES.iter().zip(totals))
         .filter_map(|((key, label), [pass, warn, fail, not_measured])| {
@@ -1236,15 +1236,11 @@ pub(super) fn outcome_lines(result: &Value) -> Vec<String> {
                 Some(format!("{label}: {count}"))
             } else {
                 Some(format!(
-                    "{label}: {pass} passed, {warn} warnings, {fail} failures"
+                    "{label}: {pass} passed, {warn} with warnings, {fail} failed"
                 ))
             }
         })
-        .collect::<Vec<_>>();
-    if !lines.is_empty() && super::uses_model_11(result) {
-        lines.push("Counts show recorded finding severity. Scoring uses the evidence verified for each criterion.".into());
-    }
-    lines
+        .collect()
 }
 
 pub(super) fn sections_from(
@@ -1256,29 +1252,17 @@ pub(super) fn sections_from(
         .iter()
         .map(|area| {
             let state = match s(area, "state") {
-                "measured" => format!("{}/100", n(area, "score")),
-                "incomplete" => format!("{}/100 (provisional)", n(area, "score")),
-                "evidence-only" => "Evidence only".into(),
-                "not-applicable" => "Not applicable".into(),
-                "not-measured" => "Not measured".into(),
-                _ => "Not selected".into(),
+                "measured" => "Measured",
+                "incomplete" => "Partial",
+                "evidence-only" => "Evidence only",
+                "not-applicable" => "Not applicable",
+                "not-measured" => "Not measured",
+                _ => "Not selected",
             };
             format!("{} · {state}", s(area, "name"))
         })
         .collect();
-    let has_repairs = summary["repairQueue"].is_array();
-    let mut queue = vec![if has_repairs {
-        "Your preferences come first, then verified access, delivery and safety issues. Severity, evidence and affected URLs break ties. Estimated points refer to scored checks.".into()
-    } else {
-        "Ordered by severity, affected URLs, then estimated score impact.".into()
-    }];
-    if summary["scoreCapped"] == true {
-        queue.push(format!(
-            "{} · {}",
-            super::score_limit_title(&result["scoreCap"]),
-            s(&result["scoreCap"]["caps"][0], "reason")
-        ));
-    }
+    let mut queue = Vec::new();
     let fixes = repair_queue(summary).unwrap_or_default();
     for (index, row) in fixes.iter().take(limit).enumerate() {
         let mut line = format!(
@@ -1287,9 +1271,6 @@ pub(super) fn sections_from(
             s(row, "ruleName"),
             finding_scope(row)
         );
-        if row["estimatedPoints"].is_number() {
-            line.push_str(&format!(" · {} estimated points", row["estimatedPoints"]));
-        }
         if let Some(role) = super::role_label(row) {
             line.push_str(&format!(" · {role}"));
         }
@@ -1327,13 +1308,13 @@ pub(super) fn sections_from(
     if !discovery.is_empty() {
         result_sections.insert(0, ("URL discovery coverage", discovery));
     }
-    let reliability = score_reliability_lines(result);
+    let reliability = measurement_lines(result);
     if !reliability.is_empty() {
-        result_sections.insert(0, ("Score reliability", reliability));
+        result_sections.insert(0, ("Measurement details", reliability));
     }
     let category_coverage = category_coverage_lines(result);
     if !category_coverage.is_empty() {
-        result_sections.insert(1, ("Score coverage by category", category_coverage));
+        result_sections.insert(1, ("Missing checks by category", category_coverage));
     }
     let outcomes = outcome_lines(result);
     if !outcomes.is_empty() {
@@ -1343,23 +1324,8 @@ pub(super) fn sections_from(
     if !aeo.is_empty() {
         result_sections.push(("Local answer check (AEO)", aeo));
     }
-    if !result["overallScore"].is_null() || super::score_label(result) != "Evidence only" {
-        result_sections.extend([
-            ("Fix queue", queue),
-            (
-                "Estimated points lost by category",
-                array(summary, "lostPointsByCategory")
-                    .iter()
-                    .map(|row| {
-                        format!(
-                            "{} · {} points",
-                            s(row, "categoryName"),
-                            row["estimatedPoints"]
-                        )
-                    })
-                    .collect(),
-            ),
-        ]);
+    if !queue.is_empty() {
+        result_sections.push(("Fix queue", queue));
     }
     result_sections
 }
@@ -1368,82 +1334,29 @@ pub(super) fn category_coverage_lines(result: &Value) -> Vec<String> {
     array(result, "categoryResults")
         .iter()
         .filter_map(|category| {
-            let coverage = &category["scoreCoverage"];
-            let nominal = coverage["nominalWeight"].as_u64()?;
-            let applicable = coverage["applicableWeight"].as_u64()?;
-            let measured = coverage["measuredWeight"].as_u64()?;
-            let category_weight = coverage["categoryWeight"].as_u64()?;
+            let missing = super::category_counts(category)[3];
             let name = category["categoryName"]
                 .as_str()
                 .unwrap_or_else(|| category_name(s(category, "categoryId")));
-            let mut line = format!(
-                "{name} · category weight {category_weight} · measured {measured} of {applicable} applicable criterion weight ({nominal} nominal)"
-            );
-            if let Some((lower, upper)) = coverage["lowerBound"]
-                .as_f64()
-                .zip(coverage["upperBound"].as_f64())
-                .filter(|(lower, upper)| lower < upper)
-            {
-                line.push_str(&format!(
-                    " · bounds {}–{} / 100",
-                    super::lower_bound_label(lower),
-                    super::upper_bound_label(upper)
-                ));
-            }
-            Some(line)
+            (missing > 0).then(|| format!("{name} · {missing} not measured"))
         })
         .collect()
 }
 
-pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
+pub(super) fn measurement_lines(result: &Value) -> Vec<String> {
     let reliability = &result["scoreReliability"];
-    let mut lines = match reliability["state"].as_str() {
-        Some("incomplete") => {
-            vec!["Provisional. Unresolved measurements may change the final result.".into()]
-        }
-        Some("unavailable") => {
-            vec!["A score could not be calculated from the available evidence.".into()]
-        }
-        Some("not-applicable") => vec!["No scoring criterion applies to this evidence.".into()],
-        Some("measured") => Vec::new(),
-        _ if super::provisional_score(result) => {
-            vec!["This report completed with gaps. Any displayed score is provisional.".into()]
-        }
-        _ if super::score_is_withheld(result) => Vec::new(),
-        _ => return Vec::new(),
-    };
+    let mut lines = Vec::new();
+    if array(result, "categoryResults")
+        .iter()
+        .any(|category| is_evidence_only_category(result, category))
+    {
+        lines.push("Evidence only".into());
+    }
+    if reliability["restrictedRuleSelection"] == true {
+        lines.push("Only selected checks ran.".into());
+    }
     if reliability["crawlScopeLimited"] == true {
         lines.push(super::LIMITED_CRAWL_SCOPE.into());
-    }
-    let bounds = super::conservative_bounds(result);
-    if super::score_is_withheld(result) || bounds.is_some_and(|(lower, upper)| upper - lower >= 50.)
-    {
-        lines.push("Insufficient evidence. The available evidence cannot support an overall headline score.".into());
-    }
-    if super::minimum_score(result).is_some() {
-        lines.push("The minimum is the lowest score consistent with the evidence.".into());
-    }
-    if let Some((lower, upper)) = bounds {
-        lines.push(format!(
-            "Possible range: {}–{} / 100.",
-            super::lower_bound_label(lower),
-            super::upper_bound_label(upper)
-        ));
-        if (lower, upper) == (0., 100.) {
-            lines.push(
-                "Available measurements cannot establish a useful positive lower bound.".into(),
-            );
-        }
-    } else if super::provisional_score(result)
-        || super::score_is_withheld(result)
-        || reliability["state"] == "unavailable"
-    {
-        lines.push("No numerical lower bound is available.".into());
-    }
-    if super::provisional_score(result)
-        && let Some(score) = result["overallScore"].as_u64()
-    {
-        lines.push(format!("Measured checks only: {score}/100 (provisional)."));
     }
     for (field, label) in [
         ("measuredPages", "Measured pages"),
@@ -1453,10 +1366,7 @@ pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
             "unknownApplicabilityPages",
             "Pages with unknown applicability",
         ),
-        ("notApplicablePages", "Pages outside scoring scope"),
-        ("measuredCategoryWeight", "Measured category weight"),
-        ("applicableCategoryWeight", "Applicable category weight"),
-        ("nominalCategoryWeight", "Nominal category weight"),
+        ("notApplicablePages", "Pages where checks do not apply"),
     ] {
         if let Some(count) = reliability[field].as_u64().filter(|&count| count > 0) {
             lines.push(format!("{label}: {count}"));
@@ -1592,9 +1502,6 @@ pub(super) fn brief_head(row: &Value) -> String {
     if let Some(group) = group_description(row) {
         finding.push('\n');
         finding.push_str(&group);
-    }
-    if row["estimatedPoints"].is_number() {
-        finding.push_str(&format!(" · {} estimated points", row["estimatedPoints"]));
     }
     [
         format!("{} ({})", s(row, "ruleName"), s(row, "ruleId")),

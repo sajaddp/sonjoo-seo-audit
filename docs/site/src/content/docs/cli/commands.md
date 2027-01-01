@@ -7,7 +7,7 @@ Run `sonjoo --help` to list commands and `sonjoo <command> --help` to check the 
 
 ## Audit
 
-`sonjoo audit [options] <url>` fetches the starting page and evaluates audit rules on that page. The terminal shows coverage, score reliability and up to five priority repairs. Run `sonjoo report <audit-id>` for saved details or repeat your command with `--verbose` if you used `--no-save`. Use an absolute `http://` or `https://` URL without embedded credentials.
+`sonjoo audit [options] <url>` fetches the starting page and evaluates audit rules on that page. The terminal shows audit health, coverage and up to five priority repairs. Run `sonjoo report <audit-id>` for saved details or repeat your command with `--verbose` if you used `--no-save`. Use an absolute `http://` or `https://` URL without embedded credentials.
 
 ~~~sh
 sonjoo audit https://example.com/ --categories core --no-save --format json
@@ -63,7 +63,7 @@ Use `sonjoo sitemap <audit-id> --output <new.zip> [--images] [--exclude PATTERN]
 
 - `sonjoo report --list --format json` returns up to 100 saved audit summaries, newest first. Use `--project` or `--since` (a date such as `2026-01-01` or an RFC 3339 timestamp) to filter the list.
 - `sonjoo report <audit-id> --format json` returns a saved report envelope with the audit under `result`. The default `table` format displays a table for the list and a console report for a single audit.
-- `sonjoo compare <domain> --json` compares the latest completed saved audit with its predecessor. Use `--against <audit-id>` to name the baseline or `--trend` to view up to 20 saved scores.
+- `sonjoo compare <domain> --json` compares the latest completed saved audit with its predecessor. Use `--against <audit-id>` to name the baseline or `--trend` to inspect the last 20 saved audits and their check counts.
 - `sonjoo compare <domain> --fail-on-regression` exits 1 on a comparable score drop or rule regression. Inspect result comparability before attributing a change to the site.
 
 See [report formats and JSON shapes](../exports/) and [how to read a comparison](../../guides/reports-and-coverage/#compare-saved-reports).

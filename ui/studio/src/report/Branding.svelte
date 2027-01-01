@@ -4,7 +4,7 @@
   import { citationText, reviewNarrative } from '../../../workbench/planning.js';
 
   let { context, restore } = $props();
-  const sections = [['findings',t('Prioritized findings')],['categories',t('Category scores and coverage')],['advisory',t('E-E-A-T and GEO evidence')]];
+  const sections = [['findings',t('Prioritized findings')],['categories',t('Results by category')],['advisory',t('E-E-A-T and GEO evidence')]];
   const pageSections = [['http','HTTP status class'], ['indexability','Indexability'],
     ['incoming','Followed incoming occurrences'], ['referrers','Distinct referring pages · all link types']];
   let filters = $state.raw(new URLSearchParams());

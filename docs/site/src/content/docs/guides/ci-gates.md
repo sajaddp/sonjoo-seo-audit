@@ -27,7 +27,7 @@ Choose thresholds based on the scope you actually measure. Inspect [page and rul
 
 A run with a provisional or unavailable score reports `gate.scoreGateApplied: false` and exits 1 when a positive score threshold is required. The report is still available, with `gate.score` set to null. Check `gate.reason` and `scoreReliability` for the measurement state and evidence bounds. Reports from `sonjoo analyze` follow the same policy.
 
-Use `--fail-under 0` to disable a configured minimum for one run. With no numeric requirement, `gate.failUnder` is 0 and `gate.scoreGateApplied` is false. Other configured gates still apply, including coverage, required rules and custom search checks. [Score reliability](../reports-and-coverage/#understand-score-reliability)
+Use `--fail-under 0` to disable a configured minimum for one run. With no numeric requirement, `gate.failUnder` is 0 and `gate.scoreGateApplied` is false. Other configured gates still apply, including coverage, required rules and custom search checks. [Audit health](../reports-and-coverage/#understand-audit-health)
 
 The [local fixture](../../start/first-audit/#read-the-title-finding) has a crawl branch with three pages. This example requires Sonjoo to measure every attempted page and writes the coverage evidence to JSON.
 

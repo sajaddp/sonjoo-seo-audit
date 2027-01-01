@@ -2,14 +2,11 @@
   import Icon from '../Icon.svelte';
   import SharedDestination from "../SharedDestination.svelte";
   import { getAbortSignal } from 'svelte';
-  import { affectedReach, api, historyScoreNote, issueAdvice,
-    minimumScore, repairName, reportHref } from '../../../workbench/core.js';
+  import { affectedReach, api, issueAdvice, repairName, reportHref } from '../../../workbench/core.js';
   import { language, t } from '../../../workbench/locale.js';
-  import ScoreRing from './ScoreRing.svelte';
 
   interface Audit {
     auditId: string;
-    overallScore?: number;
     failedCount?: number;
     warningCount?: number;
     passedCount?: number;
@@ -27,9 +24,6 @@
   const report = $derived(reportHref(audit.auditId));
   const priorities: Promise<Fix[]> = $derived(api('/api' + report + '?view=priorities', { signal: getAbortSignal() }));
 
-  const note = $derived(historyScoreNote(audit));
-  const minimum = $derived(minimumScore(audit));
-  const score = $derived(minimum ?? (!note && Number.isFinite(audit.overallScore) ? audit.overallScore : null));
   const checks = $derived([
     { label: t('Failed'), count: audit.failedCount, tone: 'danger' },
     { label: t('Warnings'), count: audit.warningCount, tone: 'warning' },
@@ -40,33 +34,22 @@
 
 </script>
 
-<div class="health-strip">
-  <a class="latest-score flex items-center gap-3" href={report}>
-    {#if score != null}<ScoreRing {score} minimum={!!minimum} />{/if}
-    <span>
-      <strong>{t('Audit score')}</strong>
-      <small class="muted">{minimum ? t('minimum') : score == null ? note ?? t('No score') : t('Out of 100')}</small>
-    </span>
-  </a>
-  {#if measured}
-    <div class="outcomes min-w-0 flex-1">
-      <div class="row justify-center">
-        <strong>{t('Scored checks across pages')}</strong>
-        <a class="inline-action" href={report + '#report-findings'}>{t('All checks')} <Icon name="arrow" size={17} /></a>
-      </div>
-      <dl class="grid grid-cols-3 gap-2">
-        {#each checks as check}
-          <div class={check.tone}>
-            <dt>{check.label}</dt>
-            <dd>{check.count?.toLocaleString(language ?? undefined)}</dd>
-          </div>
-        {/each}
-      </dl>
+{#if measured}
+  <div class="health-strip">
+    <div class="row justify-center">
+      <strong>{t('Checks across pages')}</strong>
+      <a class="inline-action" href={report + '#report-findings'}>{t('All checks')} <Icon name="arrow" size={17} /></a>
     </div>
-  {:else}
-    <a class="inline-action" href={report + '#report-findings'}>{t('All checks')} <Icon name="arrow" size={17} /></a>
-  {/if}
-</div>
+    <dl class="grid grid-cols-3 gap-2">
+      {#each checks as check}
+        <div class={check.tone}>
+          <dt>{check.label}</dt>
+          <dd>{check.count?.toLocaleString(language ?? undefined)}</dd>
+        </div>
+      {/each}
+    </dl>
+  </div>
+{/if}
 
 <section class="overview-priorities">
   {#await priorities}
@@ -94,7 +77,7 @@
       {/each}
     {:else}
       <h2>{t('No prioritized fixes')}</h2>
-      <a href={report + '#report-findings'}>{t('Review all checks')}</a>
+      {#if !measured}<a href={report + '#report-findings'}>{t('Review all checks')}</a>{/if}
     {/if}
   {:catch}
     <p role="alert">{t('Could not load suggestions. ')}<a href={report + '#fix-queue'}>{t('Open Issues')}</a></p>
@@ -103,13 +86,10 @@
 
 <style>
   .health-strip {
-    display: flex; align-items: center; justify-content: space-between; gap: 1.75rem;
+    text-align: center;
     padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: 20px;
   }
-  .latest-score, .priority { text-decoration: none; color: var(--ink); font-size: 1rem; }
-  .latest-score strong { font-weight: 650; }
   small { display: block; font-size: .82rem; margin-block-start: 3px; }
-  .outcomes { text-align: center; }
   dl { margin: 8px 0 0; }
   dt { font-size: .875rem; }
   dd { font-size: 1.45rem; line-height: 1.3; font-weight: 700; margin: 2px 0 0; }
@@ -120,17 +100,16 @@
   header { margin-block-end: 10px; }
   .priority {
     display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) minmax(auto, 32%) auto;
+    text-decoration: none; color: var(--ink);
     font-size: .94rem; gap: 12px; min-height: 62px; padding-block: 10px; border-block-end: 1px solid var(--line);
   }
   .priority:last-child { border: 0; }
   .priority:hover { background: var(--subtle); }
-  .latest-score:hover strong { text-decoration: underline; }
   .badge { display: grid; place-items: center; width: 36px; height: 36px; background: var(--danger-soft); color: var(--danger); border-radius: 11px; }
   .badge.warning { background: var(--warning-soft); color: var(--warning); }
   .affected { text-align: end; margin: 0; }
   @media (max-width: 720px) {
-    .health-strip { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 15px; }
-    .outcomes { border-block-start: 1px solid var(--line); padding-block-start: 12px; }
+    .health-strip { padding: 15px; }
     .priority { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; }
     .affected { grid-area: 2 / 2; text-align: start; }
     .badge, .priority > :last-child { grid-row: span 2; }

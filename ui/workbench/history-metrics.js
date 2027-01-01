@@ -1,5 +1,5 @@
 import { t } from './locale.js';
-import { inventoryBreakdown, statusClasses, indexabilityNames, provisionalScore, scoreHeadlineWithheld } from './core.js';
+import { inventoryBreakdown, statusClasses, indexabilityNames } from './core.js';
 
 export function recorded({ result, audit = {}, id }) {
   const run = { ...audit.run, ...result.run };
@@ -37,7 +37,6 @@ export function recorded({ result, audit = {}, id }) {
         role: row.scoringRole,
       });
     }
-  const score = partial || provisionalScore(result) || scoreHeadlineWithheld(result) ? null : result.overallScore;
   return {
     id: audit.auditId ?? id,
     domain: audit.domain ?? new URL(result.url).hostname,
@@ -50,7 +49,7 @@ export function recorded({ result, audit = {}, id }) {
     rendering,
     pages,
     rules,
-    score,
+    failures: audit.failedCount,
     partial,
     config: JSON.stringify([
       run.sitemapOnly,

@@ -257,7 +257,8 @@
 .report-metrics > div:nth-child(2) a { color: var(--danger); }
 .report-metrics > div:last-child a { color: var(--warning); }
 .report-metrics a:hover { text-decoration: underline; }
-.report-snapshot > .report-disclosure { grid-column: 1 / -1; border: 0; }
+.report-snapshot > :is(.report-disclosure, .measurement-links) { grid-column: 1 / -1; border: 0; }
+.measurement-links { font-size: .85rem; }
 .report-snapshot > .report-disclosure > summary { min-height: 28px; padding: 0; color: var(--muted); font-size: .82rem; }
 .report-snapshot-note {
   grid-column: 1 / -1;
@@ -466,7 +467,7 @@
   font-size: .85rem;
 }
 
-.report-score-note {
+.report-blockers {
   color: var(--warning);
 }
 

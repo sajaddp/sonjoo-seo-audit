@@ -7,9 +7,9 @@ Use saved reports to track changes in the same domain over time. Sonjoo stores a
 
 ## Save and reopen an audit
 
-Leave **Save report to history** enabled in the dashboard, use the CLI with `--save`, or send `save: true` through the HTTP API. In **Sites**, choose a domain for its latest audit, suggested repair and score history. Use **Switch site** beside the domain name in the header to find another site. Press Enter for a single match. The latest report link opens that specific audit. Check the full website address before choosing a profile or schedule, because a domain can have more than one origin.
+Leave **Save report to history** enabled in the dashboard, use the CLI with `--save`, or send `save: true` through the HTTP API. In **Sites**, choose a domain for its latest audit, suggested repair and audit history. Use **Switch site** beside the domain name in the header to find another site. Press Enter for a single match. The latest report link opens that specific audit. Check the full website address before choosing a profile or schedule, because a domain can have more than one origin.
 
-Open **Reports** to browse saved audits. The **Domain** filter scopes the saved reports, score history and scheduled crawls to the selected domain. Copy the filtered page URL to reopen that view. `sonjoo report --list --format json` lists saved records and `sonjoo report <audit-id> --format json` reads one. The local API supports domain or status filtering and pagination.
+Open **Reports** to browse saved audits. The **Domain** filter scopes the saved reports, audit history and scheduled crawls to the selected domain. Copy the filtered page URL to reopen that view. `sonjoo report --list --format json` lists saved records and `sonjoo report <audit-id> --format json` reads one. The local API supports domain or status filtering and pagination.
 
 When saving is disabled or automatic saving fails in the dashboard, export the result or use **Save report** while it is still retained. The result stays available for up to 15 minutes, until a new run starts, or until the server exits, whichever comes first. Keep the saved `auditId` for later access. To remove an audit, use the HTTP history API. Previously exported files and existing crawl schedules are independent of that record. [Report and compare commands](../../cli/commands/#report-and-compare) · [HTTP history routes](../../api/reference/#routes)
 
@@ -27,25 +27,25 @@ In **CI policy**, choose minimum score and page coverage percentages. **Restore 
 
 Dashboard reports keep a copy of the options and configuration that ran. **Audit again** on a saved report with a settings snapshot offers **Recorded audit settings**, so it can reproduce the earlier scope even after a profile is edited or removed. New audit settings do not rewrite previous reports. [Profile and start-request API](../../api/reference/#crawl-profile-requests)
 
-## Compare audit findings and score trends
+## Compare audit findings and issue trends
 
-Open **Sites** and select a domain for its score history. **Minimum** marks the lower bound supported by the recorded evidence. **Insufficient evidence** means the audit cannot support a headline number. Open **View recorded scores** to inspect individual runs, including those omitted from the trend.
+Select a domain in **Reports** to see failed checks over time. Check how many pages each audit covered before interpreting a change.
 
-Open a saved report and use **Compare → Audits** to choose another audit for the same domain. The comparison shows overall score changes, category deltas, improved and regressed rule outcomes, and newly or no-longer measured rules. Use the linked rule details to check the affected evidence before acting.
+Open a saved report and use **Compare → Audits** to choose another audit for the same domain. The comparison shows improved and regressed rule outcomes, and newly or no-longer measured rules. Use the linked rule details to check the affected evidence before acting.
 
 Expand **Affected URLs by rule** to compare the distinct affected and measured URLs in both reports. Filter by rule or change, sort a column, and open either count for evidence. **Export comparison · JSON** saves all matching rows. A drop from 7 to 3 is a decrease of 4 (57.14%). A measured zero baseline shows **New** or **Unchanged** without a percentage. A skipped check, partial measurement or incompatible scope has no numeric change. A lower count alone cannot confirm a repair.
 
 Open **Findings by URL** to compare each rule on the same exact URL. Select a change and use the previous and current evidence links to investigate. A passing check followed by an issue is **New**. An issue in both reports is **Persistent**. Only a measured pass for a previously affected URL confirms **Resolved**. A missing page, skipped check or different scoring model cannot verify a repair. New observations without a measured baseline appear separately. Site-wide findings remain in the rule summary.
 
-Run `sonjoo compare example.com --json` for CLI comparisons. Use `--against <audit-id>` for a particular baseline or `--trend` for saved score history. The dashboard API also accepts an explicit `against` audit ID and can select a preceding completed same-domain audit when a baseline is omitted. Check runtime profile and version differences such as rules, rendering, limits or staging. The same issue can appear or disappear when the two runs cover different pages or measure different rules. [Report coverage](../dashboard-reports/#distinguish-crawl-results-from-rule-results) · [CI regression gating](../../guides/ci-gates/)
+Run `sonjoo compare example.com --json` for CLI comparisons. Use `--against <audit-id>` for a particular baseline or `--trend` for saved audit history. The dashboard API also accepts an explicit `against` audit ID and can select a preceding completed same-domain audit when a baseline is omitted. Check runtime profile and version differences such as rules, rendering, limits or staging. The same issue can appear or disappear when the two runs cover different pages or measure different rules. [Report coverage](../dashboard-reports/#distinguish-crawl-results-from-rule-results) · [CI regression gating](../../guides/ci-gates/)
 
-Saved values remain tied to `run.scoringVersion`. Compatible measured reports with comparable scope produce numeric deltas. Score history marks scoring model boundaries, and scheduled comparisons require a compatible baseline. The current reader supports inline JSON and chunked gzip archives. If a report was saved in the retired single-BLOB format, run a new audit. Sonjoo does not migrate those archives. An estimate is unavailable when the archive lacks a recorded impact. [Scoring methodology](../../guides/scoring-methodology/)
+Saved values remain tied to `run.scoringVersion`. Compatible measured reports with comparable scope produce numeric deltas. Scheduled comparisons require a compatible baseline. The current reader supports inline JSON and chunked gzip archives. If a report was saved in the retired single-BLOB format, run a new audit. Sonjoo does not migrate those archives. An estimate is unavailable when the archive lacks a recorded impact. [Scoring methodology](../../guides/scoring-methodology/)
 
 ### Compare multiple sites
 
 Open **Compare** in a saved report. If the **Audits** and crawl views are both available, choose **Audits**. Expand **Compare multiple sites**. The open report is the reference. Select up to four additional saved audits and choose **Compare selected sites**. Filter by category and select a rule count to see the evidence in that report. **Export comparison** downloads the selected comparison as JSON.
 
-Read each count as affected pages divided by evaluated pages. For example, 2 / 10 and 2 / 100 describe different coverage. Check the starting URLs, crawl scope, rendering, scoring versions and measurement limits before comparing results. For a trend on one site, use **Score and coverage history** or **Affected page history**. A change of starting URL can prevent a numeric delta even on the same domain.
+Read each count as affected pages divided by evaluated pages. For example, 2 / 10 and 2 / 100 describe different coverage. Check the starting URLs, crawl scope, rendering, scoring versions and measurement limits before comparing results. For a trend on one site, use **Audit history** or **Affected page history**. A change of starting URL can prevent a numeric delta even on the same domain.
 
 ## Filter and compare crawl inventories
 

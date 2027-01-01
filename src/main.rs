@@ -664,7 +664,7 @@ fn cli_progress(state: &Value, format: &str, crawl: bool) {
                 }
             }
             log(&format!(
-                "  {} {:20} {:>3} {counts}",
+                "  {} {:20} {counts}",
                 if f > 0 {
                     "✗"
                 } else if w > 0 {
@@ -672,8 +672,7 @@ fn cli_progress(state: &Value, format: &str, crawl: bool) {
                 } else {
                     "✓"
                 },
-                text(&state["categoryName"]),
-                r["score"]
+                text(&state["categoryName"])
             ));
         }
         _ => {
@@ -1561,58 +1560,15 @@ fn local_date(raw: &str, short: bool) -> String {
         })
         .unwrap_or_else(|| "Invalid Date".into())
 }
-fn delta(v: i64) -> String {
-    if v > 0 {
-        format!("+{v}")
-    } else {
-        v.to_string()
-    }
-}
-fn trend_glyph(v: i64) -> &'static str {
-    if v > 0 {
-        "▲"
-    } else if v < 0 {
-        "▼"
-    } else {
-        "="
-    }
-}
 fn comparison_table(result: &Value) {
-    let c = &result["current"];
-    let p = &result["previous"];
-    let score = |audit: &Value| {
-        if let Some(note) = reports::history_score_note(audit) {
-            return note;
-        }
-        audit["score"]
-            .as_i64()
-            .map_or_else(|| "—".into(), |score| score.to_string())
-    };
     println!("\nComparing {}", text(&result["domain"]));
-    println!(
-        "  previous  {}  {}  score {}",
-        text(&p["auditId"]),
-        local_date(p["date"].as_str().unwrap_or(""), true),
-        score(p)
-    );
-    println!(
-        "  current   {}  {}  score {}\n",
-        text(&c["auditId"]),
-        local_date(c["date"].as_str().unwrap_or(""), true),
-        score(c)
-    );
-    if let Some(change) = result["scoreDelta"].as_i64() {
+    for label in ["previous", "current"] {
+        let row = &result[label];
         println!(
-            "  Overall  {} → {}  {} {}",
-            p["score"],
-            c["score"],
-            trend_glyph(change),
-            delta(change)
+            "  {label:<8}  {}  {}",
+            text(&row["auditId"]),
+            local_date(row["date"].as_str().unwrap_or(""), true)
         );
-    } else if result["scoringModelChanged"] == true {
-        println!("  Score change unavailable across scoring models.");
-    } else {
-        println!("  Score change unavailable for these audits.");
     }
     if result["engineChanged"] == true {
         println!(
@@ -1641,38 +1597,6 @@ fn comparison_table(result: &Value) {
         }
     }
     println!();
-    let mut moved = result["categoryDeltas"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|d| d["delta"].as_i64().is_some_and(|delta| delta != 0))
-        .collect::<Vec<_>>();
-    moved.sort_by_key(|d| d["delta"].as_i64().unwrap_or(0));
-    if moved.is_empty() {
-        if result["scoreDelta"].is_number() {
-            println!("  No category scores changed.\n");
-        }
-    } else {
-        let rows = moved
-            .into_iter()
-            .map(|d| {
-                vec![
-                    text(&d["categoryName"]),
-                    text(&d["previousScore"]),
-                    text(&d["currentScore"]),
-                    delta(d["delta"].as_i64().unwrap_or(0)),
-                ]
-            })
-            .collect::<Vec<_>>();
-        println!(
-            "{}\n",
-            table(
-                &["Category", "Before", "After", "Change"],
-                &[24, 9, 9, 10],
-                &rows
-            )
-        );
-    }
     let mut total = 0;
     for (key, label, limit) in [
         ("regressed", "Regressed", 15),
@@ -1729,7 +1653,7 @@ fn comparison_table(result: &Value) {
         println!();
     }
     if total == 0 {
-        println!("  No scored rules changed status.\n");
+        println!("  No measured rules changed status.\n");
     }
     if let Some(changes) = result["evidenceChanges"].as_object() {
         println!("  Advisory evidence changes");
@@ -1803,28 +1727,20 @@ fn report_command(args: ReportArgs) -> Result<u8> {
                             .filter(|s| !s.is_empty())
                             .unwrap_or("-")
                             .into(),
-                        reports::history_score_note(a).unwrap_or_else(|| {
-                            a["overallScore"]
-                                .as_i64()
-                                .map_or_else(|| "—".into(), |score| score.to_string())
-                        }),
-                        text(&a["scoringVersion"]).replace("null", "—"),
+                        text(&a["failedCount"]),
+                        text(&a["warningCount"]),
                         text(&a["pagesAudited"]),
                         local_date(a["startedAt"].as_str().unwrap_or(""), false),
                     ]
                 })
                 .collect::<Vec<_>>();
-            let score_width = rows
-                .iter()
-                .map(|row| row[3].chars().count() + 2)
-                .max()
-                .unwrap_or(0)
-                .max(8);
             println!(
                 "{}",
                 table(
-                    &["ID", "URL", "Project", "Score", "Model", "Pages", "Date"],
-                    &[20, 40, 15, score_width, 8, 7, 25],
+                    &[
+                        "ID", "URL", "Project", "Failed", "Warnings", "Pages", "Date"
+                    ],
+                    &[20, 40, 15, 9, 11, 7, 25],
                     &rows
                 )
             );
@@ -1955,45 +1871,13 @@ fn compare_command(
                 serde_json::to_string_pretty(&json!({"domain":domain,"trend":points}))?
             )
         } else {
-            println!("\nScore history — {domain}\n");
-            let mut previous: Option<(&Value, Option<i64>)> = None;
+            println!("\nCheck history — {domain}\n");
             for p in &points {
-                let model = p["scoringVersion"].as_u64();
-                let score = p["score"]
-                    .as_i64()
-                    .filter(|_| p["scoreHeadlineAvailable"] != false);
-                let same_model = |before: &Value| {
-                    ["scoringVersion", "scoringMethod"]
-                        .iter()
-                        .all(|key| before[*key] == p[*key])
-                };
-                let comparable =
-                    p["scoreScopeComparable"] != false && p["scoreState"] != "incomplete";
-                if previous.is_none_or(|(before, _)| !same_model(before)) {
-                    println!(
-                        "  Scoring model {}",
-                        model.map_or_else(|| "unrecorded".into(), |model| model.to_string()),
-                    );
-                }
                 let date = local_date(p["date"].as_str().unwrap_or(""), true);
-                if let Some(note) = reports::history_score_note(p) {
-                    println!("  {date}    {note}");
-                } else if let Some(score) = score {
-                    let bar = "█".repeat(((score as f64 / 4.).round() as usize).max(1));
-                    let movement = previous
-                        .filter(|(before, _)| comparable && same_model(before))
-                        .and_then(|(_, before)| before)
-                        .map(|before| score - before);
-                    println!(
-                        "  {date}  {score:>3}  {bar}{}",
-                        movement
-                            .map(|d| format!("  {} {}", trend_glyph(d), delta(d)))
-                            .unwrap_or_default()
-                    );
-                } else {
-                    println!("  {date}    —");
-                }
-                previous = Some((p, score.filter(|_| comparable)));
+                println!(
+                    "  {date}  {} failed · {} warnings · {} pages",
+                    p["failedCount"], p["warningCount"], p["pagesAudited"]
+                );
             }
             println!();
         }

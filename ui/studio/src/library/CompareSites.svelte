@@ -22,7 +22,7 @@
   const limits = $derived(reports.map(report => difference(reference, report)));
   const columns = $derived(reports.map((report, index) => [
     report.domain, formatDate(report.date), report.scope, report.rendering, (report.pages ?? t('Unknown')) + ' pages',
-    'v' + (report.version ?? '?'), limits[index] || t('Score ') + (report.score ?? 'unavailable'),
+    'v' + (report.version ?? '?'), limits[index] || t('Failed checks') + ' · ' + (report.failures ?? '—'),
   ].join(' · ')));
   const rows = $derived([...rules].filter(([, rule]) => !category || category === rule.category).map(([id, rule]) => ({
     name: rule.category + ' · ' + rule.name + ' (' + id + ')',

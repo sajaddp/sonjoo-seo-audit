@@ -145,7 +145,7 @@ td a { font-weight: 650; }
 .deletion-error { color: var(--danger); }
 .deletion-error:empty { position: absolute; }
 
-/* Keep the score and its qualification together when the table narrows. */
+/* Keep the results together when the table narrows. */
 @media (max-width: 760px) {
   :is(.overview-reports, .overview-sites, .lib-archive-table) :is(thead, tbody, tr, td, th) { display: block; }
   :is(.overview-reports, .overview-sites, .lib-archive-table) tr { display: grid; grid-template-columns: minmax(0, 1fr) min(5.8rem, 34%); gap: 0 12px; }

@@ -14,7 +14,7 @@ fn check_output(raw: &str) -> String {
 fn archived_html_matches_memory_with_stable_categories_rows_and_briefs() {
     let raw = r#"{
         "url":"https://example.test/entry?x=1&y=2",
-        "overallScore":47,
+        "overallScore":47,"scoreReliability":{"state":"measured"},"crawledPages":2,
         "categoryResults":[
             {"categoryId":"links","score":70,"passCount":1,"warnCount":1,"results":[
                 {"ruleId":"links-internal-broken","status":"pass","message":"good link"},
@@ -33,10 +33,13 @@ fn archived_html_matches_memory_with_stable_categories_rows_and_briefs() {
         ],
         "run":{"scoringVersion":11},
         "coverage":{"measured":2},
-        "extras":{"crawlIndex":{"rows":[{"url":"https://example.test/aaa","sources":["entry","link"]}],"coverage":{"measured":2}},
+        "extras":{"fixValidation":{"status":"completed"},"crawlIndex":{"rows":[{"url":"https://example.test/aaa","sources":["entry","link"]}],"coverage":{"measured":2}},
                   "data":{"one":"<&\"雪","two":[{},null]}}
     }"#;
     let html = check_output(raw);
+    assert!(html.contains("<dt>Audit health</dt>"));
+    assert!(html.contains("<dt>Coverage</dt><dd>Partial</dd>"));
+    assert!(!html.contains("/100") && !html.contains("/ 100"));
     let list_index = html.find("<ul class=\"rows\"").unwrap();
     let rows = &html[list_index..];
     for (a, b) in [

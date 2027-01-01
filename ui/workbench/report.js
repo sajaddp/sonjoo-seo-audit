@@ -2,8 +2,8 @@ import { brokenTargets } from '../studio/src/report/evidence.js';
 import { statusLabels, findingHash, fixHash, needsReview, defaultClass, severityBreakdown, searchable, searchRules } from '../studio/src/report/rules.js';
 import { SvelteMap } from 'svelte/reactivity';
 import { isolateLtr, language, translated, t } from './locale.js';
-import { auditHealth, citations } from './planning.js';
-import { api, affectedReach, classificationLabels, counted, inventoryBreakdown, destinationCounts, statusClasses, indexabilityNames, sharedTarget, conservativeScoreBounds, getInfo, issueAction, issueAdvice, provisionalScore, repairName, safeAddress, scoreHeadlineWithheld } from './core.js';
+import { citations } from './planning.js';
+import { api, categoryStatus, affectedReach, classificationLabels, counted, inventoryBreakdown, destinationCounts, statusClasses, indexabilityNames, sharedTarget, getInfo, issueAction, issueAdvice, repairName, safeAddress } from './core.js';
 
 const reasons = {
   'needs-browser': t('Browser rendering required'),
@@ -49,12 +49,12 @@ function findingMessage(row) {
   return t(row.message);
 }
 const scoringRoleLabels = {
-  measured: t('Scored'),
-  mixed: t('Scored and diagnostic evidence'),
+  measured: t('Measured'),
+  mixed: t('Measured and diagnostic evidence'),
   diagnostic: t('Diagnostic only'),
-  'not-applicable': t('Outside scoring scope'),
-  unmeasured: t('Missing score evidence'),
-  'unknown-applicability': t('Unknown scoring applicability'),
+  'not-applicable': t('Outside scope'),
+  unmeasured: t('Not measured'),
+  'unknown-applicability': t('Unknown applicability'),
 };
 const architectureIssues = {
   'links-broken-internal': 'broken',
@@ -191,18 +191,7 @@ export function reportSummary(context, entries, fixes) {
   const { result, audit } = context;
   const pages = result.coverage?.measured ?? result.crawledPages ?? audit?.pagesAudited;
   const count = (status) => entries.filter((entry) => entry.status === status).length;
-  const score = result.overallScore;
-  const headline = result.scoreHeadline;
   const reliability = result.scoreReliability;
-  const provisional = provisionalScore(result);
-  const bounds = conservativeScoreBounds(result);
-  const unavailable = ['unavailable', 'not-applicable'].includes(reliability?.state ?? result.scoreState);
-  const insufficient = scoreHeadlineWithheld(result) || headline?.state === 'withheld' ||
-    unavailable && !!bounds || bounds?.uninformative || provisional && !bounds;
-  const minimum = headline ? headline.state === 'provisional' : !insufficient && !!bounds;
-  const candidate = headline ? headline.value : minimum ? Number(bounds.lower) : score;
-  const value = !insufficient && !unavailable && Number.isFinite(candidate) && candidate >= 0 && candidate <= 100
-    ? candidate : null;
   const status = result.completionState === 'completed-with-gaps' ? t('Completed with gaps') : null;
   const failures = recordedOutcomeCount(result, 'measured', 'fail');
   const warnings = recordedOutcomeCount(result, 'measured', 'warn');
@@ -211,15 +200,15 @@ export function reportSummary(context, entries, fixes) {
     name: t('Pages checked'), value: pages, href: context.architectureAvailable ? '#crawl-explorer?measurement=measured' : null,
     detail: Number.isFinite(attempted) && attempted !== pages ? t('{count} attempted', { count: countFormat.format(attempted) }) : null,
   }];
-  for (const [name, outcome, scored] of [[t('Failed rules'), 'fail', failures], [t('Rules with warnings'), 'warn', warnings]]) {
+  for (const [name, outcome, measured] of [[t('Failed rules'), 'fail', failures], [t('Rules with warnings'), 'warn', warnings]]) {
     const diagnostic = recordedOutcomeCount(result, 'diagnostic', outcome);
     metrics.push({ name, value: count(outcome), href: '#report-findings?status=' + outcome,
-      detail: scored != null ? t('Page results · {scored} scored · {diagnostic} diagnostic', { scored: countFormat.format(scored), diagnostic: countFormat.format(diagnostic) }) : null });
+      detail: measured != null ? t('Page results · {measured} measured · {diagnostic} diagnostic', { measured: countFormat.format(measured), diagnostic: countFormat.format(diagnostic) }) : null });
   }
   const overview = {
-    health: auditHealth(result, pages, failures > 0 || warnings > 0), partial: provisional, metrics, insufficient,
-    score: value, minimum,
-    subset: provisional && Number.isFinite(score) ? score : null,
+    health: result.auditHealth ?? 'Insufficient data',
+    coverage: result.auditCoverage ?? 'Insufficient data',
+    metrics,
   };
   const browser = result.coverage?.browser;
   const inventory = context.architectureAvailable && result.extras.crawlIndex.coverage;
@@ -233,56 +222,33 @@ export function reportSummary(context, entries, fixes) {
   const breakdown = role => [counted(recordedOutcomeCount(result, role, 'fail'), 'failure'),
     counted(recordedOutcomeCount(result, role, 'warn'), 'warning')].join(' · ');
   const outcomes = failures == null || warnings == null ? null
-    : [[t('Scored checks'), breakdown('measured')], [t('Diagnostic checks'), breakdown('diagnostic')]];
-  const explain = (result.run?.scoringVersion ?? result.scoringVersion) >= 11;
+    : [[t('Measured checks'), breakdown('measured')], [t('Diagnostic checks'), breakdown('diagnostic')]];
   const focus = (result.reportSummary?.focusAreas ?? []).map((area) => {
     const name = t(area.name);
-    if (Number.isFinite(area.score)) {
-      const label = area.state === 'incomplete' ? ' (provisional)' : '';
-      return [name, `${area.score}/100${label}`];
-    }
-    if (area.state === 'not-selected') return [name, t('Not selected')];
-    if (area.state === 'not-applicable') return [name, t('Not applicable')];
-    if (area.state !== 'evidence-only') return [name, t('Not measured')];
+    if (area.state !== 'evidence-only') return [name, categoryStatus(area.state)];
     const finding = entries.find((entry) => entry.categoryId === area.categoryId);
     return [name, t('Evidence only'), finding && {
       href: findingHash(finding.id), label: `Evidence only. Review ${area.name} findings`,
     }];
   });
   const severity = issues || classes || outcomes || focus.length
-    ? { categories: issues, classes, outcomes, explain, focus } : null;
+    ? { categories: issues, classes, outcomes, focus } : null;
 
-  let scoreCoverage;
-  if (reliability?.state) {
-    const qualifier = {
-      incomplete: insufficient ? t('The available evidence cannot support an overall headline score.')
-        : minimum ? null
-        : t('Unresolved measurements may change the final result.'),
-      unavailable: t('A score could not be calculated from the available evidence.'),
-      'not-applicable': t('No scoring criterion applies to this evidence.'),
-    }[reliability.state];
-    const categoryCoverage = (result.categoryResults ?? []).filter(({ scoreCoverage }) => Number.isFinite(scoreCoverage?.categoryWeight))
-      .map(({ categoryName, categoryId, scoreCoverage }) =>
-        [categoryName ?? context.categoryNames.get(categoryId) ?? categoryId, `Weight ${scoreCoverage.categoryWeight} · measured ${scoreCoverage.measuredWeight} of ${scoreCoverage.applicableWeight} applicable criterion weight (${scoreCoverage.nominalWeight} nominal)`]);
-    scoreCoverage = {
-      qualifier, limited: reliability.crawlScopeLimited === true, categories: categoryCoverage,
-      facts: [
-        [t('Pages measured for scoring'), reliability.measuredPages],
-        [t('Pages with verified eligibility blockers'), reliability.blockedPages],
-        [t('Pages missing required measurements'), reliability.unmeasuredPages],
-        [t('Pages with unknown applicability'), reliability.unknownApplicabilityPages],
-        [t('Pages outside scoring scope'), reliability.notApplicablePages],
-        [t('Measured category weight'), reliability.measuredCategoryWeight],
-        [t('Applicable category weight'), reliability.applicableCategoryWeight],
-        [t('Nominal category weight'), reliability.nominalCategoryWeight],
-      ],
-    };
-  }
+  const measurements = reliability?.state ? {
+    limited: reliability.crawlScopeLimited === true,
+    facts: [
+      [t('Pages measured'), reliability.measuredPages],
+      [t('Pages with verified eligibility blockers'), reliability.blockedPages],
+      [t('Pages missing required measurements'), reliability.unmeasuredPages],
+      [t('Pages with unknown applicability'), reliability.unknownApplicabilityPages],
+      [t('Pages outside scope'), reliability.notApplicablePages],
+    ],
+  } : null;
   const caps = (result.scoreCap ?? result.extras?.scoreCap)?.caps ?? [];
   const waived = (result.waivedCaps ?? result.extras?.waivedCaps ?? [])
     .map(entry => typeof entry === 'string' ? entry : entry.reason ?? entry.id).filter(Boolean);
-  const coverage = result.ruleCoverage || scoreCoverage || caps.length || waived.length
-    ? { coverage: result.ruleCoverage, score: scoreCoverage, caps, waived, reasons } : null;
+  const coverage = result.ruleCoverage || measurements || caps.length || waived.length
+    ? { coverage: result.ruleCoverage, measurements, caps, waived, reasons } : null;
 
   const scope = result.extras?.crawlIndex?.scope?.mode;
   const run = { ...audit?.run, ...result.run };
@@ -337,7 +303,7 @@ export function reportSummary(context, entries, fixes) {
     coverage: [t('Rule coverage'), coverage],
   };
   const offer = context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
-      && !browser?.notice && value != null && Number.isSafeInteger(pages) && pages > 0;
+      && !browser?.notice && overview.coverage !== 'Insufficient data' && Number.isSafeInteger(pages) && pages > 0;
   // Send only rule identifiers, outcomes and counts. Never include captured
   // text, URLs, finding messages, configuration or the raw report.
   function chatSummary(question) {
@@ -350,7 +316,7 @@ export function reportSummary(context, entries, fixes) {
     }).filter(row => row.hits).sort((a, b) => b.hits - a.hits);
     const check = ({ id, status }) => ({ id, status });
     return {
-      pages, attempted, health: overview.health, partial: provisional, completedWithGaps: !!status,
+      pages, attempted, health: overview.health, partial: overview.coverage !== 'Complete', completedWithGaps: !!status,
       failedRules: count('fail'), warnings: count('warn'), notMeasured: count('not-measured'),
       topFixes: fixes.slice(0, 10).map(fix => ({
         id: fix.ruleId, status: needsReview(fix) ? 'needs-verification' : fix.status,
@@ -361,7 +327,7 @@ export function reportSummary(context, entries, fixes) {
     };
   }
   return {
-    widgets, pages, attempted, result, bounds, count, status, offer, broken, chatSummary, answer: askReport(entries, fixes, context.fixesByRule),
+    widgets, pages, attempted, result, count, status, offer, broken, chatSummary, answer: askReport(entries, fixes, context.fixesByRule),
     context, setup, settings, scope,
   };
 }

@@ -29,7 +29,8 @@ def verify_audit_brief(cli, workdir, target):
         return run.stdout
 
     clean = brief(target)
-    assert 'Insufficient evidence' in clean and 'No priority repairs recorded' in clean
+    assert 'Audit health: Insufficient data · Coverage: Partial' in clean and 'No priority repairs recorded' in clean
+    assert '/ 100' not in clean and 'Audit score' not in clean
     assert 'Page budget' not in clean and '--max-pages' not in clean
     brief(target + '?remove-title=1', '--fail-under', '100', code=1)
     verbose = cli(['audit', target, '--config', str(config), '--no-render', '--no-save', '--verbose'])
@@ -488,7 +489,7 @@ def main():
                     env=dict(pw_env, SCORING_TEST_DATABASE=str(pathlib.Path(tmp) / 'audits.db'),
                              SCORING_TEST_PYTHON=sys.executable), check=True, timeout=180,
                 )
-                checks.append('Browser scoring models: evidence-only setup, findings and exports, mixed scores, versioned comparisons, history, mobile, and accessibility')
+                checks.append('Browser scoring models: evidence-only setup, findings and exports, audit health, versioned comparisons, history, mobile, and accessibility')
                 verify_discovery_cli(cli, pathlib.Path(tmp), discovery_url)
                 checks.append('CLI discovery honors crawler configuration, and stored crawl analysis retains both discovery sources and capped coverage')
                 subprocess.run(
@@ -606,7 +607,7 @@ def main():
                              MODEL11_SCREENSHOTS=str((args.output / 'model11').resolve())),
                     check=True, timeout=180,
                 )
-                checks.append('Browser audit health: model 11 repair counterfactuals, intentional exclusions, blocked entry, saved and retained parity, provisional Dashboard and XML')
+                checks.append('Browser audit health: model 11 repair counterfactuals, intentional exclusions, blocked entry, saved and retained parity, partial coverage in dashboard and XML')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):

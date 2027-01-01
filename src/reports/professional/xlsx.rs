@@ -119,7 +119,7 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
         table.metric(
             "Audit type",
             "Fix validation".into(),
-            "The score applies to the selected checks",
+            "Only the selected checks were reviewed",
         )?;
     }
     if scope["mode"] == "linked" || scope["mode"] == "list" {
@@ -129,39 +129,17 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
             "Configured maximum",
         )?;
     }
-    let bounded = super::super::minimum_score(header).is_some();
-    table.metric(
-        if bounded {
-            "Minimum audit score"
-        } else {
-            "Overall score"
-        },
-        if !super::super::score_is_withheld(header)
-            && !super::super::provisional_score(header)
-            && !bounded
-            && header["overallScore"].is_number()
-        {
-            (&header["overallScore"]).into()
-        } else {
-            super::super::displayed_score(header).into()
-        },
-        if bounded {
-            "Lower endpoint of the recorded score interval"
-        } else {
-            "Recorded audit score for scored checks"
-        },
-    )?;
-    if header["scoringVersion"].is_number() {
-        table.metric("Scoring model", (&header["scoringVersion"]).into(), "")?;
-    }
+    let (health, completeness) = super::super::assessment(header);
+    table.metric("Audit health", health.into(), "Based on recorded issues")?;
+    table.metric("Coverage", completeness.into(), "Scope of the audit")?;
     if let Some(notice) = super::super::browser_notice(header) {
         table.metric("Browser coverage", notice.into(), "")?;
     }
-    for line in super::super::summary::score_reliability_lines(header) {
-        table.metric("Score reliability", line.as_str().into(), "")?;
+    for line in super::super::summary::measurement_lines(header) {
+        table.metric("Measurement details", line.as_str().into(), "")?;
     }
     for line in super::super::summary::category_coverage_lines(header) {
-        table.metric("Category score coverage", line.as_str().into(), "")?;
+        table.metric("Missing checks by category", line.as_str().into(), "")?;
     }
     let completion = match header["completionState"].as_str() {
         Some("completed-with-gaps") => "Completed with gaps",
@@ -169,15 +147,6 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
         _ => "Unavailable",
     };
     table.metric("Completion", completion.into(), "")?;
-    if !header["scoreCap"].is_null() {
-        let cap = &header["scoreCap"];
-        table.metric(
-            "Score cap",
-            cap.get("reason").unwrap_or(cap).into(),
-            "A recorded condition limited the overall score",
-        )?;
-    }
-
     let coverage = &header["coverage"];
     let rules = &header["ruleCoverage"];
     if scope["kind"] == "report" {
@@ -425,12 +394,11 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
         [
             ("Category", 29),
             ("Category ID", 17),
-            ("Score", 12),
             ("Passed", 12),
             ("Warnings", 12),
             ("Failed", 12),
             ("Unmeasured", 15),
-            ("Scoring", 16),
+            ("Scope", 18),
         ],
         1,
     )?;
@@ -439,10 +407,6 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
         let name = category["categoryName"]
             .as_str()
             .unwrap_or_else(|| super::super::category_name(id));
-        let scored = crate::engine::category_has_scored_results(category)
-            || header["scoringVersion"]
-                .as_u64()
-                .is_some_and(|version| version >= 10);
         let [passed, warned, failed, unmeasured] = super::super::category_counts(category);
         let count = |field, derived: u64| {
             if category["outcomes"].is_object() {
@@ -454,19 +418,14 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
         table.write([
             name.into(),
             id.into(),
-            if scored {
-                (&category["score"]).into()
-            } else {
-                Cell::Blank
-            },
             count("passCount", passed),
             count("warnCount", warned),
             count("failCount", failed),
             count("notMeasuredCount", unmeasured),
             if super::super::is_evidence_only_category(header, category) {
                 "Evidence only".into()
-            } else if super::super::provisional_category(header, category) {
-                "Provisional".into()
+            } else if category["scoreState"] == "not-applicable" {
+                "Not applicable".into()
             } else {
                 Cell::Blank
             },
@@ -595,7 +554,7 @@ fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
             ("Worst outcome", 16),
             ("Category", 27),
             ("Affected URLs", 17),
-            ("Estimated lost points", 23),
+            ("Priority reason", 37),
             ("Recorded observation", 52),
             ("Recommended fix", 62),
             ("Rule ID", 36),
@@ -604,7 +563,7 @@ fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
         ],
         1,
     )?;
-    table.wrap_columns(&[2, 6, 7]);
+    table.wrap_columns(&[2, 5, 6, 7]);
     for (position, finding) in source.iter().enumerate() {
         let mut outcome = finding["status"].as_str().unwrap_or_default().to_owned();
         if let Some((failed, warnings)) = finding["failedPages"]
@@ -616,16 +575,13 @@ fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
         if let Some(role) = super::super::role_label(finding) {
             outcome.push_str(&format!(" · {role}"));
         }
-        if let Some(reason) = finding["priorityReason"].as_str() {
-            outcome.push_str(&format!(" · {reason}"));
-        }
         table.write([
             (position + 1).into(),
             (&finding["ruleName"]).into(),
             outcome.into(),
             (&finding["categoryName"]).into(),
             (&finding["affectedUrls"]).into(),
-            (&finding["estimatedPoints"]).into(),
+            (&finding["priorityReason"]).into(),
             (&finding["evidence"]).into(),
             (&finding["recommendation"]).into(),
             (&finding["ruleId"]).into(),
@@ -817,7 +773,7 @@ fn issue_rows(workbook: &mut Workbook, issue: &ExportIssue) -> Result<()> {
             if advisory {
                 ("Recorded status", 17)
             } else {
-                ("Score", 11)
+                ("Check type", 22)
             },
             ("Recorded observation", 51),
             (
@@ -849,7 +805,11 @@ fn issue_rows(workbook: &mut Workbook, issue: &ExportIssue) -> Result<()> {
                 } else {
                     (&row["status"]).into()
                 },
-                (&row[if advisory { "status" } else { "score" }]).into(),
+                if advisory {
+                    (&row["status"]).into()
+                } else {
+                    super::super::role_label(row).unwrap_or("Unknown").into()
+                },
                 (&row["message"]).into(),
                 (&row["recommendation"]).into(),
                 record.into(),
@@ -1232,6 +1192,12 @@ mod tests {
         assert!(workbook.contains(r#"name="Categories""#));
         assert!(workbook.contains(r#"name="Issues""#));
         let issues = entry(&mut archive, "xl/worksheets/sheet3.xml");
+        let summary = entry(&mut archive, "xl/worksheets/sheet1.xml");
+        assert!(summary.contains("Audit health") && summary.contains("Coverage"));
+        assert!(!summary.contains("Overall score") && !summary.contains(">87<"));
+        let categories = entry(&mut archive, "xl/worksheets/sheet2.xml");
+        assert!(!categories.contains("Score") && !categories.contains(">90<"));
+        assert!(!issues.contains("Estimated lost points"));
         assert!(issues.contains("core-title-present"));
         assert!(issues.contains("Provide a page-specific title."));
         assert!(issues.contains(r#"<autoFilter ref="A1:K2""#));
@@ -1242,6 +1208,7 @@ mod tests {
         let mut report = fixture("report", None);
         report.header["reportSummary"]["repairQueue"] = serde_json::json!([{
             "ruleId":"core-title-present","ruleName":"Title present","status":"fail",
+            "priorityReason":"Access barrier","estimatedPoints":29,
             "classification":"opportunity","checkedUrls":1200,"scoringRole":"mixed","affectedUrls":1000,"failedPages":1,"warningPages":999
         }]);
         let mut output = Vec::new();
@@ -1251,9 +1218,10 @@ mod tests {
         assert!(sheet.contains(r#"<autoFilter ref="A1:K2""#));
         assert_eq!(cell(&sheet, "J2").as_deref(), Some("opportunity"));
         assert!(sheet.contains(r#"r="K2""#));
+        assert_eq!(cell(&sheet, "F2").as_deref(), Some("Access barrier"));
         assert_eq!(
             cell(&sheet, "C2").as_deref(),
-            Some("fail · 1 failed, 999 with warnings · Scored and diagnostic evidence")
+            Some("fail · 1 failed, 999 with warnings · Measured and diagnostic evidence")
         );
     }
 
@@ -1373,6 +1341,8 @@ mod tests {
         assert!(parts.len() > 1);
         let reconstructed: Value = serde_json::from_str(&parts.concat()).unwrap();
         assert_eq!(reconstructed["details"]["observation"], evidence);
+        assert!(reconstructed.get("score").is_none());
+        assert_eq!(cell(&rows, "C1").as_deref(), Some("Check type"));
         let second_issue: Value =
             serde_json::from_str(&cell(&rows, &format!("H{}", parts.len() + 2)).unwrap()).unwrap();
         assert_eq!(second_issue["pageUrl"], "https://example.test/b");

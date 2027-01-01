@@ -41,7 +41,7 @@
 .lib-toolbar { padding-block: 10px 18px; align-items: end; }
 .lib-toolbar label { min-width: min(100%, 10rem); max-width: 100%; }
 .lib-toolbar :is(input, select) { width: 100%; }
-.lib-toolbar .label, .lib-meta, .lib-results-count, .lib-comparison-note, .lib-archive-note, .lib-monitor-summary { font-size: var(--meta-size); }
+.lib-toolbar .label, .lib-meta, .lib-results-count, .lib-archive-note, .lib-monitor-summary { font-size: var(--meta-size); }
 .lib-meta { display: block; margin-block-start: 3px; color: var(--muted); }
 .lib-toolbar label:first-child { flex: 1 1 18rem; }
 .lib-toolbar input[type="search"] { background: var(--subtle); border-radius: 999px; padding-inline: 16px; }
@@ -55,8 +55,6 @@
 .lib-identity > div { min-width: 0; }
 .lib-strong-link { color: var(--ink); font-weight: 700; }
 .lib-site-icon { color: var(--muted); }
-.lib-score strong { font-size: 1.0625rem; }
-.lib-score small, .lib-score-link small { color: var(--muted); font-size: .8rem; }
 .lib-primary-cell { width: 28%; }
 .lib-end { text-align: end; }
 .lib-small-button { font-size: .8125rem; white-space: nowrap; }
@@ -68,15 +66,13 @@
 .lib-state-link:hover .pill { text-decoration: underline; }
 .lib-number { font-weight: 650; }
 .lib-site-compact, .lib-archive-compact { display: none; }
-.lib-comparison-note { margin-block-end: 10px; }
 .lib-archive-note, .lib-more, .lib-pagination { margin-block-start: 10px; }
 .lib-pagination { justify-content: space-between; }
-.site-trend { display: block; width: 80px; fill: none; stroke: var(--accent); stroke-width: 2; }
 .lib-trend-details { padding-block: 12px; gap: 12px 32px; }
 .lib-trend-details > a { margin-inline-start: auto; }
 .lib-history-plot { color: var(--muted); padding-block: 10px; }
 .lib-history-plot svg { width: 100%; height: 142px; overflow: visible; }
-.lib-chart-axes { display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: stretch; }
+.lib-chart-axes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px; align-items: stretch; }
 .lib-chart-labels { display: flex; flex-direction: column; justify-content: space-between; padding-block: 4px 10px; text-align: end; font-size: .75rem; }
 .lib-chart-times { display: flex; justify-content: space-between; gap: 18px; padding-inline: 2rem 8px; font-size: .78rem; }
 .lib-grid-line { stroke: var(--line); vector-effect: non-scaling-stroke; }

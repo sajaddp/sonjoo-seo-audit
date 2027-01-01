@@ -1335,7 +1335,7 @@ fn page_indexability(
 }
 
 // The dashboard and its immutable inventory keys are published in one transaction.
-pub(crate) const INVENTORY_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "/inventory-1");
+pub(crate) const INVENTORY_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "/inventory-2");
 
 fn inventory_columns() -> impl Iterator<Item = &'static str> {
     columns(true).chain(["customExtraction"])

@@ -1,7 +1,7 @@
 <script>
   import { t } from '../../../workbench/locale.js';
   import { counted, formatDate, reportHref } from '../../../workbench/core.js';
-  import { binding, cadence, magnitude, pathFor } from '../../../workbench/library.js';
+  import { binding, cadence, pathFor } from '../../../workbench/library.js';
   import Table from './Table.svelte';
   import Icon from '../Icon.svelte';
   import MonitorTiming from './MonitorTiming.svelte';
@@ -123,7 +123,6 @@
               {#if run.monitorResult}{run.monitorResult}
               {:else if run.status === 'completed' && (!run.baselineId || !run.auditId)}<span>{t('Comparable evidence unavailable')}</span>{/if}
               {#if run.error}<p class="muted">{run.error}</p>{/if}
-              {#if run.baselineId && Number.isFinite(run.scoreDelta)}<span>{magnitude(run.scoreDelta)} {t('points')}</span>{/if}
               {#if Number.isFinite(run.regressedRules)}<span>{counted(run.regressedRules, 'regressed rule')}</span>{/if}
             </div></td>
             <td>{#if run.auditId}<a class="lib-strong-link" href={reportHref(run.auditId)}>{t('Open report')}</a>{:else}—{/if}</td>

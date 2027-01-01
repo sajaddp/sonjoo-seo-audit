@@ -116,7 +116,7 @@ When a page finishes loading, Sonjoo can start another page during the settling 
 
 The crawler limits a host to one new request at a time after a 429 or 503, or after two consecutive slow or overloaded responses. It uses recent successful response times to detect a sustained slowdown. Three healthy responses restore the configured concurrency ceiling. Global, per-host and robots delays still apply. Open **Collection details** in Activity to see the latest change and its reason.
 
-For an authorized staging crawl, `--staging` disables robots-based crawl exclusions and the robots crawl delay, and treats intentionally restricted pages as outside public eligibility. `--ignore-crawl-delay` bypasses the delay specified by robots policy and keeps the normal crawl exclusions and configured pacing. See [scoring and coverage](../dashboard-reports/#understand-scores-and-coverage).
+For an authorized staging crawl, `--staging` disables robots-based crawl exclusions and the robots crawl delay, and treats intentionally restricted pages as outside public eligibility. `--ignore-crawl-delay` bypasses the delay specified by robots policy and keeps the normal crawl exclusions and configured pacing. See [health and coverage](../dashboard-reports/#understand-audit-health-and-coverage).
 
 ## Resume collection or reevaluate a snapshot
 

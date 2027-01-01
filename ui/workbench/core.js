@@ -1,4 +1,4 @@
-import { isolateLtr, language, translated, t } from './locale.js';
+import { language, translated, t } from './locale.js';
 export const classificationLabels = { issue: t('Issue'), warning: t('Warning'), opportunity: t('Opportunity') };
 
 export async function api(path, options) {
@@ -94,33 +94,11 @@ export function scoringModelLabel(version) {
   return Number.isInteger(version) && version > 0 ? t('Scoring model') + ' v' + version : 'Scoring model unrecorded';
 }
 
-export function scoreHeadlineWithheld(report) {
-  return report?.scoreHeadlineAvailable === false;
-}
-
-export function provisionalScore(report) {
-  const state = report?.scoreReliability?.state ?? report?.scoreState;
-  return state === 'incomplete' || !state && report?.completionState === 'completed-with-gaps';
-}
-
-export function conservativeScoreBounds(report) {
-  const { state, lowerBound, upperBound, blockedPages } = report?.scoreReliability ?? {};
-  if (!provisionalScore(report) && !scoreHeadlineWithheld(report)
-      && (state ?? report?.scoreState) !== 'unavailable') return null;
-  if (![report.overallScoreExact, report.overallScore, report.score]
-    .some((value) => Number.isFinite(value) && value >= 0 && value <= 100)
-      && !(Number.isInteger(blockedPages) && blockedPages > 0)) return null;
-  if (!Number.isFinite(lowerBound) || !Number.isFinite(upperBound)
-      || lowerBound < 0 || lowerBound > upperBound || upperBound > 100) return null;
-  let cents = Math.round(lowerBound * 100);
-  if (cents / 100 > lowerBound) cents--;
-  let upperCents = Math.round(upperBound * 100);
-  if (upperCents / 100 < upperBound) upperCents++;
-  return {
-    lower: (cents / 100).toFixed(2),
-    upper: (upperCents / 100).toFixed(2),
-    uninformative: upperBound - lowerBound >= 50,
-  };
+export function categoryStatus(state) {
+  return t({
+    measured: 'Measured', incomplete: 'Partial', 'evidence-only': 'Evidence only',
+    'not-applicable': 'Not applicable', 'not-selected': 'Not selected',
+  }[state] ?? 'Not measured');
 }
 
 export function issueAction({ ruleId, status }) {
@@ -191,21 +169,6 @@ export function affectedReach(fix, formatCount = counted) {
   const pages = formatCount(fix.affectedUrls, sharedTarget(fix) || destinations ? 'referring page' : 'observed URL');
   if (!destinations) return pages;
   return formatCount(destinations.observed, 'broken destination') + (destinations.sampled ? label(' in sample') : '') + ' · ' + pages;
-}
-
-export function minimumScore(report) {
-  const bounds = conservativeScoreBounds(report);
-  return bounds && !bounds.uninformative && !scoreHeadlineWithheld(report) && provisionalScore(report)
-    ? bounds.lower : null;
-}
-
-export function historyScoreNote(report, compact = false) {
-  const minimum = minimumScore(report);
-  if (minimum != null) {
-    return compact ? t('Provisional') : `${t('Minimum audit score')} ${isolateLtr(`${minimum} / 100`)}`;
-  }
-  return scoreHeadlineWithheld(report) || provisionalScore(report) || conservativeScoreBounds(report)
-    ? t('Insufficient evidence') : null;
 }
 
 export function latestModelHistory(points) {
@@ -306,6 +269,9 @@ export function inventoryBreakdown(coverage, key, labels) {
 }
 
 export function chartPoints(history) {
-  return latestModelHistory(history).filter(point => !historyScoreNote(point)
-    && Number.isFinite(Date.parse(point.date)) && Number.isFinite(point.score));
+  const points = latestModelHistory(history);
+  const gap = points.findLastIndex(point => !Number.isFinite(Date.parse(point.date))
+    || ['unavailable', 'not-applicable'].includes(point.scoreState)
+    || !Number.isSafeInteger(point.failedCount) || point.failedCount < 0);
+  return points.slice(gap + 1);
 }

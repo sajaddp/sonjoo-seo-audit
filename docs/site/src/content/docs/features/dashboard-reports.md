@@ -5,7 +5,7 @@ description: Match Search Console and GA4 data to URLs, review audit evidence, c
 
 On your first visit, **Home** shows the audit form. Enter a URL to start without creating a project. Once you save an audit, Home shows recent reports, the latest audit’s page check results and suggested repairs. Select a priority issue to see its evidence or **Open report** for the full summary. With multiple sites, use the site filter to narrow the overview. Your selection stays in the URL.
 
-Use **Sites** to open a site's latest audit, issues, page inventory, score history, profiles and scheduling. Use the arrow beside the site name in the header to search for another domain. **Reports** lists saved audits, **Activity** shows live runs, and **Schedules** manages recurring crawls. **Log analysis** has independent projects that can span multiple hosts.
+Use **Sites** to open a site's latest audit, issues, page inventory, failed checks over time, profiles and scheduling. Use the arrow beside the site name in the header to search for another domain. **Reports** lists saved audits, **Activity** shows live runs, and **Schedules** manages recurring crawls. **Log analysis** has independent projects that can span multiple hosts.
 
 On desktop, the sidebar puts the current report or project tools first. Expand **Workspace** for the main destinations. **Collapse navigation** and **Expand navigation** control the width throughout the app. On small screens, use the menu for the workspace and the **Report section** or **Log view** selector for the current tool.
 
@@ -55,27 +55,23 @@ In a report, use **Export report → Repair tracker · Excel** for an offline co
 
 ## Customize the summary
 
-In **Summary → Customize summary**, choose which sections to show and move them up or down. The layout applies to reports in this browser. **Reset layout** restores the defaults. Hidden coverage remains available for review. Sections require the corresponding recorded data. These choices never change the score or exported report.
+In **Summary → Customize summary**, choose which sections to show and move them up or down. The layout applies to reports in this browser. **Reset layout** restores the defaults. Hidden coverage remains available for review. Sections require the corresponding recorded data. These choices never change the saved findings or exported report.
 
 When you switch audits for the same site, compatible investigation filters follow you. If a section needs evidence that the selected audit lacks, the dashboard explains the change. Before replacing a temporary report, you can open it in another tab to review or export it, cancel, or continue. Export it before continuing. Opening another tab does not save it.
 
-## Understand scores and coverage
+## Understand audit health and coverage
 
-Start with **Audit health** in **Summary**. The label describes this audit’s evidence and scope. Even a high numeric score can coexist with a serious problem.
+Start with **Audit health** in **Summary**. It reflects the severity and reach of recorded issues.
 
 - **Critical** — A verified access or indexing blocker affects the public entry page or at least half the public pages with known accessibility.
-- **Poor** — Other verified public pages are blocked, a high-priority safety or access issue is confirmed, or a scored repair has failures on at least two pages and at least half the pages checked.
-- **Needs attention** — Other scored failures or warnings, or confirmed diagnostic failures, need review.
+- **Poor** — Other verified public pages are blocked, a high-priority safety or access issue is confirmed, or a measured issue has failures on at least two pages and at least half the pages checked.
+- **Needs attention** — Other measured failures or warnings, or confirmed diagnostic failures, need review.
 - **Healthy** — The measured scope has no significant findings. Diagnostic warnings alone do not lower this status.
 - **Insufficient data** — The audit lacks enough evidence to assess health. For example, a targeted recheck covers only selected rules. Verified public blockers still surface even with incomplete data.
 
-Open **Score details** for the numbers. History, comparisons and CI continue to use numeric scores.
+**Coverage** describes how much evidence the audit captured. **Complete** applies to the recorded scope. **Partial** means the audit was limited or some measurements are missing. **Insufficient data** means Sonjoo could not establish coverage. A verified blocker can still be **Critical**.
 
-Sonjoo combines applicable, measured findings into a technical website audit-health score. Search rankings require separate evidence. Rules and categories have explicit weights. Related checks share a construct to avoid duplicating a penalty. A verified blocker affects the intended public pages it reaches. A confirmed foundational blocker on the public entry limits the overall score. Optional features, diagnostics and advisory observations retain their evidence. [Scoring methodology and rule evidence](../../guides/scoring-methodology/)
-
-Read rule and page coverage, applicability and crawl stop reasons alongside the score. See [score reliability](../../guides/reports-and-coverage/#understand-score-reliability) for what the dashboard displays when measurements are incomplete or unavailable.
-
-Saved audits retain the original score and evidence. Numeric deltas require compatible measured scores and comparable scope. [Coverage fields and examples](../../guides/reports-and-coverage/#what-does-coverage-mean) · [Historical comparisons](../history-scheduling/#compare-audit-findings-and-score-trends)
+Review [coverage and limitations](../../guides/reports-and-coverage/#what-does-coverage-mean) before [comparing audits](../history-scheduling/#compare-audit-findings-and-issue-trends). Automation can still use the [numeric scoring model](../../guides/scoring-methodology/).
 
 ## Distinguish crawl results from rule results
 
@@ -103,7 +99,7 @@ Use **Classification** to separate issues, warnings and opportunities. Set the c
 
 Search for a broken link by its destination, a path such as `/gone`, or a response code such as `404`. Search results keep their original priority numbers. Choose **Reset filters** after an empty search or **All issues** in the summary to see the full queue.
 
-Category weights determine how much each category contributes to the score. Your repair preferences set the first level of priority. Within a level, confirmed delivery, indexing and immediate safety risks come first. A public page returning HTTP 500 and a confirmed broken internal link take precedence over missing response security headers, even when those headers affect more pages. Sonjoo can group repeated header failures on one origin under **Review server security headers**. Check each rule before changing the server or CDN configuration. The shared cause is a hypothesis.
+Your repair preferences set the first level of priority. Within a level, confirmed delivery, indexing and immediate safety risks come first. A public page returning HTTP 500 and a confirmed broken internal link take precedence over missing response security headers, even when those headers affect more pages. Sonjoo can group repeated header failures on one origin under **Review server security headers**. Check each rule before changing the server or CDN configuration. The shared cause is a hypothesis.
 
 **Share of measured pages** divides the distinct source pages with a warning or failure by all source pages measured for that rule. A sample alone cannot establish the percentage. Expand **Affected pages by indexability** to inspect a group or download its CSV. Unknown includes pages without a usable inventory observation. Site-wide targets and grouped repairs have separate counts.
 
@@ -111,7 +107,7 @@ When several pages link to the same broken destination, select **Inspect referri
 
 A verified shared destination can connect several rules. For example, a broken link and image may reference the same missing URL. Open the affected rules to review each source page. Sonjoo counts overlapping URLs once and leaves the combined point estimate empty. A repeated title can suggest a shared template. Check the source of each title before treating that hypothesis as a cause.
 
-Some scoring issues show estimated points. The estimate describes the score change from correcting that finding while holding the other measured evidence constant. Repairs can still matter when no point estimate applies. Use **Repair priorities and classification** in a crawl profile or **Repair priorities and classification for this audit** in **New audit** to raise, lower, or hide rules in the queue. Their recorded findings remain available for investigation. [Crawl profiles](../history-scheduling/#save-crawl-profiles-for-a-site)
+Use **Repair priorities and classification** in a crawl profile or **Repair priorities and classification for this audit** in **New audit** to raise, lower, or hide rules in the queue. Their recorded findings remain available for investigation. [Crawl profiles](../history-scheduling/#save-crawl-profiles-for-a-site)
 
 ### Plan repairs
 
@@ -120,9 +116,9 @@ Open **Issues → Prioritized fixes → Impact and effort**. The table counts ea
 - **Impact** starts at moderate for a failure and limited for a warning. A site-wide issue or multiple affected URLs raise it one level. Access and safety blockers take priority. Review uncertain findings under **Verify first**.
 - **Estimated effort** starts at small for a single title or description edit, medium for a shared fix or template review, and large for an HTTPS migration. **Unknown** means there is no reliable estimate. Choose a different band for your team or **Automatic** to undo it.
 
-Estimates last only while this report is open. They do not change the score, queue order or saved preferences.
+Estimates last only while this report is open. They leave queue order and saved preferences unchanged.
 
-Select a prioritized fix and choose **Copy for writer or AI** to hand off one issue. The brief is always in English, even when the dashboard uses another language. URLs and quoted site content stay in their original form. The brief contains the rule ID, status, estimated points, suggested fix, and available per-URL issue evidence from the saved or retained report. The dashboard collects up to 100 rule and URL pairs and 64,000 characters of URL evidence. A limit notice tells you when to use the full issue export. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
+Select a prioritized fix and choose **Copy for writer or AI** to hand off one issue. The brief is always in English, even when the dashboard uses another language. URLs and quoted site content stay in their original form. The brief contains the rule ID, status, suggested fix, and available per-URL issue evidence from the saved or retained report. The dashboard collects up to 100 rule and URL pairs and 64,000 characters of URL evidence. A limit notice tells you when to use the full issue export. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
 
 In **Issues → All checks**, search by rule ID, name or message and filter by category or outcome. Open an issue to read the recommendation and recorded evidence. Where the report retains page evidence, expand or page through affected URLs. Aggregate reports can show only example URLs at first. The [per-rule page results](../../api/runs-and-findings/) provide drill-down for retained or saved reports. Deep links use `#finding-<rule-id>` in the dashboard, such as `#finding-core-title-present`. The [rule catalog entry for `core-title-present`](../rules/core/#core-title-present) describes the check independently of any run.
 
@@ -190,7 +186,7 @@ Segments may overlap. The same URL can count in several segments, so their total
 
 ### Review trends and optional data
 
-Open **Score and coverage history** in a saved summary or **Affected page history** on a finding. Select a date to inspect that report. Changes require compatible measurement settings, versions and coverage. In **Compare → Compare multiple sites**, add up to four saved audits to the current report, filter by category and choose a rule cell for evidence.
+Open **Audit history** in a saved summary or **Affected page history** on a finding. Select a date to inspect that report. Changes require compatible measurement settings, versions and coverage. In **Compare → Compare multiple sites**, add up to four saved audits to the current report, filter by category and choose a rule cell for evidence.
 
 For a keyword check, open **Summary → Google rank history**. Enter the keyword, location and device. Each lookup uses SerpApi quota and checks the first organic results page for the site's host. If the host is absent, its position is unknown. This browser retains the latest 200 observations per site. Use **Clear site history** to remove them.
 
@@ -347,7 +343,7 @@ The **Validation** tab shows both observations and links to the original and new
 
 For an original failure or warning with URL evidence, choose **Open original evidence** to go straight to that issue on the recorded page. Choose **Back to validation** to return to the comparison.
 
-Completed validations appear in **Reports** alongside the original audit. Their scores cover the selected checks. Site trends and automatic comparisons use ordinary audits. If the run could not collect any usable evidence, **Activity** explains the inconclusive result and links back to the original audit. [Fix validation API](../../api/runs-and-findings/#validate-a-fix)
+Completed validations appear in **Reports** alongside the original audit. They cover only the selected checks. Site trends and automatic comparisons use ordinary audits. If the run could not collect any usable evidence, **Activity** explains the inconclusive result and links back to the original audit. [Fix validation API](../../api/runs-and-findings/#validate-a-fix)
 
 ## Choose a report format
 

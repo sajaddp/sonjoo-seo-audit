@@ -3,9 +3,9 @@
   import { counted } from '../../../workbench/core.js';
   import SummaryFacts from './SummaryFacts.svelte';
 
-  let { coverage, score, caps, waived, reasons } = $props();
+  let { coverage, measurements, caps, waived, reasons } = $props();
   const entries = $derived(coverage ? [
-    [t('Scored'), coverage.measuredResults, 'measured'],
+    [t('Measured'), coverage.measuredResults, 'measured'],
     [t('Advisory'), coverage.advisoryResults, 'advisory'],
     [t('Diagnostic'), coverage.diagnosticResults, 'advisory'],
     [t('Not measured'), coverage.notMeasuredResults, 'unmeasured'],
@@ -50,27 +50,20 @@
     </details>
   </section>
 {/if}
-{#if score}
+{#if measurements}
   <section class="report-summary-block">
-    <h3>{t('Score coverage')}</h3>
-    {#if score.qualifier}<p class="muted">{score.qualifier}</p>{/if}
-    {#if score.limited}<p class="muted">{t('Coverage is limited to the recorded crawl.')}</p>{/if}
-    <SummaryFacts items={score.facts}/>
-    {#if score.categories.length}
-      <details class="report-disclosure">
-        <summary>{t('Coverage by category')}</summary>
-        <SummaryFacts items={score.categories}/>
-      </details>
-    {/if}
+    <h3>{t('Page coverage')}</h3>
+    {#if measurements.limited}<p class="muted">{t('Coverage is limited to the recorded crawl.')}</p>{/if}
+    <SummaryFacts items={measurements.facts}/>
   </section>
 {/if}
 {#if caps.length || waived.length}
-  <section class="report-summary-block report-score-note">
-    <h3>{t('Foundational score limits')}</h3>
+  <section class="report-summary-block report-blockers">
+    <h3>{t('Eligibility blockers')}</h3>
     {#if caps.length}
       <ul>
         {#each caps as entry}
-          <li><strong>{Number.isFinite(entry.ceiling) ? 'Ceiling of ' + entry.ceiling + '/100' : t('Eligibility blocker')}</strong>{entry.reason ? ' · ' + entry.reason : ''}</li>
+          <li>{entry.reason || t('Eligibility blocker')}</li>
         {/each}
       </ul>
     {/if}

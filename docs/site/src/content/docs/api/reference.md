@@ -48,7 +48,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
 | `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |
 | `GET` | `/api/domains` | List audited domains with current scores and recent movement. |
-| `GET` | `/api/domains/:domain/trend` | Read the domain's score history in chronological order. |
+| `GET` | `/api/domains/:domain/trend` | Read failed checks, warnings, pages audited and score history in chronological order. |
 | `GET` | `/api/profiles` | List named crawl profiles. Use `url` to select one exact website origin. |
 | `POST` | `/api/profiles` | Create a named crawl profile. |
 | `GET` | `/api/profiles/:id` | Read a saved crawl profile. |

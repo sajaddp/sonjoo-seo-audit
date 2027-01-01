@@ -1,8 +1,8 @@
 <script module>
   import { isolateLtr, t } from '../../../workbench/locale.js';
 
-  export function scoreHistoryTitle(domain, count) {
-    return t(count === 1 ? '{domain} · {count} scored audit' : '{domain} · {count} scored audits', {
+  export function failureHistoryTitle(domain, count) {
+    return t(count === 1 ? '{domain} · Failed checks in {count} audit' : '{domain} · Failed checks in {count} audits', {
       domain: isolateLtr(domain), count,
     });
   }
@@ -10,9 +10,8 @@
 
 <script>
   import { onMount } from 'svelte';
-  import Score from '../library/Score.svelte';
-  import ScoreChart from '../library/ScoreChart.svelte';
-  import { api, chartPoints, domainTrendPath, formatDate, historyScoreNote, reportHref, scoringModelLabel } from '../../../workbench/core.js';
+  import FailureChart from '../library/FailureChart.svelte';
+  import { api, chartPoints, domainTrendPath, formatDate, counted, reportHref } from '../../../workbench/core.js';
   import { subscribeRun } from '../../../workbench/live.js';
   import Icon from '../Icon.svelte';
   import SiteMark from '../SiteMark.svelte';
@@ -132,7 +131,7 @@
   <div class="overview-feedback"><p role="alert">{t(message)}</p><button type="button" {onclick}>{t('Retry')}</button></div>
 {/snippet}
 {#snippet historyLinks(compare)}
-  {@render detail('/history?' + new URLSearchParams({domain: audit.domain}), 'Score history')}
+  {@render detail('/history?' + new URLSearchParams({domain: audit.domain}), 'Audit history')}
   {#if compare}{@render detail(report + '#audit-comparison', 'Compare audits')}{/if}
 {/snippet}
 
@@ -191,7 +190,7 @@
         {#await historyPoints then trend}
           {#if trend.points.length < 2}<div class="row health-links">{@render historyLinks(trend.compare)}</div>{/if}
         {:catch}
-          <p class="muted">{t('Score history is unavailable.')}</p>
+          <p class="muted">{t('History unavailable')}</p>
         {/await}
       {/if}
     </section>
@@ -200,10 +199,10 @@
         {#if trend.points.length > 1}
           <div class="health-plot">
             <div class="overview-subhead">
-              <h3>{scoreHistoryTitle(audit.domain, trend.points.length)}</h3>
+              <h3>{failureHistoryTitle(audit.domain, trend.points.length)}</h3>
               {@render historyLinks(trend.compare)}
             </div>
-            <ScoreChart points={trend.points}/>
+            <FailureChart points={trend.points}/>
           </div>
         {/if}
       {:catch}
@@ -229,21 +228,14 @@
   <div class="overview-site-list">
     <section class="overview-sites" aria-labelledby="portfolio-title">
       <header><h2 id="portfolio-title">{t('Latest results by site')}</h2>{@render detail('/sites', 'All sites')}</header>
-      <DataTable label={t('Recent sites')} headers={['Site', 'Pages', 'Latest score', 'Change', 'History']}>
-        {#each domains.filter(item => item.latest).slice(0, 6) as {domain, latest, scoreDelta, auditCount, scoringModelChanged} (domain)}
+      <DataTable label={t('Recent sites')} headers={['Site', 'Pages', 'Failed checks', 'Compare audits', 'History']}>
+        {#each domains.filter(item => item.latest).slice(0, 6) as {domain, latest, auditCount} (domain)}
           {const href = $derived(reportHref(latest.auditId))}
-          {const note = $derived(historyScoreNote(latest, true))}
           <tr>
             <td><a class="site-anchor" href={'/sites?' + new URLSearchParams({ domain })}><SiteMark value={domain} /><bdi>{domain}</bdi></a></td>
             <td>{latest.pagesAudited}<span class="overview-unit">{t(latest.pagesAudited === 1 ? ' page' : ' pages')}</span></td>
-            <td><a {href} class={{ uncertain: !!note }}><Score audit={latest} value={latest.overallScore} /></a></td>
-            <td>
-              {#if Number.isFinite(scoreDelta) && !scoringModelChanged}
-                <a href={href + '#audit-comparison'} title={t('Compare scopes and settings before interpreting score changes')}>
-                  {isolateLtr((scoreDelta > 0 ? '+' : '') + scoreDelta)}{t(' pts')}
-                </a>
-              {:else}<span class="muted">{scoringModelChanged ? t('Model changed') : '—'}</span>{/if}
-            </td>
+            <td><a {href}>{latest.failedCount == null ? '—' : counted(latest.failedCount,'failure')}</a></td>
+            <td>{#if auditCount > 1}<a href={href + '#audit-comparison'}>{t('Compare')}</a>{:else}—{/if}</td>
             <td><a href={'/history?' + new URLSearchParams({domain})}>{t(auditCount === 1 ? '{count} audit' : '{count} audits', { count: auditCount })}</a></td>
           </tr>
         {/each}
@@ -259,10 +251,9 @@
       {@render detail('/history' + (domain ? '?domain=' + encodeURIComponent(domain) : ''), 'All reports')}
     </header>
     <div class="overview-report-body">
-      <DataTable label={t('Recent audit reports')} headers={['Website', 'Date', 'Pages', 'Score']}>
+      <DataTable label={t('Recent audit reports')} headers={['Website', 'Date', 'Pages', 'Failed checks']}>
         {#each rows as row (row.auditId)}
           {const validation = $derived(row.source === 'validation')}
-          {const note = $derived(!validation && historyScoreNote(row))}
           <tr>
             <td><div>
               <a href={reportHref(row.auditId) + (validation ? '#fix-validation' : '')}><SiteMark value={reportTitle(row)} /><bdi>{reportTitle(row)}</bdi></a>
@@ -273,12 +264,7 @@
             </div></td>
             <td><AuditStamp id={row.auditId} date={row.startedAt} /></td>
             <td>{row.pagesAudited}</td>
-            <td><div>
-              <strong class={['overview-result', { uncertain: !!note }]} title={note || null}>
-                {#if validation}{t('Scoped')}{:else}<Score audit={row} value={row.overallScore} />{/if}
-              </strong>
-              {#if !validation}<small class="overview-origin muted">{scoringModelLabel(row.scoringVersion)}</small>{/if}
-            </div></td>
+            <td><strong>{row.failedCount == null ? '—' : counted(row.failedCount,'failure')}</strong></td>
           </tr>
         {/each}
       </DataTable>

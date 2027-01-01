@@ -82,19 +82,19 @@ try {
   const presentation = await page.evaluate((source) => {
     const root = new DOMParser().parseFromString(source, 'application/xml').documentElement;
     return { tag: root.tagName, score: root.getAttribute('score'), grade: root.getAttribute('grade'),
-      state: root.getAttribute('scoreState') };
+      health: root.getAttribute('health'), coverage: root.getAttribute('coverage'),
+      firstChild: root.firstElementChild.tagName };
   }, xml);
-  assert.deepEqual(presentation, { tag: 'seo-audit', score: null, grade: null, state: 'provisional' });
+  assert.deepEqual(presentation, { tag:'sonjoo-seo-audit', score:null, grade:null,
+    health:'Poor', coverage:'Partial', firstChild:'instructions' });
+  assert.doesNotMatch(xml, /provisionalScore|score-bounds| score="/);
 
   await page.goto(base + defective.path);
   const main = page.locator('main');
   await main.getByRole('heading', { name: 'Audit report', exact: true }).waitFor();
   await main.locator('.report-health').getByText('Poor', { exact: true }).waitFor();
-  await main.getByText('Based on partial measurements', { exact: true }).waitFor();
-  const details = main.getByText('Score details', { exact: true });
-  await details.click();
-  await main.getByText('Provisional measured subset', { exact: true }).waitFor();
-  await details.click();
+  await main.getByText('Coverage · Partial', { exact: true }).waitFor();
+  assert.doesNotMatch(await main.locator('.report-snapshot').textContent(), /Score details|Provisional measured subset|\/\s*100/);
   if (screenshots) {
     await mkdir(screenshots, { recursive: true });
     await page.screenshot({ path: join(screenshots, 'provisional-desktop.png') });

@@ -195,7 +195,7 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
     }
     let xml = reports::render(&report, "llm").unwrap();
     assert!(xml.contains(" crawlScopeLimited=\"true\""));
-    assert!(xml.contains(" scoreState=\"provisional\""));
+    assert!(xml.contains(" coverage=\"Partial\""));
     let payload = serde_json::to_vec(&report).unwrap();
     let compact = read_summary(payload.as_slice()).unwrap();
     assert_eq!(compact["crawlScopeLimited"], true);
@@ -543,7 +543,7 @@ fn requested_browser_measurement_and_diagnostic_scope_cannot_clear_numeric_gate(
     assert!(row(&partial, "js", "js-rendered-title", ENTRY)["score"].is_null());
     let llm = reports::render(&partial, "llm").unwrap();
     let root = llm.split_once('>').unwrap().0;
-    assert!(root.contains("scoreState=\"provisional\""), "{root}");
+    assert!(root.contains("coverage=\"Partial\""), "{root}");
     assert!(
         !root.contains(" score=") && !root.contains(" grade="),
         "{root}"

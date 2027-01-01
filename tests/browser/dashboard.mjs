@@ -555,25 +555,28 @@ try {
     }
   }
   await anotherTab.route('**/api/domains/*/trend?limit=8', route => route.fulfill({ json: [
-    { date: '2026-01-01T12:00:00Z', score: 71.5 }, { date: '2026-01-02T12:00:00Z', score: 82.25 },
+    { date: '2026-01-01T12:00:00Z', failedCount: 123 }, { date: '2026-01-02T12:00:00Z', failedCount: 0 },
   ] }));
-  async function checkScoreHistory(code, dir) {
+  async function checkFailureHistory(code, dir) {
     await anotherTab.goto(base);
     const chart = anotherTab.locator('.health-plot');
     const title = await chart.locator('h3').textContent();
     const domain = await anotherTab.locator('.health-identity h2').textContent();
     const name = dir === 'rtl' ? '\u2066' + domain + '\u2069' : domain;
     const message = key => catalog.messages[key][code] ?? key;
-    assert.equal(title, message('{domain} · {count} scored audits').replace('{domain}', name).replace('{count}', '2'));
+    assert.equal(title, message('{domain} · Failed checks in {count} audits').replace('{domain}', name).replace('{count}', '2'));
     const one = await anotherTab.evaluate(async domain =>
-      (await import('/workbench/home.js')).scoreHistoryTitle(domain, 1), domain);
-    assert.equal(one, message('{domain} · {count} scored audit').replace('{domain}', name).replace('{count}', '1'));
+      (await import('/workbench/home.js')).failureHistoryTitle(domain, 1), domain);
+    assert.equal(one, message('{domain} · Failed checks in {count} audit').replace('{domain}', name).replace('{count}', '1'));
     assert.equal(await chart.locator('p').textContent(),
-      message('Each point is a saved audit. Check scope and measurement settings before comparing scores.'));
+      message('Each point is a saved audit. Check that the same pages and settings were used.'));
     const captions = await chart.locator('circle title').allTextContents();
-    assert(captions[0].includes('71.5') && captions[1].includes('82.25'));
+    const format = await anotherTab.evaluate(code => [123, 0].map(value => value.toLocaleString(code)), code);
+    assert(captions[0].includes(format[0]) && captions[1].includes(format[1]));
+    assert.equal(await chart.locator('.lib-chart-labels span').first().textContent(),
+      await anotherTab.evaluate(code => (124).toLocaleString(code), code));
     assert.equal(await chart.getByRole('img').getAttribute('aria-label'),
-      message('Audit score over time on a scale from 0 to 100. {points}').replace('{points}', captions.join(' · ')));
+      message('Failed checks over time. {points}').replace('{points}', captions.join(' · ')));
     assert.equal(await chart.locator('.lib-chart-times').getAttribute('dir'), 'ltr');
     assert.deepEqual(await chart.locator('.lib-chart-times span').evaluateAll(labels =>
       labels.map(label => getComputedStyle(label).direction)), [dir, dir]);
@@ -588,7 +591,7 @@ try {
     assert.equal(await anotherTab.locator('html').getAttribute('lang'), code);
     assert.equal(await anotherTab.locator('html').getAttribute('dir'), dir);
     assert(await usesVazirmatn(), code);
-    await checkScoreHistory(code, dir);
+    await checkFailureHistory(code, dir);
     const horizontalSign = selector => anotherTab.locator(selector).evaluate(svg => Math.sign(svg.getScreenCTM().a));
     const forward = dir === 'rtl' ? -1 : 1;
     assert.equal(await horizontalSign('.health-current .button svg'), forward, code + ' report arrow');
@@ -631,7 +634,7 @@ try {
   await anotherTab.reload();
   await anotherTab.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
   assert.equal(await language.inputValue(), 'en');
-  await checkScoreHistory('en', 'ltr');
+  await checkFailureHistory('en', 'ltr');
   await anotherTab.evaluate(() => localStorage.removeItem('sonjoo-language'));
   await anotherTab.close();
 

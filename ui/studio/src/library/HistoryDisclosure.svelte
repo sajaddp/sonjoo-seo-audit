@@ -7,7 +7,7 @@
 </script>
 
 <details class={rule ? '' : 'report-disclosure'} bind:this={host} bind:open>
-  <summary>{t(rule ? 'Affected page history' : 'Score and coverage history')}</summary>
+  <summary>{t(rule ? 'Affected page history' : 'Audit history')}</summary>
   {#if open}
     {#await import('./HistoryPanel.svelte')}
       <p role="status">{t('Loading…')}</p>

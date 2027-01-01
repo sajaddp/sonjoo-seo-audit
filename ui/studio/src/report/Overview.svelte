@@ -2,7 +2,7 @@
   import { t, language } from '../../../workbench/locale.js';
 
   type Metric = { name: string; value: number | null; href?: string; detail?: string };
-  let { health, partial, metrics }: { health: string; partial: boolean; metrics: Metric[] } = $props();
+  let { health, coverage, metrics }: { health: string; coverage: string; metrics: Metric[] } = $props();
 
   const numbers = new Intl.NumberFormat(language ?? undefined);
 </script>
@@ -10,9 +10,7 @@
 <div class="report-health" data-health={health}>
   <span class="muted">{t('Audit health')}</span>
   <strong class="block">{t(health)}</strong>
-  {#if partial && health !== 'Insufficient data'}
-    <span class="muted">{t('Based on partial measurements')}</span>
-  {/if}
+  {#if health !== coverage}<span class="muted">{t('Coverage')} · {t(coverage)}</span>{/if}
 </div>
 <dl class="report-metrics">
   {#each metrics as metric}

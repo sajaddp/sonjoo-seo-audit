@@ -1287,7 +1287,7 @@ impl Store {
                 let mut point = json!({"auditId":row["auditId"],"score":observed_history_score(&row),
                     "date":row["startedAt"],"engineVersion":row["engineVersion"],"scoringVersion":row["scoringVersion"]});
                 for key in [
-                    "scoringMethod", "scoreState",
+                    "failedCount", "warningCount", "pagesAudited", "scoringMethod", "scoreState",
                     "scoreScopeComparable", "scoreHeadlineAvailable", "scoreReliability",
                 ] {
                     if let Some(value) = row.get(key) {
@@ -1695,7 +1695,10 @@ fn finding_count(report: &Value) -> usize {
         .sum()
 }
 
-fn wrap_audit(raw: Value, meta: Value, cat_weights: BTreeMap<String, f64>) -> Value {
+fn wrap_audit(mut raw: Value, meta: Value, cat_weights: BTreeMap<String, f64>) -> Value {
+    let (health, coverage) = crate::reports::assessment(&raw);
+    raw["auditHealth"] = json!(health);
+    raw["auditCoverage"] = json!(coverage);
     let selected = raw["categoryResults"]
         .as_array()
         .unwrap()
@@ -3898,10 +3901,7 @@ mod tests {
         let trend = store.trend("example.com", 1).unwrap();
         for row in [&list[0], &domains[0]["latest"], &trend[0]] {
             assert_eq!(row["scoreReliability"], report["scoreReliability"]);
-            assert_eq!(
-                crate::reports::history_score_note(row).as_deref(),
-                Some("Insufficient evidence")
-            );
+            assert_eq!(row["scoreHeadlineAvailable"], false);
         }
         let envelope = store.detail(&id).unwrap();
         assert!(envelope["audit"].get("scoreReliability").is_none());

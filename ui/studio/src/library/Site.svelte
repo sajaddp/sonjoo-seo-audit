@@ -53,7 +53,7 @@
       </section>
       <div><LatestAudit audit={site.latest}/></div>
       <section class="lib-trend">
-        <div class="lib-panel-head"><h2>{t('Score history')}</h2><a href={pathFor('/history',{domain})}>{counted(site.auditCount,'audit')}</a></div>
+        <div class="lib-panel-head"><h2>{t('Failed checks over time')}</h2><a href={pathFor('/history',{domain})}>{counted(site.auditCount,'audit')}</a></div>
         <Trend {domain} overview />
       </section>
       <div class="lib-panel-head">

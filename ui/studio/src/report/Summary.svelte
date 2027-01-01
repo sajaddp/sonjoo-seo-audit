@@ -13,8 +13,6 @@
   import Priorities from './Priorities.svelte';
   import { statusLabels } from './rules.js';
 
-  const score = new Intl.NumberFormat(language, { maximumFractionDigits: 20 });
-  const bound = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function browserNotice(text) {
     const parts = /^(.+?) Usable browser evidence for (\d+) of (\d+) pages\. JavaScript and page speed checks may be incomplete\. (.+)$/.exec(text);
     if (!parts || language === 'en') return text;
@@ -26,7 +24,7 @@
   }
 
   let props = $props();
-  const { context, setup, settings, scope, widgets, answer, chatSummary, pages, attempted, result, bounds, count, status, offer, broken } = untrack(() => props);
+  const { context, setup, settings, scope, widgets, answer, chatSummary, pages, attempted, result, count, status, offer, broken } = untrack(() => props);
   let history = $state.raw([]), historyError = $state(false);
   const controller = new AbortController();
   async function loadHistory() {
@@ -134,34 +132,16 @@
         <section class="report-snapshot" data-widget={id}>
           <Overview {...data}/>
           <MetricHistory {history} metric="checked"/>
-          <details class="report-disclosure">
-            <summary>{t('Score details')}</summary>
-            <p class="muted">{t('Audit health reflects the severity and reach of issues. The score uses weighted checks.')}</p>
-            {#if data.score != null}
-              <strong class="block">{t(data.minimum ? 'Minimum audit score' : 'Audit score')} · <bdi dir="ltr">{data.minimum ? bound.format(data.score) : score.format(data.score)} / {score.format(100)}</bdi></strong>
-              {#if !data.minimum}
-                <meter class="sr-only" min="0" max="100" value={Number(data.score)} aria-label={t('Audit score')}></meter>
-              {/if}
-            {:else}
-              <strong>{t(data.insufficient ? 'Insufficient evidence' : 'No score')}</strong>
-            {/if}
-            {#if data.insufficient}
-              <p class="muted">{t(result.scoreReliability?.restrictedRuleSelection
-                ? 'Only selected checks ran. Run all checks to assess the site.'
-                : 'Some measurements are missing. Review the findings before comparing scores.')}</p>
-            {:else if data.minimum && bounds && bounds.lower !== bounds.upper}
-              <strong class="block">{t('Estimated range')} <bdi dir="ltr">{bound.format(bounds.lower)}–{bound.format(bounds.upper)} / {score.format(100)}</bdi>.</strong>
-              <p class="muted">{t('Missing measurements may raise the minimum score.')}</p>
-            {/if}
-            {#if data.subset != null}
-              <p><span>{t('Provisional measured subset')}</span> · <bdi dir="ltr">{score.format(data.subset)} / {score.format(100)}</bdi></p>
-            {/if}
-            <div class="row">
+          {#if result.scoreReliability?.restrictedRuleSelection}
+            <p class="report-snapshot-note">{t('Only selected checks ran. Run all checks to assess the site.')}</p>
+          {/if}
+          {#if count('not-measured') || count('unknown-applicability')}
+            <div class="row measurement-links">
               {#each ['not-measured','unknown-applicability'] as outcome}
                 {#if count(outcome)}<a href={'#report-findings?status='+outcome}>{t(statusLabels[outcome])} ({count(outcome).toLocaleString(language)})</a>{/if}
               {/each}
             </div>
-          </details>
+          {/if}
           {#if mobile?.enabled}
             <p class="report-snapshot-note">{t('Mobile: {eligible} eligible pages · {attempted} attempts · {usable} usable · {failed} failed · {skipped} skipped',mobile)}
               {#if mobile.skipped>0} {t('(limit: {budget}, deadline: {deadline}, unavailable: {unavailable})',mobile.skippedByReason)}{/if}</p>

@@ -81,7 +81,7 @@ for (const { name, client } of modes) {
     if (name === 'typescript-modern') {
       const report = await invoke('get_audit', { id: auditId });
       assert.ok(!report.isError, JSON.stringify(report));
-      assert.match(report.structuredContent.report, /^<seo-audit /);
+      assert.match(report.structuredContent.report, /^<sonjoo-seo-audit /);
       assert.equal(report.content.find((part) => part.type === 'text').text, report.structuredContent.report);
 
       const unsaved = await audit(call, { url: titleUrl, categories: ['core'], save: false });

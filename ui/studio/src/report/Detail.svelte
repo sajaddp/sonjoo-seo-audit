@@ -1,7 +1,7 @@
 <script>
   import { untrack } from 'svelte';
   import { t, isolateLtr, translated } from '../../../workbench/locale.js';
-  import { affectedReach, api, classificationLabels, counted, issueAction, repairName, safeAddress, sharedTarget, siteArchitectureHref, urlDetailHref } from '../../../workbench/core.js';
+  import { affectedReach, api, classificationLabels, issueAction, repairName, safeAddress, sharedTarget, siteArchitectureHref, urlDetailHref } from '../../../workbench/core.js';
   import HistoryDisclosure from '../library/HistoryDisclosure.svelte';
   import { defaultClass, findingHash, needsReview, pageShare, severityBreakdown, statusLabels } from './rules.js';
   import Reach from './Reach.svelte';
@@ -51,8 +51,7 @@
       const lines = [
         title !== fix.ruleName && title,
         `${fix.ruleName} (${fix.ruleId})`,
-        `${distribution ?? statusLabels[fix.status] ?? fix.status} · ${affectedReach(fix, briefCount)}`
-          + (Number.isFinite(fix.estimatedPoints) ? ` · ${fix.estimatedPoints} estimated points` : ''),
+        `${distribution ?? statusLabels[fix.status] ?? fix.status} · ${affectedReach(fix, briefCount)}`,
         fix.priorityReason && 'Priority · ' + fix.priorityReason,
         fix.whyItMatters && 'Why it matters · ' + fix.whyItMatters,
         shared && `Verified shared destination · ${shared.url} ${shared.finalUrl ? '→ ' + shared.finalUrl : '(HTTP ' + shared.statusCode + ')'}`,
@@ -225,10 +224,5 @@ const briefCount = (count, label) => Number.isFinite(count)
     {/if}
   </div>
   {#if validate && fix?.affectedRuleIds?.length > 1}<p class="muted">{t('Validate fix checks only {rule}. Rerun the audit to verify the whole group.',{rule:entry.id})}</p>{/if}
-  {#if fixQueue && Number.isFinite(fix?.estimatedPoints)}
-    <details class="report-disclosure"><summary>{t('Estimated score impact')}</summary>
-      <p>{t('The estimated score loss in this audit is {points}. The next score depends on the next audit’s measurements.', { points: counted(fix.estimatedPoints, 'point') })}</p>
-    </details>
-  {/if}
   {#if !referring}<EvidencePages {context} {entry} {from} {evidence}/>{/if}
 </div>

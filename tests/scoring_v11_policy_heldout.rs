@@ -1011,8 +1011,8 @@ fn uncertain_scored_subset_cannot_be_a_headline_or_pass_a_numeric_gate() {
     near(reliability["upperBound"].as_f64().unwrap(), 100.);
     let llm = reports::render(&report, "llm").unwrap();
     let opening_element = llm.split_once('>').unwrap().0;
-    assert!(opening_element.contains(" scoreHeadlineAvailable=\"false\""));
-    assert!(opening_element.contains(" scoreState=\"provisional\""));
+    assert!(opening_element.contains(" health=\"Insufficient data\""));
+    assert!(opening_element.contains(" coverage=\"Partial\""));
     assert!(!opening_element.contains(" score="), "{opening_element}");
     assert!(!opening_element.contains(" grade="), "{opening_element}");
     assert_eq!(result_gate(&report, &config, Some(1.), None)["exitCode"], 1);
