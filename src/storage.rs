@@ -1695,10 +1695,7 @@ fn finding_count(report: &Value) -> usize {
         .sum()
 }
 
-fn wrap_audit(mut raw: Value, meta: Value, cat_weights: BTreeMap<String, f64>) -> Value {
-    let (health, coverage) = crate::reports::assessment(&raw);
-    raw["auditHealth"] = json!(health);
-    raw["auditCoverage"] = json!(coverage);
+fn wrap_audit(raw: Value, meta: Value, cat_weights: BTreeMap<String, f64>) -> Value {
     let selected = raw["categoryResults"]
         .as_array()
         .unwrap()
@@ -3678,6 +3675,10 @@ mod tests {
         let dashboard: Value = serde_json::from_slice(&bytes)?;
         let (file, _) = store.spool_json_report(&id)?.unwrap();
         let download: Value = serde_json::from_reader(file)?;
+        for key in ["auditHealth", "auditCoverage"] {
+            assert!(dashboard["result"][key].is_string());
+            assert!(download["result"].get(key).is_none());
+        }
         for report in [dashboard, download] {
             for queue in ["fixQueue", "repairQueue"] {
                 let action = &report["result"]["reportSummary"][queue][0];

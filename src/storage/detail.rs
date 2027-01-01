@@ -236,7 +236,10 @@ fn finish_category(category: &mut Value, rules: Rules, projection: Projection) {
     category.as_object_mut().unwrap().remove("advisoryCount");
 }
 
-fn apply_recorded_impacts(raw: &mut Value) {
+fn finish_dashboard(raw: &mut Value) {
+    let (health, coverage) = crate::reports::assessment(raw);
+    raw["auditHealth"] = json!(health);
+    raw["auditCoverage"] = json!(coverage);
     let impacts = crate::reports::scoring_impacts(raw).clone();
     for row in raw["categoryResults"]
         .as_array_mut()
@@ -285,7 +288,7 @@ pub(super) fn aggregate(raw: &mut Value) {
         }
         finish_category(category, rules, Projection::Dashboard);
     }
-    apply_recorded_impacts(raw);
+    finish_dashboard(raw);
     mark_aggregated(raw);
 }
 
@@ -418,7 +421,7 @@ pub(super) fn spooled(
             }
         }
     }
-    apply_recorded_impacts(&mut raw);
+    finish_dashboard(&mut raw);
     mark_aggregated(&mut raw);
     Ok(raw)
 }
@@ -564,7 +567,7 @@ pub(super) fn read_with_fields<'a>(
         finish_category(category, rules, projection);
     }
     if projection == Projection::Dashboard {
-        apply_recorded_impacts(&mut raw);
+        finish_dashboard(&mut raw);
     }
     mark_aggregated(&mut raw);
     Ok(StoredDetail { raw, finding_count })

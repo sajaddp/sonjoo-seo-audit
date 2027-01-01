@@ -240,6 +240,7 @@ try {
   assert(await main.evaluate((element) => document.activeElement === element));
   await main.getByRole('link', { name: 'Audit again' }).click();
   await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
+  await main.locator('#audit-address:enabled').waitFor();
   assert(await main.getByRole('radio', { name: 'Single page', exact: true }).isChecked());
   assert.equal(await main.getByLabel('Website URL').inputValue(), fixture('/healthy?remove-title=1'));
 
@@ -633,6 +634,7 @@ try {
   assert(!await main.locator('.activity-scan').isVisible());
   await main.getByRole('link', { name: 'Reopen audit setup' }).click();
   await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
+  await main.locator('#audit-address:enabled').waitFor();
   assert.equal(await main.getByLabel('Website URL').inputValue(), slow);
 
   await open('/run?mode=list&save=false', 'New audit');

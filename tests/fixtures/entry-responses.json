@@ -62,7 +62,12 @@
       "repairQueue": []
     },
     "overallScoreExact": 100.0,
-    "scoreHeadlineAvailable": false
+    "scoreHeadlineAvailable": false,
+    "scoreHeadline": {
+      "state": "withheld",
+      "value": null,
+      "reason": "selected-checks"
+    }
   },
   "empty-200": {
     "document": {
