@@ -94,7 +94,11 @@ try {
   await main.getByRole('heading', { name: 'Audit report', exact: true }).waitFor();
   await main.locator('.report-health').getByText('Poor', { exact: true }).waitFor();
   await main.getByText('Coverage · Partial', { exact: true }).waitFor();
-  assert.doesNotMatch(await main.locator('.report-snapshot').textContent(), /Score details|Provisional measured subset|\/\s*100/);
+  const snapshot = main.locator('.report-snapshot');
+  assert.doesNotMatch(await snapshot.textContent(), /Score details|Provisional measured subset|Estimated range/);
+  // Checked URL history contains page ratios, including crawls of exactly 100 pages.
+  const summary = await snapshot.locator(':scope > :not(.metric-history)').allTextContents();
+  assert.doesNotMatch(summary.join(' '), /\/\s*100\b/);
   if (screenshots) {
     await mkdir(screenshots, { recursive: true });
     await page.screenshot({ path: join(screenshots, 'provisional-desktop.png') });

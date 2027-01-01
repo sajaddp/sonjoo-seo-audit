@@ -310,7 +310,9 @@ try {
     await page.reload();
     await reportHeading();
     await exact(snapshot, result.auditHealth ?? 'Insufficient data').waitFor();
-    assert.doesNotMatch(await snapshot.textContent(), /Score details|Provisional|\/\s*100|Estimated range/);
+    assert.doesNotMatch(await snapshot.textContent(), /Score details|Provisional|Estimated range/);
+    const summary = await snapshot.locator(':scope > :not(.metric-history)').allTextContents();
+    assert.doesNotMatch(summary.join(' '), /\/\s*100\b/);
     assert.equal(await snapshot.getByRole('meter').count(), 0);
   }
 
